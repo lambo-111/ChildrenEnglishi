@@ -58,10 +58,10 @@ export default {
       },
       loading: false,
       demoAccounts: [
-        { username: 'student1', password: '123456', role: '学生' },
-        { username: 'parent1', password: '123456', role: '家长' },
-        { username: 'teacher1', password: '123456', role: '老师' },
-        { username: 'admin', password: 'admin123', role: '管理员' }
+        { username: 'admin', password: '123456', role: '管理员' },
+        { username: 'parent_zhang', password: '123456', role: '家长' },
+        { username: 'child_xiaoming', password: '123456', role: '幼儿' },
+        { username: 'teacher_li', password: '123456', role: '教师' }
       ]
     };
   },

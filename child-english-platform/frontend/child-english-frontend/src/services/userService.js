@@ -31,10 +31,10 @@ export const userService = {
   // 获取角色中文名称
   getRoleName(role) {
     const roleMap = {
-      'student': '学生',
+      'admin': '管理员',
       'parent': '家长',
-      'teacher': '老师',
-      'admin': '管理员'
+      'child': '幼儿',
+      'teacher': '教师'
     };
     return roleMap[role] || '用户';
   }

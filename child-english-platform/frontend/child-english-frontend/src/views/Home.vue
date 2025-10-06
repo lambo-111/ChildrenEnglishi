@@ -6,7 +6,7 @@
         <h1>🎓 少儿英语辅助学习平台</h1>
         <div class="user-section">
           <div v-if="user" class="user-info">
-            <span class="welcome">欢迎，{{ user.username }} ({{ getRoleName(user.role) }})</span>
+            <span class="welcome">欢迎，{{ user.nickname || user.username }} ({{ getRoleName(user.role) }})</span>
             <button @click="logout" class="logout-btn">退出</button>
           </div>
           <button v-else @click="showLogin = true" class="login-btn">登录</button>
@@ -17,138 +17,162 @@
     <!-- 主要内容 -->
     <main class="main-content">
       <div class="hero-section">
-        <p>让英语学习变得有趣而高效</p>
+        <h1>让英语学习变得有趣而高效</h1>
+        <p class="subtitle">智能语音识别 · 语言学协助工具 · 过关式游戏体验</p>
       </div>
 
       <!-- 根据用户角色显示不同内容 -->
       <div class="role-content">
         <!-- 未登录状态 -->
         <div v-if="!user" class="guest-content">
+          <div class="welcome-message">
+            <h2>欢迎使用少儿英语辅助学习平台</h2>
+            <p>请登录后使用相应功能</p>
+          </div>
           <div class="features-grid">
             <div class="feature-card" @click="showLogin = true">
               <div class="feature-icon">👂</div>
               <h3>磨耳朵听力</h3>
-              <p>通过听力训练提升英语语感</p>
+              <p>通过听力训练提升英语语感，适合3-8岁孩子</p>
             </div>
 
             <div class="feature-card" @click="showLogin = true">
               <div class="feature-icon">🎮</div>
               <h3>游戏关卡</h3>
-              <p>在游戏中学习英语单词和语法</p>
+              <p>在游戏中学习英语单词和语法，寓教于乐</p>
             </div>
 
             <div class="feature-card" @click="showLogin = true">
               <div class="feature-icon">👨‍👩‍👧‍👦</div>
               <h3>家长监控</h3>
-              <p>实时查看孩子学习进度</p>
-            </div>
-          </div>
-        </div>
-
-        <!-- 学生界面 -->
-        <div v-else-if="user.role === 'student'" class="student-content">
-          <h2>学生学习中心</h2>
-          <div class="student-features">
-            <div class="feature-card" @click="startLearning('listening')">
-              <div class="feature-icon">👂</div>
-              <h3>听力训练</h3>
-              <p>提升英语听力理解能力</p>
-              <div class="progress">今日进度: 60%</div>
-            </div>
-
-            <div class="feature-card" @click="startLearning('game')">
-              <div class="feature-icon">🎮</div>
-              <h3>单词游戏</h3>
-              <p>通过游戏记忆英语单词</p>
-              <div class="progress">已通关: 3/10关</div>
-            </div>
-
-            <div class="feature-card" @click="viewProgress">
-              <div class="feature-icon">📊</div>
-              <h3>学习报告</h3>
-              <p>查看个人学习进度和成绩</p>
-            </div>
-          </div>
-        </div>
-
-        <!-- 家长界面 -->
-        <div v-else-if="user.role === 'parent'" class="parent-content">
-          <h2>家长监控中心</h2>
-          <div class="parent-features">
-            <div class="feature-card" @click="viewChildProgress">
-              <div class="feature-icon">📈</div>
-              <h3>学习进度</h3>
-              <p>查看孩子的学习情况和进步</p>
-            </div>
-
-            <div class="feature-card" @click="setStudyPlan">
-              <div class="feature-icon">📅</div>
-              <h3>学习计划</h3>
-              <p>为孩子制定学习计划</p>
-            </div>
-
-            <div class="feature-card" @click="contactTeacher">
-              <div class="feature-icon">💬</div>
-              <h3>联系老师</h3>
-              <p>与老师沟通孩子学习情况</p>
-            </div>
-          </div>
-        </div>
-
-        <!-- 老师界面 -->
-        <div v-else-if="user.role === 'teacher'" class="teacher-content">
-          <h2>教师管理中心</h2>
-          <div class="teacher-features">
-            <div class="feature-card" @click="manageStudents">
-              <div class="feature-icon">👨‍🎓</div>
-              <h3>学生管理</h3>
-              <p>管理班级学生信息</p>
-            </div>
-
-            <div class="feature-card" @click="createContent">
-              <div class="feature-icon">📝</div>
-              <h3>教学内容</h3>
-              <p>创建和编辑学习材料</p>
-            </div>
-
-            <div class="feature-card" @click="viewReports">
-              <div class="feature-icon">📊</div>
-              <h3>学习报告</h3>
-              <p>查看班级学习情况统计</p>
+              <p>实时查看孩子学习进度，零压力陪伴</p>
             </div>
           </div>
         </div>
 
         <!-- 管理员界面 -->
         <div v-else-if="user.role === 'admin'" class="admin-content">
-          <h2>系统管理</h2>
-          <div class="admin-features">
-            <div class="feature-card" @click="userManagement">
-              <div class="feature-icon">👥</div>
-              <h3>用户管理</h3>
-              <p>管理系统所有用户账户</p>
-            </div>
+          <AdminManagement />
+        </div>
 
-            <div class="feature-card" @click="systemSettings">
-              <div class="feature-icon">⚙️</div>
-              <h3>系统设置</h3>
-              <p>配置平台参数和功能</p>
-            </div>
-
-            <div class="feature-card" @click="dataAnalysis">
+        <!-- 家长界面 -->
+        <div v-else-if="user.role === 'parent'" class="parent-content">
+          <h2>👨‍👩‍👧‍👦 家长监控中心</h2>
+          <p class="role-description">实时了解孩子学习情况，陪伴孩子快乐成长</p>
+          <div class="parent-features">
+            <div class="feature-card" @click="viewChildProgress">
               <div class="feature-icon">📈</div>
-              <h3>数据统计</h3>
-              <p>查看平台使用情况分析</p>
+              <h3>学习进度</h3>
+              <p>查看孩子的学习情况和进步</p>
+              <div class="action-btn">查看详情</div>
             </div>
+
+            <div class="feature-card" @click="setStudyPlan">
+              <div class="feature-icon">📅</div>
+              <h3>学习计划</h3>
+              <p>为孩子制定个性化学习计划</p>
+              <div class="action-btn">制定计划</div>
+            </div>
+
+            <div class="feature-card" @click="contactTeacher">
+              <div class="feature-icon">💬</div>
+              <h3>联系老师</h3>
+              <p>与老师沟通孩子学习情况</p>
+              <div class="action-btn">立即联系</div>
+            </div>
+          </div>
+        </div>
+
+        <!-- 幼儿界面 -->
+        <div v-else-if="user.role === 'child'" class="child-content">
+          <h2>🎒 幼儿学习中心</h2>
+          <p class="role-description">快乐学习英语，在游戏中成长！</p>
+          <div class="child-features">
+            <div class="feature-card" @click="startLearning('listening')">
+              <div class="feature-icon">👂</div>
+              <h3>磨耳朵听力</h3>
+              <p>听儿歌、故事，提升英语语感</p>
+              <div class="progress">今日进度: 60%</div>
+            </div>
+
+            <div class="feature-card" @click="startLearning('reading')">
+              <div class="feature-icon">📚</div>
+              <h3>绘本阅读</h3>
+              <p>阅读有趣的英文绘本故事</p>
+              <div class="progress">已阅读: 5本</div>
+            </div>
+
+            <div class="feature-card" @click="startLearning('game')">
+              <div class="feature-icon">🎮</div>
+              <h3>单词游戏</h3>
+              <p>玩游戏学单词，快乐记忆</p>
+              <div class="progress">已通关: 3/10关</div>
+            </div>
+          </div>
+        </div>
+
+        <!-- 教师界面 -->
+        <div v-else-if="user.role === 'teacher'" class="teacher-content">
+          <h2>👩‍🏫 教师管理中心</h2>
+          <p class="role-description">管理班级教学，关注每个孩子的成长</p>
+          <div class="teacher-features">
+            <div class="feature-card" @click="manageStudents">
+              <div class="feature-icon">👨‍🎓</div>
+              <h3>学生管理</h3>
+              <p>管理班级学生信息和学习情况</p>
+              <div class="action-btn">管理学生</div>
+            </div>
+
+            <div class="feature-card" @click="createContent">
+              <div class="feature-icon">📝</div>
+              <h3>教学内容</h3>
+              <p>创建和编辑学习材料和课件</p>
+              <div class="action-btn">创建内容</div>
+            </div>
+
+            <div class="feature-card" @click="viewReports">
+              <div class="feature-icon">📊</div>
+              <h3>学习报告</h3>
+              <p>查看班级学习情况统计分析</p>
+              <div class="action-btn">查看报告</div>
+            </div>
+          </div>
+        </div>
+
+        <!-- 未知角色或角色为空 -->
+        <div v-else class="unknown-role">
+          <h2>欢迎使用少儿英语学习平台</h2>
+          <div class="error-message">
+            <p>⚠️ 用户角色配置异常</p>
+            <p>当前角色: <strong>{{ user.role || '未分配' }}</strong></p>
+            <p>请联系系统管理员配置正确的角色权限</p>
+          </div>
+          <div class="debug-info" v-if="user">
+            <h4>调试信息：</h4>
+            <p>用户名: {{ user.username }}</p>
+            <p>昵称: {{ user.nickname }}</p>
+            <p>角色: {{ user.role }}</p>
           </div>
         </div>
       </div>
 
-      <div class="app-info" v-if="appInfo">
-        <h3>系统信息</h3>
-        <p>版本: {{ appInfo.data.version }}</p>
-        <p>状态: {{ appInfo.data.status }}</p>
-        <p>时间: {{ formatTime(appInfo.data.timestamp) }}</p>
+      <!-- 系统信息 -->
+      <div class="app-info">
+        <h3>🏢 系统信息</h3>
+        <div class="info-grid">
+          <div class="info-item">
+            <span class="label">版本:</span>
+            <span class="value">{{ appInfo?.data?.version || '1.0.0' }}</span>
+          </div>
+          <div class="info-item">
+            <span class="label">状态:</span>
+            <span class="value status-active">{{ appInfo?.data?.status || '服务运行正常' }}</span>
+          </div>
+          <div class="info-item">
+            <span class="label">时间:</span>
+            <span class="value">{{ formatTime(appInfo?.data?.timestamp) }}</span>
+          </div>
+        </div>
       </div>
     </main>
 
@@ -165,11 +189,13 @@
 import { childEnglishApi } from '@/api/childEnglishApi';
 import { userService } from '@/services/userService';
 import LoginModal from '@/components/LoginModal.vue';
+import AdminManagement from '@/components/AdminManagement.vue';
 
 export default {
   name: 'HomePage',
   components: {
-    LoginModal
+    LoginModal,
+    AdminManagement
   },
   data() {
     return {
@@ -185,40 +211,75 @@ export default {
   methods: {
     async loadAppInfo() {
       try {
-        this.appInfo = await childEnglishApi.getAppInfo();
+        const response = await childEnglishApi.getAppInfo();
+        this.appInfo = response;
       } catch (error) {
         console.error('获取应用信息失败:', error);
+        // 提供默认应用信息
+        this.appInfo = {
+          code: 200,
+          data: {
+            version: '1.0.0',
+            status: '服务运行正常',
+            timestamp: new Date()
+          }
+        };
       }
     },
 
     checkLoginStatus() {
-      this.user = userService.getCurrentUser();
+      const userData = userService.getCurrentUser();
+      console.log('从localStorage获取的用户数据:', userData);
+
+      if (userData) {
+        this.user = userData;
+        console.log('当前用户角色:', userData.role);
+      } else {
+        this.user = null;
+      }
     },
 
     handleLoginSuccess(user) {
+      console.log('登录成功，用户信息:', user);
       this.user = user;
+      this.showLogin = false;
+
+      // 重新加载应用信息
+      this.loadAppInfo();
     },
 
     logout() {
       userService.clearUser();
       this.user = null;
+      alert('已退出登录');
     },
 
     getRoleName(role) {
-      return userService.getRoleName(role);
+      const roleMap = {
+        'admin': '管理员',
+        'parent': '家长',
+        'child': '幼儿',
+        'teacher': '教师'
+      };
+      return roleMap[role] || (role ? role : '用户');
     },
 
     formatTime(timestamp) {
+      if (!timestamp) return '--';
+      if (typeof timestamp === 'string') {
+        return timestamp;
+      }
       return new Date(timestamp).toLocaleString('zh-CN');
     },
 
-    // 学生功能
+    // 幼儿功能
     startLearning(type) {
-      alert(`开始${type === 'listening' ? '听力' : '游戏'}学习`);
-    },
-
-    viewProgress() {
-      alert('查看学习进度');
+      const typeMap = {
+        'listening': '磨耳朵听力',
+        'reading': '绘本阅读',
+        'game': '单词游戏'
+      };
+      alert(`开始${typeMap[type] || type}学习`);
     },
 
     // 家长功能
@@ -245,19 +306,6 @@ export default {
 
     viewReports() {
       alert('查看学习报告');
-    },
-
-    // 管理员功能
-    userManagement() {
-      alert('用户管理');
-    },
-
-    systemSettings() {
-      alert('系统设置');
-    },
-
-    dataAnalysis() {
-      alert('数据统计');
     }
   }
 };
@@ -357,16 +405,25 @@ export default {
   text-shadow: 2px 2px 4px rgba(0,0,0,0.3);
 }
 
-.hero-section p {
+.subtitle {
   color: #e0e0e0;
   font-size: 1.2em;
+  font-style: italic;
+}
+
+/* 角色描述 */
+.role-description {
+  text-align: center;
+  color: #7f8c8d;
+  margin-bottom: 30px;
+  font-size: 1.1em;
 }
 
 /* 功能网格 */
-.features-grid, .student-features, .parent-features, .teacher-features, .admin-features {
+.features-grid, .parent-features, .child-features, .teacher-features {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
-  gap: 20px;
+  gap: 25px;
   margin-bottom: 40px;
 }
 
@@ -413,45 +470,130 @@ export default {
 .feature-card p {
   color: #7f8c8d;
   line-height: 1.5;
-  margin-bottom: 10px;
+  margin-bottom: 15px;
 }
 
 .progress {
   margin-top: 10px;
-  padding: 5px;
+  padding: 8px;
   background: #ecf0f1;
-  border-radius: 5px;
+  border-radius: 8px;
   font-size: 12px;
   color: #2c3e50;
   font-weight: bold;
+}
+
+.action-btn {
+  margin-top: 10px;
+  padding: 8px 16px;
+  background: #3498db;
+  color: white;
+  border-radius: 6px;
+  font-size: 12px;
+  font-weight: bold;
+  display: inline-block;
 }
 
 /* 角色特定内容 */
 .role-content h2 {
   text-align: center;
   color: white;
-  margin-bottom: 30px;
+  margin-bottom: 15px;
   font-size: 2em;
   text-shadow: 2px 2px 4px rgba(0,0,0,0.3);
 }
 
-.app-info {
+/* 欢迎消息 */
+.welcome-message {
+  text-align: center;
+  margin-bottom: 40px;
+  color: white;
+}
+
+.welcome-message h2 {
+  font-size: 2.2em;
+  margin-bottom: 10px;
+}
+
+.welcome-message p {
+  font-size: 1.2em;
+  opacity: 0.9;
+}
+
+/* 错误消息 */
+.error-message {
   background: rgba(255, 255, 255, 0.9);
   padding: 20px;
   border-radius: 10px;
   text-align: center;
+  margin-bottom: 20px;
+}
+
+.error-message p {
+  margin: 5px 0;
+  color: #e74c3c;
+}
+
+.debug-info {
+  background: rgba(255, 255, 255, 0.8);
+  padding: 15px;
+  border-radius: 8px;
+  margin-top: 20px;
+}
+
+.debug-info h4 {
+  margin-bottom: 10px;
+  color: #2c3e50;
+}
+
+.debug-info p {
+  margin: 3px 0;
+  color: #7f8c8d;
+  font-size: 14px;
+}
+
+/* 系统信息 */
+.app-info {
+  background: rgba(255, 255, 255, 0.9);
+  padding: 25px;
+  border-radius: 12px;
   backdrop-filter: blur(10px);
   margin-top: 40px;
 }
 
 .app-info h3 {
   color: #2c3e50;
-  margin-bottom: 10px;
+  margin-bottom: 15px;
+  text-align: center;
 }
 
-.app-info p {
+.info-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  gap: 15px;
+}
+
+.info-item {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 10px;
+  background: #f8f9fa;
+  border-radius: 6px;
+}
+
+.label {
+  font-weight: bold;
+  color: #2c3e50;
+}
+
+.value {
   color: #5d6d7e;
-  margin: 5px 0;
+}
+
+.status-active {
+  color: #27ae60;
+  font-weight: bold;
 }
 
 /* 响应式设计 */
@@ -465,12 +607,20 @@ export default {
     font-size: 1.5em;
   }
 
-  .features-grid, .student-features, .parent-features, .teacher-features, .admin-features {
+  .features-grid, .parent-features, .child-features, .teacher-features {
     grid-template-columns: 1fr;
   }
 
   .feature-card {
     padding: 20px;
+  }
+
+  .hero-section h1 {
+    font-size: 2em;
+  }
+
+  .info-grid {
+    grid-template-columns: 1fr;
   }
 }
 </style>

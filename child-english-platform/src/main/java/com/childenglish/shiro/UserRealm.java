@@ -39,15 +39,27 @@ public class UserRealm extends AuthorizingRealm {
                     permissions.add("system:manage");
                     permissions.add("system:user:list");
                     permissions.add("system:role:list");
+                    permissions.add("system:user:view");
+                    permissions.add("system:user:edit");
+                    permissions.add("system:user:delete");
+                    permissions.add("system:role:view");
+                    permissions.add("system:role:edit");
+                    permissions.add("system:role:delete");
+                    permissions.add("system:permission:view");
+                    permissions.add("system:permission:edit");
                     break;
                 case "teacher":
                     permissions.add("teaching:manage");
                     permissions.add("teaching:class:view");
+                    permissions.add("teaching:content:edit");
+                    permissions.add("teaching:report:view");
                     break;
                 case "parent":
                     permissions.add("parent:manage");
                     permissions.add("parent:child:view");
                     permissions.add("parent:report:view");
+                    permissions.add("parent:progress:view");
+                    permissions.add("parent:plan:edit");
                     break;
                 case "child":
                     permissions.add("learning:manage");

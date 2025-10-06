@@ -61,6 +61,7 @@ public class ShiroConfig {
         filterMap.put("/parent/**", "authc");
         filterMap.put("/teaching/**", "authc");
         filterMap.put("/system/**", "authc");
+        filterMap.put("/admin/**", "authc"); // 新增管理员路径权限控制
 
         // 其他所有路径需要认证
         filterMap.put("/**", "cors,authc");

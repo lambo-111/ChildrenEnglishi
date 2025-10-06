@@ -22,13 +22,16 @@ public class LoginController {
 
             // 从数据库查找用户（包含角色信息）
             SysUser user = sysUserMapper.findByUsername(request.getUsername());
+            System.out.println("查询到的用户: " + (user != null ? user.getUsername() : "null"));
+            System.out.println("用户角色: " + (user != null ? user.getRole() : "null"));
+
             if (user != null && user.getPassword().equals(request.getPassword())) {
                 // 登录成功，返回用户信息和token
                 Map<String, Object> data = new HashMap<>();
                 data.put("user", user);
                 data.put("token", "mock-token-" + System.currentTimeMillis());
 
-                System.out.println("登录成功: " + user.getUsername() + " - " + user.getRole());
+                System.out.println("登录成功: " + user.getUsername() + " - 角色: " + user.getRole());
                 return R.ok("登录成功").data(data);
             } else {
                 System.out.println("登录失败: 用户名或密码错误");
@@ -43,6 +46,8 @@ public class LoginController {
 
     @GetMapping("/user/info")
     public R getUserInfo() {
+        // 这里应该从token中获取当前用户信息
+        // 暂时返回空用户
         Map<String, Object> data = new HashMap<>();
         data.put("user", new SysUser());
         return R.ok().data(data);

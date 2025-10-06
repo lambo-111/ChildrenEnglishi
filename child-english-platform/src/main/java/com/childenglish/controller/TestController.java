@@ -15,7 +15,7 @@ public class TestController {
     public R home() {
         Map<String, Object> data = new HashMap<>();
         data.put("app", "少儿英语辅助学习平台");
-        data.put("version", "1.0.0");
+        data.put("version", "2.0.0");
         data.put("status", "服务运行正常");
         data.put("timestamp", new Date());
         data.put("apis", new String[]{
