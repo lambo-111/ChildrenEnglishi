@@ -42,12 +42,16 @@ public class ShiroConfig {
         shiroFilter.setFilters(filters);
 
         Map<String, String> filterMap = new LinkedHashMap<>();
-        // 允许匿名访问的路径
+        // 允许匿名访问的路径 - 临时放宽权限用于测试
         filterMap.put("/", "anon");
         filterMap.put("/login", "anon");
         filterMap.put("/user/info", "anon");
+        filterMap.put("/user/permissions", "anon"); // 添加这一行，允许权限接口匿名访问
         filterMap.put("/unauthorized", "anon");
         filterMap.put("/error", "anon");
+        filterMap.put("/admin/**", "anon"); // 临时允许匿名访问管理员接口
+        filterMap.put("/health", "anon");
+        filterMap.put("/test", "anon");
 
         // 静态资源
         filterMap.put("/static/**", "anon");
@@ -61,7 +65,6 @@ public class ShiroConfig {
         filterMap.put("/parent/**", "authc");
         filterMap.put("/teaching/**", "authc");
         filterMap.put("/system/**", "authc");
-        filterMap.put("/admin/**", "authc"); // 新增管理员路径权限控制
 
         // 其他所有路径需要认证
         filterMap.put("/**", "cors,authc");
@@ -79,6 +82,8 @@ public class ShiroConfig {
         // 允许前端地址
         config.addAllowedOrigin("http://localhost:5173");
         config.addAllowedOrigin("http://localhost:3000");
+        config.addAllowedOrigin("http://localhost:8080");
+        config.addAllowedOrigin("http://localhost:5174");
 
         config.addAllowedHeader("*");
         config.addAllowedMethod("*");

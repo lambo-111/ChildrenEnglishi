@@ -1,19 +1,28 @@
 package com.childenglish.controller;
 
 import com.childenglish.entity.SysUser;
+import com.childenglish.entity.SysRolePermission;
 import com.childenglish.mapper.SysUserMapper;
+import com.childenglish.mapper.SysRolePermissionMapper;
 import com.childenglish.utils.R;
+import org.apache.shiro.SecurityUtils;
+import org.apache.shiro.subject.Subject;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
+import java.util.stream.Collectors;
 
 @RestController
 public class LoginController {
 
     @Autowired
     private SysUserMapper sysUserMapper;
+
+    @Autowired
+    private SysRolePermissionMapper sysRolePermissionMapper;
 
     @PostMapping("/login")
     public R login(@RequestBody LoginRequest request) {
@@ -46,11 +55,65 @@ public class LoginController {
 
     @GetMapping("/user/info")
     public R getUserInfo() {
-        // 这里应该从token中获取当前用户信息
-        // 暂时返回空用户
-        Map<String, Object> data = new HashMap<>();
-        data.put("user", new SysUser());
-        return R.ok().data(data);
+        try {
+            Subject subject = SecurityUtils.getSubject();
+            if (subject.isAuthenticated()) {
+                SysUser currentUser = (SysUser) subject.getPrincipal();
+                Map<String, Object> data = new HashMap<>();
+                data.put("user", currentUser);
+                return R.ok().data(data);
+            } else {
+                return R.error("用户未登录");
+            }
+        } catch (Exception e) {
+            System.err.println("获取用户信息失败: " + e.getMessage());
+            return R.error("获取用户信息失败");
+        }
+    }
+
+    /**
+     * 获取当前用户权限列表 - 修改为支持根据用户ID查询
+     */
+    @GetMapping("/user/permissions")
+    public R getUserPermissions(@RequestParam(required = false) Long userId) {
+        try {
+            Long targetUserId = userId;
+
+            // 如果没有提供userId，尝试从Shiro会话获取当前用户
+            if (targetUserId == null) {
+                Subject subject = SecurityUtils.getSubject();
+                if (subject.isAuthenticated()) {
+                    SysUser currentUser = (SysUser) subject.getPrincipal();
+                    targetUserId = currentUser.getId();
+                }
+            }
+
+            if (targetUserId == null) {
+                return R.error("无法确定用户ID");
+            }
+
+            System.out.println("获取用户权限，用户ID: " + targetUserId);
+
+            // 从数据库查询用户权限
+            List<SysRolePermission> permissions = sysRolePermissionMapper.findByUserId(targetUserId);
+            List<String> permissionCodes = permissions.stream()
+                    .map(SysRolePermission::getPermissionCode)
+                    .filter(code -> code != null && !code.trim().isEmpty())
+                    .collect(Collectors.toList());
+
+            Map<String, Object> data = new HashMap<>();
+            data.put("permissions", permissionCodes);
+            data.put("userId", targetUserId);
+
+            System.out.println("用户 " + targetUserId + " 的权限: " + permissionCodes);
+
+            return R.ok("获取权限成功").data(data);
+
+        } catch (Exception e) {
+            System.err.println("获取用户权限失败: " + e.getMessage());
+            e.printStackTrace();
+            return R.error("获取权限失败: " + e.getMessage());
+        }
     }
 
     // 登录请求对象

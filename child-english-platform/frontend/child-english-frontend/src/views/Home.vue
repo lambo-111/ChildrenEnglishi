@@ -60,14 +60,14 @@
           <h2>👨‍👩‍👧‍👦 家长监控中心</h2>
           <p class="role-description">实时了解孩子学习情况，陪伴孩子快乐成长</p>
           <div class="parent-features">
-            <div class="feature-card" @click="viewChildProgress">
+            <div v-if="hasPermission('parent:child:view')" class="feature-card" @click="viewChildProgress">
               <div class="feature-icon">📈</div>
               <h3>学习进度</h3>
               <p>查看孩子的学习情况和进步</p>
               <div class="action-btn">查看详情</div>
             </div>
 
-            <div class="feature-card" @click="setStudyPlan">
+            <div v-if="hasPermission('parent:plan:edit')" class="feature-card" @click="setStudyPlan">
               <div class="feature-icon">📅</div>
               <h3>学习计划</h3>
               <p>为孩子制定个性化学习计划</p>
@@ -88,25 +88,34 @@
           <h2>🎒 幼儿学习中心</h2>
           <p class="role-description">快乐学习英语，在游戏中成长！</p>
           <div class="child-features">
-            <div class="feature-card" @click="startLearning('listening')">
+            <div v-if="hasPermission('learning:listening:view')" class="feature-card" @click="startLearning('listening')">
               <div class="feature-icon">👂</div>
               <h3>磨耳朵听力</h3>
               <p>听儿歌、故事，提升英语语感</p>
               <div class="progress">今日进度: 60%</div>
             </div>
 
-            <div class="feature-card" @click="startLearning('reading')">
+            <div v-if="hasPermission('learning:reading:view')" class="feature-card" @click="startLearning('reading')">
               <div class="feature-icon">📚</div>
               <h3>绘本阅读</h3>
               <p>阅读有趣的英文绘本故事</p>
               <div class="progress">已阅读: 5本</div>
             </div>
 
-            <div class="feature-card" @click="startLearning('game')">
+            <div v-if="hasPermission('learning:game:view')" class="feature-card" @click="startLearning('game')">
               <div class="feature-icon">🎮</div>
               <h3>单词游戏</h3>
               <p>玩游戏学单词，快乐记忆</p>
               <div class="progress">已通关: 3/10关</div>
+            </div>
+
+            <!-- 如果没有权限时显示提示 -->
+            <div v-if="!hasAnyLearningPermission" class="no-permission-message">
+              <div class="empty-state">
+                <div class="empty-icon">🔒</div>
+                <h3>暂无学习权限</h3>
+                <p>请联系家长或老师为您开通学习功能</p>
+              </div>
             </div>
           </div>
         </div>
@@ -116,21 +125,21 @@
           <h2>👩‍🏫 教师管理中心</h2>
           <p class="role-description">管理班级教学，关注每个孩子的成长</p>
           <div class="teacher-features">
-            <div class="feature-card" @click="manageStudents">
+            <div v-if="hasPermission('teaching:class:view')" class="feature-card" @click="manageStudents">
               <div class="feature-icon">👨‍🎓</div>
               <h3>学生管理</h3>
               <p>管理班级学生信息和学习情况</p>
               <div class="action-btn">管理学生</div>
             </div>
 
-            <div class="feature-card" @click="createContent">
+            <div v-if="hasPermission('teaching:content:edit')" class="feature-card" @click="createContent">
               <div class="feature-icon">📝</div>
               <h3>教学内容</h3>
               <p>创建和编辑学习材料和课件</p>
               <div class="action-btn">创建内容</div>
             </div>
 
-            <div class="feature-card" @click="viewReports">
+            <div v-if="hasPermission('teaching:report:view')" class="feature-card" @click="viewReports">
               <div class="feature-icon">📊</div>
               <h3>学习报告</h3>
               <p>查看班级学习情况统计分析</p>
@@ -152,6 +161,7 @@
             <p>用户名: {{ user.username }}</p>
             <p>昵称: {{ user.nickname }}</p>
             <p>角色: {{ user.role }}</p>
+            <p>权限: {{ userPermissions.join(', ') }}</p>
           </div>
         </div>
       </div>
@@ -201,10 +211,22 @@ export default {
     return {
       appInfo: null,
       user: null,
-      showLogin: false
+      showLogin: false,
+      userPermissions: [] // 存储用户权限列表
     };
   },
-  mounted() {
+  computed: {
+    // 检查是否有任何学习权限
+    hasAnyLearningPermission() {
+      const learningPermissions = [
+        'learning:listening:view',
+        'learning:reading:view',
+        'learning:game:view'
+      ];
+      return learningPermissions.some(perm => this.userPermissions.includes(perm));
+    }
+  },
+  async mounted() {
     this.loadAppInfo();
     this.checkLoginStatus();
   },
@@ -227,30 +249,97 @@ export default {
       }
     },
 
-    checkLoginStatus() {
+    async checkLoginStatus() {
       const userData = userService.getCurrentUser();
       console.log('从localStorage获取的用户数据:', userData);
 
       if (userData) {
         this.user = userData;
         console.log('当前用户角色:', userData.role);
+
+        // 登录后获取用户权限
+        await this.loadUserPermissions();
       } else {
         this.user = null;
+        this.userPermissions = [];
       }
     },
 
-    handleLoginSuccess(user) {
+    async loadUserPermissions() {
+      try {
+        // 如果用户已登录，使用用户ID获取权限
+        let response;
+        if (this.user && this.user.id) {
+          response = await childEnglishApi.getUserPermissions(this.user.id);
+        } else {
+          response = await childEnglishApi.getUserPermissions();
+        }
+
+        if (response.code === 200) {
+          this.userPermissions = response.data.permissions || [];
+          console.log('用户权限列表:', this.userPermissions);
+        } else {
+          console.error('获取用户权限失败:', response.message);
+          // 使用默认权限作为后备
+          this.setDefaultPermissions();
+        }
+      } catch (error) {
+        console.error('获取用户权限异常:', error);
+        // 使用默认权限作为后备
+        this.setDefaultPermissions();
+      }
+    },
+
+    setDefaultPermissions() {
+      // 根据用户角色设置默认权限
+      const defaultPermissions = {
+        'admin': [
+          'system:user:view', 'system:user:edit', 'system:user:delete',
+          'system:role:view', 'system:role:edit', 'system:role:delete',
+          'system:permission:view', 'system:permission:edit',
+          'learning:listening:view', 'learning:reading:view', 'learning:game:view',
+          'parent:child:view', 'parent:progress:view', 'parent:plan:edit',
+          'teaching:class:view', 'teaching:content:edit', 'teaching:report:view'
+        ],
+        'parent': [
+          'parent:child:view', 'parent:progress:view', 'parent:plan:edit'
+        ],
+        'child': [
+          'learning:listening:view', 'learning:reading:view', 'learning:game:view'
+        ],
+        'teacher': [
+          'teaching:class:view', 'teaching:content:edit', 'teaching:report:view'
+        ]
+      };
+
+      this.userPermissions = defaultPermissions[this.user.role] || [];
+      console.log('使用默认权限:', this.userPermissions);
+    },
+
+    // 检查用户是否有特定权限
+    hasPermission(permissionCode) {
+      return this.userPermissions.includes(permissionCode);
+    },
+
+    async handleLoginSuccess(user) {
       console.log('登录成功，用户信息:', user);
       this.user = user;
       this.showLogin = false;
 
-      // 重新加载应用信息
-      this.loadAppInfo();
+      // 重新加载应用信息和用户权限
+      await this.loadAppInfo();
+      await this.loadUserPermissions();
+
+      console.log('最终用户权限:', this.userPermissions);
+      console.log('是否有游戏权限:', this.hasPermission('learning:game:view'));
+      console.log('是否有听力权限:', this.hasPermission('learning:listening:view'));
+      console.log('是否有阅读权限:', this.hasPermission('learning:reading:view'));
     },
 
     logout() {
       userService.clearUser();
       this.user = null;
+      this.userPermissions = [];
       alert('已退出登录');
     },
 
@@ -492,6 +581,34 @@ export default {
   font-size: 12px;
   font-weight: bold;
   display: inline-block;
+}
+
+/* 无权限提示 */
+.no-permission-message {
+  grid-column: 1 / -1;
+  text-align: center;
+  padding: 40px;
+}
+
+.empty-state {
+  background: white;
+  padding: 40px;
+  border-radius: 15px;
+  box-shadow: 0 8px 25px rgba(0, 0, 0, 0.1);
+}
+
+.empty-icon {
+  font-size: 4em;
+  margin-bottom: 20px;
+}
+
+.empty-state h3 {
+  color: #2c3e50;
+  margin-bottom: 10px;
+}
+
+.empty-state p {
+  color: #7f8c8d;
 }
 
 /* 角色特定内容 */

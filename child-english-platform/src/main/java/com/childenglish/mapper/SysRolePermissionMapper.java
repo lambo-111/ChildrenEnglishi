@@ -17,7 +17,8 @@ public interface SysRolePermissionMapper {
     List<SysRolePermission> findByUserId(Long userId);
 
     @Insert("INSERT INTO sys_role_permission(role_id, permission_code, permission_name, create_time) " +
-            "VALUES(#{roleId}, #{permissionCode}, #{permissionName}, NOW())")
+            "VALUES(#{roleId}, #{permissionCode}, #{permissionName}, #{createTime})")
+    @Options(useGeneratedKeys = true, keyProperty = "id")
     int insert(SysRolePermission permission);
 
     @Delete("DELETE FROM sys_role_permission WHERE role_id = #{roleId}")
