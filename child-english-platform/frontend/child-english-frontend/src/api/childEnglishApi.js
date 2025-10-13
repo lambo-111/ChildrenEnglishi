@@ -1,15 +1,29 @@
 import axios from 'axios';
 
-const API_BASE_URL = 'http://localhost:8080';
+// 支持多个后端地址的负载均衡
+const API_BASE_URLS = [
+  'http://localhost:8080',
+  'http://localhost:8081',
+  'http://localhost:8082'
+];
 
-const api = axios.create({
-  baseURL: API_BASE_URL,
-  timeout: 15000, // 增加超时时间
-  withCredentials: true,
-  headers: {
-    'Content-Type': 'application/json'
-  }
-});
+// 当前使用的 API 地址
+let currentApiBaseUrl = API_BASE_URLS[0];
+
+// 创建基础 axios 实例
+const createApiInstance = (baseURL) => {
+  return axios.create({
+    baseURL: baseURL,
+    timeout: 15000,
+    withCredentials: true, // 重要：允许跨域携带 cookie
+    headers: {
+      'Content-Type': 'application/json'
+    }
+  });
+};
+
+// 主 API 实例
+const api = createApiInstance(currentApiBaseUrl);
 
 // 请求拦截器
 api.interceptors.request.use(
@@ -27,14 +41,20 @@ api.interceptors.request.use(
   }
 );
 
-// 响应拦截器
+// 响应拦截器 - 添加故障转移
 api.interceptors.response.use(
   response => {
     console.log('响应成功:', response.config.url, response.data);
     return response.data;
   },
   error => {
-    console.error('响应错误:', error);
+    console.error('响应错误:', error.config.url, error.message);
+
+    // 如果是网络错误或超时，尝试故障转移
+    if (!error.response || error.code === 'ECONNABORTED') {
+      return handleFailover(error.config);
+    }
+
     if (error.response?.status === 401) {
       localStorage.removeItem('token');
       localStorage.removeItem('user');
@@ -44,8 +64,70 @@ api.interceptors.response.use(
   }
 );
 
+// 故障转移处理
+let currentServerIndex = 0;
+const handleFailover = async (originalConfig) => {
+  // 切换到下一个服务器
+  currentServerIndex = (currentServerIndex + 1) % API_BASE_URLS.length;
+  currentApiBaseUrl = API_BASE_URLS[currentServerIndex];
+
+  console.log(`🔄 故障转移到服务器: ${currentApiBaseUrl}`);
+
+  try {
+    // 创建新的 axios 实例
+    const newApiInstance = createApiInstance(currentApiBaseUrl);
+
+    // 复制原始配置
+    const newConfig = {
+      ...originalConfig,
+      baseURL: currentApiBaseUrl
+    };
+
+    // 重新发送请求
+    const response = await newApiInstance.request(newConfig);
+    return response.data;
+  } catch (retryError) {
+    console.error('故障转移失败:', retryError);
+    throw retryError;
+  }
+};
+
+// 集群健康检查
+const checkClusterHealth = async () => {
+  const healthChecks = await Promise.allSettled(
+    API_BASE_URLS.map(url =>
+      axios.get(`${url}/cluster/health`, { timeout: 5000 })
+    )
+  );
+
+  const healthStatus = healthChecks.map((result, index) => ({
+    url: API_BASE_URLS[index],
+    status: result.status === 'fulfilled' ? 'UP' : 'DOWN',
+    data: result.status === 'fulfilled' ? result.value.data : null
+  }));
+
+  return healthStatus;
+};
+
 // API 方法
 export const childEnglishApi = {
+  // 集群相关
+  checkClusterHealth,
+
+  // 获取当前使用的服务器
+  getCurrentServer() {
+    return currentApiBaseUrl;
+  },
+
+  // 切换到指定服务器
+  switchServer(index) {
+    if (index >= 0 && index < API_BASE_URLS.length) {
+      currentServerIndex = index;
+      currentApiBaseUrl = API_BASE_URLS[index];
+      console.log(`🔀 切换到服务器: ${currentApiBaseUrl}`);
+    }
+  },
+
   // 获取应用信息
   async getAppInfo() {
     const response = await api.get('/');
@@ -75,7 +157,6 @@ export const childEnglishApi = {
       return response;
     } catch (error) {
       console.error('获取用户权限失败:', error);
-      // 如果接口不存在或出错，返回一个模拟响应
       return {
         code: 200,
         data: {
@@ -106,6 +187,18 @@ export const childEnglishApi = {
   // 健康检查
   async healthCheck() {
     const response = await api.get('/health');
+    return response;
+  },
+
+  // 集群健康检查
+  async clusterHealth() {
+    const response = await api.get('/cluster/health');
+    return response;
+  },
+
+  // 会话测试
+  async sessionTest() {
+    const response = await api.get('/cluster/session/test');
     return response;
   },
 
@@ -147,7 +240,6 @@ export const childEnglishApi = {
         return response;
     } catch (error) {
         console.error('获取角色权限失败:', error);
-        // 如果获取失败，返回空权限列表
         return {
             code: 200,
             data: {

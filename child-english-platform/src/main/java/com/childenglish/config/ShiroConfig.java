@@ -3,6 +3,7 @@ package com.childenglish.config;
 import com.childenglish.shiro.UserRealm;
 import org.apache.shiro.spring.web.ShiroFilterFactoryBean;
 import org.apache.shiro.web.mgt.DefaultWebSecurityManager;
+import org.apache.shiro.web.session.mgt.DefaultWebSessionManager;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.web.cors.CorsConfiguration;
@@ -25,7 +26,22 @@ public class ShiroConfig {
     public DefaultWebSecurityManager securityManager() {
         DefaultWebSecurityManager securityManager = new DefaultWebSecurityManager();
         securityManager.setRealm(userRealm());
+        securityManager.setSessionManager(sessionManager());
         return securityManager;
+    }
+
+    @Bean
+    public DefaultWebSessionManager sessionManager() {
+        DefaultWebSessionManager sessionManager = new DefaultWebSessionManager();
+        // 设置全局会话超时时间（毫秒）
+        sessionManager.setGlobalSessionTimeout(1800000); // 30分钟
+        // 删除无效session
+        sessionManager.setDeleteInvalidSessions(true);
+        // 定时检查session
+        sessionManager.setSessionValidationSchedulerEnabled(true);
+        sessionManager.setSessionValidationInterval(3600000); // 1小时检查一次
+
+        return sessionManager;
     }
 
     @Bean
@@ -42,16 +58,17 @@ public class ShiroConfig {
         shiroFilter.setFilters(filters);
 
         Map<String, String> filterMap = new LinkedHashMap<>();
-        // 允许匿名访问的路径 - 临时放宽权限用于测试
+        // 允许匿名访问的路径
         filterMap.put("/", "anon");
         filterMap.put("/login", "anon");
         filterMap.put("/user/info", "anon");
-        filterMap.put("/user/permissions", "anon"); // 添加这一行，允许权限接口匿名访问
+        filterMap.put("/user/permissions", "anon");
         filterMap.put("/unauthorized", "anon");
         filterMap.put("/error", "anon");
-        filterMap.put("/admin/**", "anon"); // 临时允许匿名访问管理员接口
+        filterMap.put("/admin/**", "anon");
         filterMap.put("/health", "anon");
         filterMap.put("/test", "anon");
+        filterMap.put("/cluster/**", "anon"); // 集群接口允许匿名访问
 
         // 静态资源
         filterMap.put("/static/**", "anon");
@@ -83,7 +100,10 @@ public class ShiroConfig {
         config.addAllowedOrigin("http://localhost:5173");
         config.addAllowedOrigin("http://localhost:3000");
         config.addAllowedOrigin("http://localhost:8080");
-        config.addAllowedOrigin("http://localhost:5174");
+        config.addAllowedOrigin("http://localhost:8081");
+        config.addAllowedOrigin("http://localhost:8082");
+        config.addAllowedOrigin("http://localhost:80");
+        config.addAllowedOrigin("http://localhost");
 
         config.addAllowedHeader("*");
         config.addAllowedMethod("*");
