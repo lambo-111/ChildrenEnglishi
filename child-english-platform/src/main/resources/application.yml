@@ -36,6 +36,17 @@ spring:
         max-idle: 10
         min-idle: 0
 
+  # 文件上传配置
+  servlet:
+    multipart:
+      max-file-size: 10MB
+      max-request-size: 10MB
+      enabled: true
+
+  # 静态资源配置
+  resources:
+    static-locations: classpath:/static/,file:${file.upload-dir:uploads}
+
   # Session 配置
   session:
     store-type: redis
@@ -43,6 +54,11 @@ spring:
       namespace: childenglish:session
       flush-mode: on_save
       cleanup-cron: "0 * * * * *"
+
+# 文件存储配置
+file:
+  upload-dir: uploads
+  max-size: 10485760
 
 # 集群配置
 cluster:
@@ -62,13 +78,19 @@ management:
     health:
       show-details: always
 
+# MyBatis 配置
 mybatis:
   configuration:
     map-underscore-to-camel-case: true
     log-impl: org.apache.ibatis.logging.stdout.StdOutImpl
 
+# 日志配置
 logging:
   level:
     com.childenglish: debug
     org.springframework.jdbc: debug
     org.springframework.session: debug
+  file:
+    name: logs/child-english.log
+  pattern:
+    file: "%d{yyyy-MM-dd HH:mm:ss} - %logger{36} - %msg%n"

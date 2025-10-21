@@ -7,6 +7,10 @@
         <div class="user-section">
           <div v-if="user" class="user-info">
             <span class="welcome">欢迎，{{ user.nickname || user.username }} ({{ getRoleName(user.role) }})</span>
+            <!-- 添加组件测试按钮 -->
+            <button @click="showComponentTest = true" class="test-btn">
+              🔧 组件测试
+            </button>
             <button @click="logout" class="logout-btn">退出</button>
           </div>
           <button v-else @click="showLogin = true" class="login-btn">登录</button>
@@ -166,6 +170,12 @@
         </div>
       </div>
 
+      <!-- 组件测试面板 -->
+      <ComponentTest
+        v-if="showComponentTest"
+        @close="showComponentTest = false"
+      />
+
       <!-- 系统信息 -->
       <div class="app-info">
         <h3>🏢 系统信息</h3>
@@ -199,12 +209,14 @@
 import { childEnglishApi } from '@/api/childEnglishApi';
 import { userService } from '@/services/userService';
 import LoginModal from '@/components/LoginModal.vue';
+import ComponentTest from '@/components/ComponentTest.vue';
 import AdminManagement from '@/components/AdminManagement.vue';
 
 export default {
   name: 'HomePage',
   components: {
     LoginModal,
+    ComponentTest,
     AdminManagement
   },
   data() {
@@ -212,6 +224,7 @@ export default {
       appInfo: null,
       user: null,
       showLogin: false,
+      showComponentTest: false,
       userPermissions: [] // 存储用户权限列表
     };
   },
@@ -340,6 +353,7 @@ export default {
       userService.clearUser();
       this.user = null;
       this.userPermissions = [];
+      this.showComponentTest = false;
       alert('已退出登录');
     },
 
@@ -444,7 +458,7 @@ export default {
   font-weight: bold;
 }
 
-.login-btn, .logout-btn {
+.login-btn, .logout-btn, .test-btn {
   padding: 8px 16px;
   border: none;
   border-radius: 6px;
@@ -470,6 +484,16 @@ export default {
 
 .logout-btn:hover {
   background: #c0392b;
+  transform: translateY(-2px);
+}
+
+.test-btn {
+  background: #9b59b6;
+  color: white;
+}
+
+.test-btn:hover {
+  background: #8e44ad;
   transform: translateY(-2px);
 }
 
@@ -738,6 +762,16 @@ export default {
 
   .info-grid {
     grid-template-columns: 1fr;
+  }
+
+  .user-info {
+    flex-direction: column;
+    gap: 8px;
+  }
+
+  .test-btn, .logout-btn {
+    width: 100%;
+    margin: 2px 0;
   }
 }
 </style>

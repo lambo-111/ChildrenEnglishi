@@ -259,6 +259,44 @@ export const childEnglishApi = {
   async testAdminPost(data) {
     const response = await api.post('/admin/test-post', data);
     return response;
+  },
+
+  // 测试所有组件
+  async testAllComponents() {
+    try {
+      // 先测试基础健康检查
+      const response = await this.healthCheck();
+      return response;
+    } catch (error) {
+      console.error('组件测试失败:', error);
+      throw error;
+    }
+  },
+
+  // 文件上传（使用现有的文件上传接口）
+  async uploadFile(formData) {
+    try {
+      const response = await api.post('/file/upload', formData, {
+        headers: {
+          'Content-Type': 'multipart/form-data'
+        }
+      });
+      return response;
+    } catch (error) {
+      console.error('文件上传失败:', error);
+      throw error;
+    }
+  },
+
+  // 测试单个组件
+  async testComponent(endpoint) {
+    try {
+      const response = await api.get(endpoint);
+      return response;
+    } catch (error) {
+      console.error('组件测试失败:', error);
+      throw error;
+    }
   }
 };
 
