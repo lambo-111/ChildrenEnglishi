@@ -13,7 +13,10 @@
             </button>
             <button @click="logout" class="logout-btn">退出</button>
           </div>
-          <button v-else @click="showLogin = true" class="login-btn">登录</button>
+          <div v-else class="auth-buttons">
+            <button @click="showLogin = true" class="login-btn">登录</button>
+            <button @click="showRegister = true" class="register-btn">注册</button>
+          </div>
         </div>
       </div>
     </header>
@@ -31,7 +34,7 @@
         <div v-if="!user" class="guest-content">
           <div class="welcome-message">
             <h2>欢迎使用少儿英语辅助学习平台</h2>
-            <p>请登录后使用相应功能</p>
+            <p>请登录或注册后使用相应功能</p>
           </div>
           <div class="features-grid">
             <div class="feature-card" @click="showLogin = true">
@@ -202,6 +205,14 @@
       @close="showLogin = false"
       @login-success="handleLoginSuccess"
     />
+
+    <!-- 注册弹窗 -->
+    <RegisterModal
+      v-if="showRegister"
+      @close="showRegister = false"
+      @register-success="handleRegisterSuccess"
+      @show-login="showLoginModal"
+    />
   </div>
 </template>
 
@@ -211,19 +222,22 @@ import { userService } from '@/services/userService';
 import LoginModal from '@/components/LoginModal.vue';
 import ComponentTest from '@/components/ComponentTest.vue';
 import AdminManagement from '@/components/AdminManagement.vue';
+import RegisterModal from '@/components/RegisterModal.vue';
 
 export default {
   name: 'HomePage',
   components: {
     LoginModal,
     ComponentTest,
-    AdminManagement
+    AdminManagement,
+    RegisterModal
   },
   data() {
     return {
       appInfo: null,
       user: null,
       showLogin: false,
+      showRegister: false,
       showComponentTest: false,
       userPermissions: [] // 存储用户权限列表
     };
@@ -349,6 +363,26 @@ export default {
       console.log('是否有阅读权限:', this.hasPermission('learning:reading:view'));
     },
 
+    // 处理注册成功
+    async handleRegisterSuccess(user) {
+      console.log('注册成功，用户信息:', user);
+      this.user = user;
+      this.showRegister = false;
+
+      // 重新加载应用信息和用户权限
+      await this.loadAppInfo();
+      await this.loadUserPermissions();
+
+      console.log('最终用户权限:', this.userPermissions);
+      alert('注册成功！欢迎使用少儿英语学习平台');
+    },
+
+    // 显示登录模态框
+    showLoginModal() {
+      this.showRegister = false;
+      this.showLogin = true;
+    },
+
     logout() {
       userService.clearUser();
       this.user = null;
@@ -458,7 +492,13 @@ export default {
   font-weight: bold;
 }
 
-.login-btn, .logout-btn, .test-btn {
+/* 认证按钮样式 */
+.auth-buttons {
+  display: flex;
+  gap: 10px;
+}
+
+.login-btn, .logout-btn, .test-btn, .register-btn {
   padding: 8px 16px;
   border: none;
   border-radius: 6px;
@@ -474,6 +514,16 @@ export default {
 
 .login-btn:hover {
   background: #2980b9;
+  transform: translateY(-2px);
+}
+
+.register-btn {
+  background: #27ae60;
+  color: white;
+}
+
+.register-btn:hover {
+  background: #219a52;
   transform: translateY(-2px);
 }
 
@@ -769,7 +819,12 @@ export default {
     gap: 8px;
   }
 
-  .test-btn, .logout-btn {
+  .auth-buttons {
+    flex-direction: column;
+    gap: 8px;
+  }
+
+  .test-btn, .logout-btn, .login-btn, .register-btn {
     width: 100%;
     margin: 2px 0;
   }

@@ -33,14 +33,10 @@ public class ShiroConfig {
     @Bean
     public DefaultWebSessionManager sessionManager() {
         DefaultWebSessionManager sessionManager = new DefaultWebSessionManager();
-        // 设置全局会话超时时间（毫秒）
-        sessionManager.setGlobalSessionTimeout(1800000); // 30分钟
-        // 删除无效session
+        sessionManager.setGlobalSessionTimeout(1_800_000); // 30 min
         sessionManager.setDeleteInvalidSessions(true);
-        // 定时检查session
         sessionManager.setSessionValidationSchedulerEnabled(true);
-        sessionManager.setSessionValidationInterval(3600000); // 1小时检查一次
-
+        sessionManager.setSessionValidationInterval(3_600_000); // 1 h
         return sessionManager;
     }
 
@@ -52,13 +48,13 @@ public class ShiroConfig {
         shiroFilter.setLoginUrl("/login");
         shiroFilter.setUnauthorizedUrl("/unauthorized");
 
-        // 添加CORS过滤器
+        // 注册 CORS 过滤器
         Map<String, Filter> filters = new LinkedHashMap<>();
         filters.put("cors", corsFilter());
         shiroFilter.setFilters(filters);
 
         Map<String, String> filterMap = new LinkedHashMap<>();
-        // 允许匿名访问的路径
+        /* ===== 匿名放行 ===== */
         filterMap.put("/", "anon");
         filterMap.put("/login", "anon");
         filterMap.put("/user/info", "anon");
@@ -68,26 +64,28 @@ public class ShiroConfig {
         filterMap.put("/admin/**", "anon");
         filterMap.put("/health", "anon");
         filterMap.put("/test", "anon");
-        filterMap.put("/cluster/**", "anon"); // 集群接口允许匿名访问
+        filterMap.put("/cluster/**", "anon");
+        filterMap.put("/api/check-username", "anon"); // 用户名检查
+        filterMap.put("/api/register", "anon");
+        filterMap.put("/api/classes", "anon");
 
-        // 静态资源
+        /* ===== 静态资源 ===== */
         filterMap.put("/static/**", "anon");
         filterMap.put("/css/**", "anon");
         filterMap.put("/js/**", "anon");
         filterMap.put("/images/**", "anon");
         filterMap.put("/favicon.ico", "anon");
 
-        // 需要认证的路径
+        /* ===== 需要认证 ===== */
         filterMap.put("/learning/**", "authc");
         filterMap.put("/parent/**", "authc");
         filterMap.put("/teaching/**", "authc");
         filterMap.put("/system/**", "authc");
 
-        // 其他所有路径需要认证
+        /* ===== 其余全部先过 CORS 再认证 ===== */
         filterMap.put("/**", "cors,authc");
 
         shiroFilter.setFilterChainDefinitionMap(filterMap);
-
         return shiroFilter;
     }
 
@@ -96,15 +94,16 @@ public class ShiroConfig {
         UrlBasedCorsConfigurationSource source = new UrlBasedCorsConfigurationSource();
         CorsConfiguration config = new CorsConfiguration();
 
-        // 允许前端地址
-        config.addAllowedOrigin("http://localhost:5173");
-        config.addAllowedOrigin("http://localhost:3000");
-        config.addAllowedOrigin("http://localhost:8080");
-        config.addAllowedOrigin("http://localhost:8081");
+        /* ===== 允许的前端 dev 地址 ===== */
+        config.addAllowedOrigin("http://localhost:5173"); // Vite 默认
+        config.addAllowedOrigin("http://localhost:3000"); // React 常用
+        config.addAllowedOrigin("http://localhost:8080"); // 自身
+        config.addAllowedOrigin("http://localhost:8081"); // 集群节点
         config.addAllowedOrigin("http://localhost:8082");
         config.addAllowedOrigin("http://localhost:80");
         config.addAllowedOrigin("http://localhost");
 
+        /* ===== 允许任何头、方法、凭证 ===== */
         config.addAllowedHeader("*");
         config.addAllowedMethod("*");
         config.setAllowCredentials(true);

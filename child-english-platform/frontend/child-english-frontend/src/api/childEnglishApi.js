@@ -128,6 +128,25 @@ export const childEnglishApi = {
     }
   },
 
+  // 注册相关方法
+  // 用户注册
+  async register(userData) {
+    const response = await api.post('/api/register', userData);
+    return response;
+  },
+
+  // 检查用户名是否可用
+  async checkUsername(username) {
+    const response = await api.get(`/api/check-username?username=${username}`);
+    return response;
+  },
+
+  // 获取班级列表
+  async getClasses() {
+    const response = await api.get('/api/classes');
+    return response;
+  },
+
   // 获取应用信息
   async getAppInfo() {
     const response = await api.get('/');

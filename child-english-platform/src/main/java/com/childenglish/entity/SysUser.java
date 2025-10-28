@@ -1,22 +1,35 @@
 package com.childenglish.entity;
 
-import java.util.Date;
+import java.time.LocalDateTime;
 
 public class SysUser {
     private Long id;              // user_id
     private String username;      // user_name
     private String password;
-    private String role;          // 从 role_key 获取
+    private String role;          // role_key
     private String nickname;      // nick_name
     private String email;
     private String phone;         // phonenumber
     private String userType;      // user_type (00,01,02,03)
-    private Date createdTime;     // create_time
+    private LocalDateTime createdTime; // create_time
 
     // 无参构造
     public SysUser() {}
 
-    // Getter and Setter
+    // 全参构造（可选）
+    public SysUser(String username, String password, String role, String nickname,
+                   String email, String phone, String userType, LocalDateTime createdTime) {
+        this.username = username;
+        this.password = password;
+        this.role = role;
+        this.nickname = nickname;
+        this.email = email;
+        this.phone = phone;
+        this.userType = userType;
+        this.createdTime = createdTime;
+    }
+
+    // Getter & Setter
     public Long getId() { return id; }
     public void setId(Long id) { this.id = id; }
 
@@ -41,6 +54,19 @@ public class SysUser {
     public String getUserType() { return userType; }
     public void setUserType(String userType) { this.userType = userType; }
 
-    public Date getCreatedTime() { return createdTime; }
-    public void setCreatedTime(Date createdTime) { this.createdTime = createdTime; }
+    public LocalDateTime getCreatedTime() { return createdTime; }
+    public void setCreatedTime(LocalDateTime createdTime) { this.createdTime = createdTime; }
+
+    // toString（可选）
+    @Override
+    public String toString() {
+        return "SysUser{" +
+                "id=" + id +
+                ", username='" + username + '\'' +
+                ", role='" + role + '\'' +
+                ", nickname='" + nickname + '\'' +
+                ", userType='" + userType + '\'' +
+                ", createdTime=" + createdTime +
+                '}';
+    }
 }
