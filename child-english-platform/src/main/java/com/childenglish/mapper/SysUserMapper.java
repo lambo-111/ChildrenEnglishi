@@ -45,4 +45,13 @@ public interface SysUserMapper {
             "VALUES (#{username}, #{password}, #{nickname}, #{userType}, #{role}, #{email}, #{phone}, #{createdTime})")
     @Options(useGeneratedKeys = true, keyProperty = "id")
     int insert(SysUser user);
+
+    @Select("SELECT COUNT(*) FROM sys_user WHERE user_name = #{username}")
+    int countByUsername(String username);
+
+    @Select("SELECT COUNT(*) FROM sys_user WHERE email = #{email}")
+    int countByEmail(String email);
+
+    @Select("SELECT COUNT(*) FROM sys_user WHERE phonenumber = #{phone}")
+    int countByPhone(String phone);
 }

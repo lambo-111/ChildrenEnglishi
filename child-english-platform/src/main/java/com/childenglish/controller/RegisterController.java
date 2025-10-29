@@ -1,6 +1,5 @@
 package com.childenglish.controller;
 
-
 import com.childenglish.entity.ParentChildRelation;
 import com.childenglish.entity.SysUser;
 import com.childenglish.mapper.ParentChildRelationMapper;
@@ -12,6 +11,7 @@ import org.springframework.web.bind.annotation.*;
 
 import java.time.LocalDateTime;
 import java.util.*;
+import java.util.regex.Pattern;
 
 @RestController
 @RequestMapping("/api")
@@ -22,10 +22,19 @@ public class RegisterController {
 
     @Autowired
     private ParentChildRelationMapper parentChildRelationMapper;
-    @GetMapping("/hello") // ✅ 明确支持 GET
+
+    // 正则表达式常量
+    private static final Pattern USERNAME_PATTERN = Pattern.compile("^[a-zA-Z0-9_]{4,20}$");
+    private static final Pattern PASSWORD_PATTERN = Pattern.compile("^(?=.*[A-Za-z])(?=.*\\d)[A-Za-z\\d@$!%*#?&]{8,20}$");
+    private static final Pattern EMAIL_PATTERN = Pattern.compile("^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$");
+    private static final Pattern PHONE_PATTERN = Pattern.compile("^1[3-9]\\d{9}$");
+    private static final Pattern NICKNAME_PATTERN = Pattern.compile("^[\\u4e00-\\u9fa5a-zA-Z0-9_]{2,20}$");
+
+    @GetMapping("/hello")
     public String hello() {
         return "Hello from RegisterController";
     }
+
     @GetMapping("/ping")
     public String ping() {
         return "pong";
@@ -33,16 +42,20 @@ public class RegisterController {
 
     /**
      * 检查用户名是否可用
-     * 修复路径重复问题：@GetMapping("/check-username")
      */
     @GetMapping("/check-username")
     public R checkUsername(@RequestParam String username) {
+        // 用户名格式验证
+        if (!USERNAME_PATTERN.matcher(username).matches()) {
+            return R.error("用户名必须为4-20位字母、数字或下划线");
+        }
+
         SysUser user = sysUserMapper.findByUsername(username);
         return user == null ? R.ok("用户名可用") : R.error("用户名已存在");
     }
 
     /**
-     * 用户注册主接口
+     * 用户注册主接口 - 添加完整数据校验
      */
     @PostMapping("/register")
     @Transactional
@@ -62,52 +75,279 @@ public class RegisterController {
                 return R.error("角色不能为空");
             }
 
-            // 用户名重复检查
+            // 用户名格式验证
+            if (!USERNAME_PATTERN.matcher(request.getUsername()).matches()) {
+                return R.error("用户名必须为4-20位字母、数字或下划线");
+            }
+
+            // 密码强度验证
+            if (!PASSWORD_PATTERN.matcher(request.getPassword()).matches()) {
+                return R.error("密码必须为8-20位，且包含字母和数字");
+            }
+
+            // 昵称验证（可选）
+            if (request.getNickname() != null && !request.getNickname().trim().isEmpty()) {
+                if (!NICKNAME_PATTERN.matcher(request.getNickname()).matches()) {
+                    return R.error("昵称必须为2-20位汉字、字母、数字或下划线");
+                }
+            }
+
+            // 邮箱验证（可选）
+            if (request.getEmail() != null && !request.getEmail().trim().isEmpty()) {
+                if (!EMAIL_PATTERN.matcher(request.getEmail()).matches()) {
+                    return R.error("邮箱格式不正确");
+                }
+            }
+
+            // 手机号验证（可选）
+            if (request.getPhone() != null && !request.getPhone().trim().isEmpty()) {
+                if (!PHONE_PATTERN.matcher(request.getPhone()).matches()) {
+                    return R.error("手机号格式不正确");
+                }
+            }
+
+            // 检查用户名是否已存在
             SysUser existingUser = sysUserMapper.findByUsername(request.getUsername());
             if (existingUser != null) {
                 return R.error("用户名已存在");
             }
 
-            // 构造用户对象
+            // 创建用户
             SysUser user = new SysUser();
-            user.setUsername(request.getUsername());
-            user.setPassword(request.getPassword()); // 实际项目应加密
-            user.setNickname(request.getNickname() != null ? request.getNickname() : request.getUsername());
+            user.setUsername(request.getUsername().trim());
+            user.setPassword(request.getPassword()); // 注意：实际项目中应该加密存储
             user.setRole(request.getRole());
-            user.setEmail(request.getEmail());
-            user.setPhone(request.getPhone());
+            user.setNickname(request.getNickname() != null ? request.getNickname().trim() : null);
+            user.setEmail(request.getEmail() != null ? request.getEmail().trim() : null);
+            user.setPhone(request.getPhone() != null ? request.getPhone().trim() : null);
             user.setCreatedTime(LocalDateTime.now());
-            user.setUserType(mapRoleToUserType(request.getRole()));
 
-            // 入库
             int result = sysUserMapper.insert(user);
-            if (result <= 0) {
-                return R.error("用户注册失败");
-            }
-
-            // 如果是家长注册儿童，走子流程
-            if ("child".equals(request.getRole()) && request.getParentId() != null) {
-                return registerChildAndBindParent(user, request.getParentId(), request);
-            }
-
-            // 家长注册：提示继续注册儿童
-            if ("parent".equals(request.getRole())) {
+            if (result > 0) {
                 Map<String, Object> data = new HashMap<>();
-                data.put("user", user);
-                data.put("nextStep", "register_child");
-                data.put("message", "家长注册成功，请继续注册儿童账户");
+                data.put("userId", user.getId());
+                data.put("username", user.getUsername());
+                data.put("role", user.getRole());
                 return R.ok("注册成功").data(data);
+            } else {
+                return R.error("注册失败");
+            }
+        } catch (Exception e) {
+            e.printStackTrace();
+            return R.error("注册过程中出现错误: " + e.getMessage());
+        }
+    }
+
+    /**
+     * 家长注册儿童账户 - 添加完整数据校验
+     */
+    @PostMapping("/register-child")
+    @Transactional
+    public R registerChild(@RequestBody ChildRegisterRequest request) {
+        try {
+            // 参数校验
+            if (request.getParentId() == null) {
+                return R.error("家长ID不能为空");
+            }
+            if (request.getChildUsername() == null || request.getChildUsername().trim().isEmpty()) {
+                return R.error("儿童用户名不能为空");
+            }
+            if (request.getChildPassword() == null || request.getChildPassword().trim().isEmpty()) {
+                return R.error("儿童密码不能为空");
+            }
+            if (!request.getChildPassword().equals(request.getConfirmPassword())) {
+                return R.error("两次密码输入不一致");
+            }
+            if (request.getAge() == null) {
+                return R.error("年龄不能为空");
+            }
+            if (request.getEnglishLevel() == null) {
+                return R.error("英语水平不能为空");
             }
 
-            // 管理员 / 老师直接返回
-            Map<String, Object> data = new HashMap<>();
-            data.put("user", user);
-            data.put("token", "mock-token-" + UUID.randomUUID());
-            return R.ok("注册成功").data(data);
+            // 儿童用户名格式验证
+            if (!USERNAME_PATTERN.matcher(request.getChildUsername()).matches()) {
+                return R.error("儿童用户名必须为4-20位字母、数字或下划线");
+            }
 
+            // 儿童密码强度验证
+            if (!PASSWORD_PATTERN.matcher(request.getChildPassword()).matches()) {
+                return R.error("儿童密码必须为8-20位，且包含字母和数字");
+            }
+
+            // 年龄验证
+            int age = request.getAge();
+            if (age < 3 || age > 14) {
+                return R.error("年龄必须在3-14岁之间");
+            }
+
+            // 兴趣爱好验证（可选）
+            if (request.getInterests() != null && request.getInterests().length() > 100) {
+                return R.error("兴趣爱好不能超过100个字符");
+            }
+
+            // 检查家长是否存在
+            SysUser parent = sysUserMapper.findById(request.getParentId());
+            if (parent == null) {
+                return R.error("家长用户不存在");
+            }
+
+            // 检查儿童用户名是否已存在
+            SysUser existingChild = sysUserMapper.findByUsername(request.getChildUsername());
+            if (existingChild != null) {
+                return R.error("儿童用户名已存在");
+            }
+
+            // 创建儿童用户
+            SysUser childUser = new SysUser();
+            childUser.setUsername(request.getChildUsername().trim());
+            childUser.setPassword(request.getChildPassword()); // 注意：实际项目中应该加密存储
+            childUser.setRole("child");
+            childUser.setCreatedTime(LocalDateTime.now());
+
+            int childResult = sysUserMapper.insert(childUser);
+            if (childResult <= 0) {
+                return R.error("创建儿童账户失败");
+            }
+
+            // 创建亲子关系
+            ParentChildRelation relation = new ParentChildRelation();
+            relation.setParentId(request.getParentId());
+            relation.setChildId(childUser.getId());
+            relation.setCreateTime(LocalDateTime.now());
+
+            int relationResult = parentChildRelationMapper.insert(relation);
+            if (relationResult <= 0) {
+                throw new RuntimeException("创建亲子关系失败");
+            }
+
+            // 根据年龄分配班级
+            String assignedClass = assignClassByAge(request.getAge());
+
+            Map<String, Object> data = new HashMap<>();
+            data.put("childId", childUser.getId());
+            data.put("childUsername", childUser.getUsername());
+            data.put("assignedClass", assignedClass);
+            data.put("age", request.getAge());
+            data.put("englishLevel", request.getEnglishLevel());
+            data.put("interests", request.getInterests());
+
+            return R.ok("儿童注册成功").data(data);
         } catch (Exception e) {
-            return R.error("注册失败: " + e.getMessage());
+            e.printStackTrace();
+            return R.error("儿童注册失败: " + e.getMessage());
         }
+    }
+
+    /**
+     * 根据年龄分配班级
+     */
+    private String assignClassByAge(Integer age) {
+        if (age == null) {
+            return "少儿英语基础班";
+        }
+        if (age >= 3 && age <= 5) {
+            return "幼儿英语启蒙班";
+        } else if (age >= 6 && age <= 8) {
+            return "少儿英语基础班";
+        } else {
+            return "少儿英语进阶班";
+        }
+    }
+
+    /**
+     * 验证密码强度
+     */
+    @PostMapping("/validate-password")
+    public R validatePassword(@RequestBody PasswordRequest request) {
+        String password = request.getPassword();
+
+        if (password == null || password.trim().isEmpty()) {
+            return R.error("密码不能为空");
+        }
+
+        if (password.length() < 8 || password.length() > 20) {
+            return R.error("密码长度必须为8-20位");
+        }
+
+        boolean hasLetter = false;
+        boolean hasNumber = false;
+        boolean hasSpecial = false;
+
+        for (char c : password.toCharArray()) {
+            if (Character.isLetter(c)) {
+                hasLetter = true;
+            } else if (Character.isDigit(c)) {
+                hasNumber = true;
+            } else if ("@$!%*#?&".indexOf(c) >= 0) {
+                hasSpecial = true;
+            }
+        }
+
+        if (!hasLetter || !hasNumber) {
+            return R.error("密码必须包含字母和数字");
+        }
+
+        // 计算密码强度
+        int strength = 0;
+        if (password.length() >= 8) strength++;
+        if (hasLetter && hasNumber) strength++;
+        if (hasSpecial) strength++;
+        if (password.length() >= 12) strength++;
+
+        String strengthLevel;
+        if (strength <= 2) {
+            strengthLevel = "弱";
+        } else if (strength == 3) {
+            strengthLevel = "中";
+        } else {
+            strengthLevel = "强";
+        }
+
+        Map<String, Object> data = new HashMap<>();
+        data.put("strength", strengthLevel);
+        data.put("score", strength);
+        data.put("hasLetter", hasLetter);
+        data.put("hasNumber", hasNumber);
+        data.put("hasSpecial", hasSpecial);
+
+        return R.ok("密码强度合适").data(data);
+    }
+
+    /**
+     * 验证邮箱格式
+     */
+    @PostMapping("/validate-email")
+    public R validateEmail(@RequestBody EmailRequest request) {
+        String email = request.getEmail();
+
+        if (email == null || email.trim().isEmpty()) {
+            return R.ok("邮箱为空");
+        }
+
+        if (!EMAIL_PATTERN.matcher(email).matches()) {
+            return R.error("邮箱格式不正确");
+        }
+
+        return R.ok("邮箱格式正确");
+    }
+
+    /**
+     * 验证手机号格式
+     */
+    @PostMapping("/validate-phone")
+    public R validatePhone(@RequestBody PhoneRequest request) {
+        String phone = request.getPhone();
+
+        if (phone == null || phone.trim().isEmpty()) {
+            return R.ok("手机号为空");
+        }
+
+        if (!PHONE_PATTERN.matcher(phone).matches()) {
+            return R.error("手机号格式不正确");
+        }
+
+        return R.ok("手机号格式正确");
     }
 
     /**
@@ -126,61 +366,74 @@ public class RegisterController {
         }
     }
 
-    // ===== 私有方法 =====
+    // 请求参数类
+    public static class RegisterRequest {
+        private String username;
+        private String password;
+        private String confirmPassword;
+        private String role;
+        private String nickname;
+        private String email;
+        private String phone;
 
-    private R registerChildAndBindParent(SysUser childUser, Long parentId, RegisterRequest request) {
-        try {
-            SysUser parent = sysUserMapper.findById(parentId);
-            if (parent == null) {
-                return R.error("家长用户不存在");
-            }
-
-            ParentChildRelation relation = new ParentChildRelation();
-            relation.setParentId(parentId);
-            relation.setChildId(childUser.getId());
-            relation.setCreateTime(LocalDateTime.now());
-
-            int relationResult = parentChildRelationMapper.insert(relation);
-            if (relationResult <= 0) {
-                return R.error("绑定家长失败");
-            }
-
-            String assignedClass = assignClassByAge(request.getChildAge());
-
-            Map<String, Object> childInfo = new HashMap<>();
-            childInfo.put("age", request.getChildAge());
-            childInfo.put("englishLevel", request.getEnglishLevel());
-            childInfo.put("interests", request.getInterests());
-
-            Map<String, Object> data = new HashMap<>();
-            data.put("user", childUser);
-            data.put("parent", parent);
-            data.put("assignedClass", assignedClass);
-            data.put("childInfo", childInfo);
-            data.put("token", "mock-token-" + UUID.randomUUID());
-
-            return R.ok("儿童注册成功").data(data);
-
-        } catch (Exception e) {
-            return R.error("儿童注册失败: " + e.getMessage());
-        }
+        // getters and setters
+        public String getUsername() { return username; }
+        public void setUsername(String username) { this.username = username; }
+        public String getPassword() { return password; }
+        public void setPassword(String password) { this.password = password; }
+        public String getConfirmPassword() { return confirmPassword; }
+        public void setConfirmPassword(String confirmPassword) { this.confirmPassword = confirmPassword; }
+        public String getRole() { return role; }
+        public void setRole(String role) { this.role = role; }
+        public String getNickname() { return nickname; }
+        public void setNickname(String nickname) { this.nickname = nickname; }
+        public String getEmail() { return email; }
+        public void setEmail(String email) { this.email = email; }
+        public String getPhone() { return phone; }
+        public void setPhone(String phone) { this.phone = phone; }
     }
 
-    private String assignClassByAge(Integer age) {
-        if (age == null) return "启蒙班";
-        if (age <= 4) return "启蒙班";
-        if (age <= 6) return "基础班";
-        if (age <= 8) return "进阶班";
-        return "提高班";
+    public static class ChildRegisterRequest {
+        private Long parentId;
+        private String childUsername;
+        private String childPassword;
+        private String confirmPassword;
+        private Integer age;
+        private String englishLevel;
+        private String interests;
+
+        // getters and setters
+        public Long getParentId() { return parentId; }
+        public void setParentId(Long parentId) { this.parentId = parentId; }
+        public String getChildUsername() { return childUsername; }
+        public void setChildUsername(String childUsername) { this.childUsername = childUsername; }
+        public String getChildPassword() { return childPassword; }
+        public void setChildPassword(String childPassword) { this.childPassword = childPassword; }
+        public String getConfirmPassword() { return confirmPassword; }
+        public void setConfirmPassword(String confirmPassword) { this.confirmPassword = confirmPassword; }
+        public Integer getAge() { return age; }
+        public void setAge(Integer age) { this.age = age; }
+        public String getEnglishLevel() { return englishLevel; }
+        public void setEnglishLevel(String englishLevel) { this.englishLevel = englishLevel; }
+        public String getInterests() { return interests; }
+        public void setInterests(String interests) { this.interests = interests; }
     }
 
-    private String mapRoleToUserType(String role) {
-        switch (role) {
-            case "admin": return "00";
-            case "parent": return "01";
-            case "child": return "02";
-            case "teacher": return "03";
-            default: return "02";
-        }
+    public static class PasswordRequest {
+        private String password;
+        public String getPassword() { return password; }
+        public void setPassword(String password) { this.password = password; }
+    }
+
+    public static class EmailRequest {
+        private String email;
+        public String getEmail() { return email; }
+        public void setEmail(String email) { this.email = email; }
+    }
+
+    public static class PhoneRequest {
+        private String phone;
+        public String getPhone() { return phone; }
+        public void setPhone(String phone) { this.phone = phone; }
     }
 }

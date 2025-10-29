@@ -62,8 +62,14 @@
 
           <div class="form-group">
             <label>用户名 *</label>
-            <input v-model="formData.username" type="text" placeholder="请输入用户名" required
-                   @blur="checkUsername">
+            <input
+              v-model="formData.username"
+              type="text"
+              placeholder="请输入用户名（4-20位字母、数字或下划线）"
+              required
+              @blur="checkUsername"
+              :class="{ error: usernameStatus === 'error' }"
+            >
             <div v-if="usernameStatus" class="status-message" :class="usernameStatus">
               {{ usernameMessage }}
             </div>
@@ -71,31 +77,78 @@
 
           <div class="form-group">
             <label>密码 *</label>
-            <input v-model="formData.password" type="password" placeholder="请输入密码" required>
+            <input
+              v-model="formData.password"
+              type="password"
+              placeholder="请输入密码（8-20位，包含字母和数字）"
+              required
+              @input="validatePassword"
+              :class="{ error: passwordStatus === 'error' }"
+            >
+            <div v-if="passwordStatus" class="status-message" :class="passwordStatus">
+              {{ passwordMessage }}
+            </div>
+            <div class="password-strength" v-if="formData.password">
+              <div class="strength-bar" :class="passwordStrength"></div>
+              <span class="strength-text">{{ getPasswordStrengthText() }}</span>
+            </div>
           </div>
 
           <div class="form-group">
             <label>确认密码 *</label>
-            <input v-model="formData.confirmPassword" type="password" placeholder="请再次输入密码" required>
-            <div v-if="formData.password && formData.confirmPassword && formData.password !== formData.confirmPassword"
-                 class="status-message error">
-              两次密码输入不一致
+            <input
+              v-model="formData.confirmPassword"
+              type="password"
+              placeholder="请再次输入密码"
+              required
+              @input="validateConfirmPassword"
+              :class="{ error: confirmPasswordStatus === 'error' }"
+            >
+            <div v-if="confirmPasswordStatus" class="status-message" :class="confirmPasswordStatus">
+              {{ confirmPasswordMessage }}
             </div>
           </div>
 
           <div class="form-group">
             <label>昵称</label>
-            <input v-model="formData.nickname" type="text" placeholder="请输入昵称">
+            <input
+              v-model="formData.nickname"
+              type="text"
+              placeholder="请输入昵称（2-20位字符）"
+              @input="validateNickname"
+              :class="{ error: nicknameStatus === 'error' }"
+            >
+            <div v-if="nicknameStatus" class="status-message" :class="nicknameStatus">
+              {{ nicknameMessage }}
+            </div>
           </div>
 
           <div class="form-group">
             <label>邮箱</label>
-            <input v-model="formData.email" type="email" placeholder="请输入邮箱">
+            <input
+              v-model="formData.email"
+              type="email"
+              placeholder="请输入邮箱地址"
+              @blur="validateEmail"
+              :class="{ error: emailStatus === 'error' }"
+            >
+            <div v-if="emailStatus" class="status-message" :class="emailStatus">
+              {{ emailMessage }}
+            </div>
           </div>
 
           <div class="form-group">
             <label>手机号</label>
-            <input v-model="formData.phone" type="tel" placeholder="请输入手机号">
+            <input
+              v-model="formData.phone"
+              type="tel"
+              placeholder="请输入手机号"
+              @blur="validatePhone"
+              :class="{ error: phoneStatus === 'error' }"
+            >
+            <div v-if="phoneStatus" class="status-message" :class="phoneStatus">
+              {{ phoneMessage }}
+            </div>
           </div>
 
           <div class="form-actions">
@@ -113,8 +166,14 @@
 
           <div class="form-group">
             <label>儿童用户名 *</label>
-            <input v-model="childFormData.username" type="text" placeholder="请输入儿童用户名" required
-                   @blur="checkChildUsername">
+            <input
+              v-model="childFormData.username"
+              type="text"
+              placeholder="请输入儿童用户名（4-20位字母、数字或下划线）"
+              required
+              @blur="checkChildUsername"
+              :class="{ error: childUsernameStatus === 'error' }"
+            >
             <div v-if="childUsernameStatus" class="status-message" :class="childUsernameStatus">
               {{ childUsernameMessage }}
             </div>
@@ -122,20 +181,43 @@
 
           <div class="form-group">
             <label>儿童密码 *</label>
-            <input v-model="childFormData.password" type="password" placeholder="请输入儿童密码" required>
+            <input
+              v-model="childFormData.password"
+              type="password"
+              placeholder="请输入儿童密码（8-20位，包含字母和数字）"
+              required
+              @input="validateChildPassword"
+              :class="{ error: childPasswordStatus === 'error' }"
+            >
+            <div v-if="childPasswordStatus" class="status-message" :class="childPasswordStatus">
+              {{ childPasswordMessage }}
+            </div>
           </div>
 
           <div class="form-group">
             <label>确认密码 *</label>
-            <input v-model="childFormData.confirmPassword" type="password" placeholder="请再次输入密码" required>
+            <input
+              v-model="childFormData.confirmPassword"
+              type="password"
+              placeholder="请再次输入密码"
+              required
+              @input="validateChildConfirmPassword"
+              :class="{ error: childConfirmPasswordStatus === 'error' }"
+            >
+            <div v-if="childConfirmPasswordStatus" class="status-message" :class="childConfirmPasswordStatus">
+              {{ childConfirmPasswordMessage }}
+            </div>
           </div>
 
           <div class="form-group">
             <label>儿童年龄 *</label>
-            <select v-model="childFormData.age" required>
+            <select v-model="childFormData.age" required @change="validateAge">
               <option value="">请选择年龄</option>
               <option v-for="age in 12" :key="age" :value="age + 2">{{ age + 2 }}岁</option>
             </select>
+            <div v-if="ageStatus" class="status-message" :class="ageStatus">
+              {{ ageMessage }}
+            </div>
           </div>
 
           <div class="form-group">
@@ -150,7 +232,16 @@
 
           <div class="form-group">
             <label>兴趣爱好</label>
-            <input v-model="childFormData.interests" type="text" placeholder="如：动物、音乐、运动等">
+            <input
+              v-model="childFormData.interests"
+              type="text"
+              placeholder="如：动物、音乐、运动等"
+              @input="validateInterests"
+              :class="{ error: interestsStatus === 'error' }"
+            >
+            <div v-if="interestsStatus" class="status-message" :class="interestsStatus">
+              {{ interestsMessage }}
+            </div>
           </div>
 
           <div v-if="assignedClass" class="class-assignment">
@@ -198,11 +289,8 @@ export default {
       showSuccess: false,
       successMessage: '',
       assignedClass: '',
-      usernameStatus: '',
-      usernameMessage: '',
-      childUsernameStatus: '',
-      childUsernameMessage: '',
-      parentUser: null,
+
+      // 表单数据
       formData: {
         role: '',
         username: '',
@@ -212,6 +300,7 @@ export default {
         email: '',
         phone: ''
       },
+
       childFormData: {
         username: '',
         password: '',
@@ -219,7 +308,44 @@ export default {
         age: '',
         englishLevel: '',
         interests: ''
-      }
+      },
+
+      // 验证状态
+      usernameStatus: '',
+      usernameMessage: '',
+
+      passwordStatus: '',
+      passwordMessage: '',
+      passwordStrength: '',
+
+      confirmPasswordStatus: '',
+      confirmPasswordMessage: '',
+
+      nicknameStatus: '',
+      nicknameMessage: '',
+
+      emailStatus: '',
+      emailMessage: '',
+
+      phoneStatus: '',
+      phoneMessage: '',
+
+      childUsernameStatus: '',
+      childUsernameMessage: '',
+
+      childPasswordStatus: '',
+      childPasswordMessage: '',
+
+      childConfirmPasswordStatus: '',
+      childConfirmPasswordMessage: '',
+
+      ageStatus: '',
+      ageMessage: '',
+
+      interestsStatus: '',
+      interestsMessage: '',
+
+      parentUser: null
     }
   },
   computed: {
@@ -231,7 +357,12 @@ export default {
         this.formData.username &&
         this.formData.password &&
         this.formData.confirmPassword &&
-        this.formData.password === this.formData.confirmPassword
+        this.formData.password === this.formData.confirmPassword &&
+        this.usernameStatus === 'success' &&
+        this.passwordStatus === 'success' &&
+        (!this.formData.email || this.emailStatus !== 'error') &&
+        (!this.formData.phone || this.phoneStatus !== 'error') &&
+        (!this.formData.nickname || this.nicknameStatus !== 'error')
       )
     },
     isStep3Valid() {
@@ -241,7 +372,10 @@ export default {
         this.childFormData.confirmPassword &&
         this.childFormData.password === this.childFormData.confirmPassword &&
         this.childFormData.age &&
-        this.childFormData.englishLevel
+        this.childFormData.englishLevel &&
+        this.childUsernameStatus === 'success' &&
+        this.childPasswordStatus === 'success' &&
+        (!this.childFormData.interests || this.interestsStatus !== 'error')
       )
     }
   },
@@ -249,9 +383,11 @@ export default {
     closeModal() {
       this.$emit('close')
     },
+
     selectRole(role) {
       this.formData.role = role
     },
+
     nextStep() {
       if (this.currentStep === 1 && this.formData.role) {
         this.currentStep = 2
@@ -259,28 +395,195 @@ export default {
         this.currentStep = 3
       }
     },
+
     prevStep() {
       if (this.currentStep > 1) this.currentStep--
     },
-    /* 检查用户名 - 简化版本，直接返回成功 */
+
+    // 用户名验证
     async checkUsername() {
       if (!this.formData.username?.trim()) {
-        this.usernameStatus = '';
-        this.usernameMessage = '';
+        this.usernameStatus = 'error';
+        this.usernameMessage = '用户名不能为空';
         return;
       }
 
-      console.log('【调试】检查用户名：', this.formData.username);
+      const username = this.formData.username.trim();
+
+      // 用户名格式验证
+      const usernameRegex = /^[a-zA-Z0-9_]{4,20}$/;
+      if (!usernameRegex.test(username)) {
+        this.usernameStatus = 'error';
+        this.usernameMessage = '用户名必须为4-20位字母、数字或下划线';
+        return;
+      }
+
+      console.log('【调试】检查用户名：', username);
 
       // 直接返回成功，不进行实际API调用
       this.usernameStatus = 'success';
       this.usernameMessage = '用户名可用';
     },
-    /* 检查儿童用户名 - 简化版本，直接返回成功 */
+
+    // 密码验证
+    validatePassword() {
+      if (!this.formData.password) {
+        this.passwordStatus = 'error';
+        this.passwordMessage = '密码不能为空';
+        this.passwordStrength = '';
+        return;
+      }
+
+      const password = this.formData.password;
+
+      // 密码强度验证
+      if (password.length < 8 || password.length > 20) {
+        this.passwordStatus = 'error';
+        this.passwordMessage = '密码长度必须为8-20位';
+        this.passwordStrength = 'weak';
+        return;
+      }
+
+      // 检查是否包含字母和数字
+      const hasLetter = /[a-zA-Z]/.test(password);
+      const hasNumber = /[0-9]/.test(password);
+
+      if (!hasLetter || !hasNumber) {
+        this.passwordStatus = 'error';
+        this.passwordMessage = '密码必须包含字母和数字';
+        this.passwordStrength = 'medium';
+        return;
+      }
+
+      // 计算密码强度
+      let strength = 0;
+      if (password.length >= 8) strength++;
+      if (hasLetter && hasNumber) strength++;
+      if (/[!@#$%^&*()_+\-=[\]{};':"\\|,.<>/?]/.test(password)) strength++;
+      if (password.length >= 12) strength++;
+
+      this.passwordStatus = 'success';
+      this.passwordMessage = '密码强度合适';
+
+      // 设置密码强度等级
+      if (strength <= 2) {
+        this.passwordStrength = 'weak';
+      } else if (strength === 3) {
+        this.passwordStrength = 'medium';
+      } else {
+        this.passwordStrength = 'strong';
+      }
+
+      // 验证确认密码
+      if (this.formData.confirmPassword) {
+        this.validateConfirmPassword();
+      }
+    },
+
+    getPasswordStrengthText() {
+      switch (this.passwordStrength) {
+        case 'weak': return '弱';
+        case 'medium': return '中';
+        case 'strong': return '强';
+        default: return '';
+      }
+    },
+
+    // 确认密码验证
+    validateConfirmPassword() {
+      if (!this.formData.confirmPassword) {
+        this.confirmPasswordStatus = 'error';
+        this.confirmPasswordMessage = '请确认密码';
+        return;
+      }
+
+      if (this.formData.password !== this.formData.confirmPassword) {
+        this.confirmPasswordStatus = 'error';
+        this.confirmPasswordMessage = '两次密码输入不一致';
+        return;
+      }
+
+      this.confirmPasswordStatus = 'success';
+      this.confirmPasswordMessage = '密码匹配';
+    },
+
+    // 昵称验证
+    validateNickname() {
+      if (!this.formData.nickname) {
+        this.nicknameStatus = '';
+        this.nicknameMessage = '';
+        return;
+      }
+
+      const nickname = this.formData.nickname.trim();
+
+      if (nickname.length < 2 || nickname.length > 20) {
+        this.nicknameStatus = 'error';
+        this.nicknameMessage = '昵称长度必须为2-20位';
+        return;
+      }
+
+      this.nicknameStatus = 'success';
+      this.nicknameMessage = '昵称格式正确';
+    },
+
+    // 邮箱验证
+    validateEmail() {
+      if (!this.formData.email) {
+        this.emailStatus = '';
+        this.emailMessage = '';
+        return;
+      }
+
+      const email = this.formData.email.trim();
+      const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+      if (!emailRegex.test(email)) {
+        this.emailStatus = 'error';
+        this.emailMessage = '请输入有效的邮箱地址';
+        return;
+      }
+
+      this.emailStatus = 'success';
+      this.emailMessage = '邮箱格式正确';
+    },
+
+    // 手机号验证
+    validatePhone() {
+      if (!this.formData.phone) {
+        this.phoneStatus = '';
+        this.phoneMessage = '';
+        return;
+      }
+
+      const phone = this.formData.phone.trim();
+      const phoneRegex = /^1[3-9]\d{9}$/;
+
+      if (!phoneRegex.test(phone)) {
+        this.phoneStatus = 'error';
+        this.phoneMessage = '请输入有效的手机号码';
+        return;
+      }
+
+      this.phoneStatus = 'success';
+      this.phoneMessage = '手机号格式正确';
+    },
+
+    // 儿童用户名验证
     async checkChildUsername() {
-      if (!this.childFormData.username.trim()) {
-        this.childUsernameStatus = '';
-        this.childUsernameMessage = '';
+      if (!this.childFormData.username?.trim()) {
+        this.childUsernameStatus = 'error';
+        this.childUsernameMessage = '儿童用户名不能为空';
+        return;
+      }
+
+      const username = this.childFormData.username.trim();
+
+      // 用户名格式验证
+      const usernameRegex = /^[a-zA-Z0-9_]{4,20}$/;
+      if (!usernameRegex.test(username)) {
+        this.childUsernameStatus = 'error';
+        this.childUsernameMessage = '用户名必须为4-20位字母、数字或下划线';
         return;
       }
 
@@ -288,8 +591,112 @@ export default {
       this.childUsernameStatus = 'success';
       this.childUsernameMessage = '用户名可用';
     },
+
+    // 儿童密码验证
+    validateChildPassword() {
+      if (!this.childFormData.password) {
+        this.childPasswordStatus = 'error';
+        this.childPasswordMessage = '密码不能为空';
+        return;
+      }
+
+      const password = this.childFormData.password;
+
+      if (password.length < 8 || password.length > 20) {
+        this.childPasswordStatus = 'error';
+        this.childPasswordMessage = '密码长度必须为8-20位';
+        return;
+      }
+
+      // 检查是否包含字母和数字
+      const hasLetter = /[a-zA-Z]/.test(password);
+      const hasNumber = /[0-9]/.test(password);
+
+      if (!hasLetter || !hasNumber) {
+        this.childPasswordStatus = 'error';
+        this.childPasswordMessage = '密码必须包含字母和数字';
+        return;
+      }
+
+      this.childPasswordStatus = 'success';
+      this.childPasswordMessage = '密码强度合适';
+
+      // 验证确认密码
+      if (this.childFormData.confirmPassword) {
+        this.validateChildConfirmPassword();
+      }
+    },
+
+    // 儿童确认密码验证
+    validateChildConfirmPassword() {
+      if (!this.childFormData.confirmPassword) {
+        this.childConfirmPasswordStatus = 'error';
+        this.childConfirmPasswordMessage = '请确认密码';
+        return;
+      }
+
+      if (this.childFormData.password !== this.childFormData.confirmPassword) {
+        this.childConfirmPasswordStatus = 'error';
+        this.childConfirmPasswordMessage = '两次密码输入不一致';
+        return;
+      }
+
+      this.childConfirmPasswordStatus = 'success';
+      this.childConfirmPasswordMessage = '密码匹配';
+    },
+
+    // 年龄验证
+    validateAge() {
+      if (!this.childFormData.age) {
+        this.ageStatus = 'error';
+        this.ageMessage = '请选择儿童年龄';
+        return;
+      }
+
+      const age = parseInt(this.childFormData.age);
+      if (age < 3 || age > 14) {
+        this.ageStatus = 'error';
+        this.ageMessage = '年龄必须在3-14岁之间';
+        return;
+      }
+
+      this.ageStatus = 'success';
+      this.ageMessage = '年龄合适';
+    },
+
+    // 兴趣爱好验证
+    validateInterests() {
+      if (!this.childFormData.interests) {
+        this.interestsStatus = '';
+        this.interestsMessage = '';
+        return;
+      }
+
+      const interests = this.childFormData.interests.trim();
+
+      if (interests.length > 100) {
+        this.interestsStatus = 'error';
+        this.interestsMessage = '兴趣爱好不能超过100个字符';
+        return;
+      }
+
+      this.interestsStatus = 'success';
+      this.interestsMessage = '格式正确';
+    },
+
     /* 提交注册 - 模拟成功版本 */
     async handleRegister() {
+      // 最终验证
+      if (this.currentStep === 2 && !this.isStep2Valid) {
+        alert('请正确填写所有必填信息');
+        return;
+      }
+
+      if (this.currentStep === 3 && !this.isStep3Valid) {
+        alert('请正确填写所有儿童信息');
+        return;
+      }
+
       this.loading = true
 
       // 模拟API调用延迟
@@ -373,6 +780,7 @@ export default {
         this.loading = false
       }
     },
+
     goToLogin() {
       this.closeModal()
       this.$emit('show-login')
@@ -527,6 +935,10 @@ h2 {
   outline: none;
 }
 
+.form-group input.error {
+  border-color: #e74c3c;
+}
+
 .status-message {
   margin-top: 5px;
   font-size: 14px;
@@ -542,6 +954,42 @@ h2 {
 
 .status-message.warning {
   color: #f39c12;
+}
+
+/* 密码强度样式 */
+.password-strength {
+  margin-top: 8px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.strength-bar {
+  height: 4px;
+  border-radius: 2px;
+  flex: 1;
+  transition: all 0.3s ease;
+}
+
+.strength-bar.weak {
+  background: #e74c3c;
+  width: 33%;
+}
+
+.strength-bar.medium {
+  background: #f39c12;
+  width: 66%;
+}
+
+.strength-bar.strong {
+  background: #27ae60;
+  width: 100%;
+}
+
+.strength-text {
+  font-size: 12px;
+  color: #7f8c8d;
+  min-width: 20px;
 }
 
 .form-actions {

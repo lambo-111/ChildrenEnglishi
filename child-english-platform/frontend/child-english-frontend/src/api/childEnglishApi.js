@@ -135,9 +135,33 @@ export const childEnglishApi = {
     return response;
   },
 
+  // 儿童注册
+  async registerChild(childData) {
+    const response = await api.post('/api/register-child', childData);
+    return response;
+  },
+
   // 检查用户名是否可用
   async checkUsername(username) {
     const response = await api.get(`/api/check-username?username=${username}`);
+    return response;
+  },
+
+  // 验证密码强度
+  async validatePassword(password) {
+    const response = await api.post('/api/validate-password', { password });
+    return response;
+  },
+
+  // 验证邮箱格式
+  async validateEmail(email) {
+    const response = await api.post('/api/validate-email', { email });
+    return response;
+  },
+
+  // 验证手机号格式
+  async validatePhone(phone) {
+    const response = await api.post('/api/validate-phone', { phone });
     return response;
   },
 
