@@ -35,6 +35,13 @@ spring:
         max-wait: -1
         max-idle: 10
         min-idle: 0
+    # 集群配置（如果需要）
+    # cluster:
+    #   nodes:
+    #     - localhost:7001
+    #     - localhost:7002
+    #     - localhost:7003
+    #   max-redirects: 3
 
   # 文件上传配置
   servlet:
@@ -47,7 +54,7 @@ spring:
   resources:
     static-locations: classpath:/static/,file:${file.upload-dir:uploads}
 
-  # Session 配置
+  # Session 配置 - 使用Redis存储Session
   session:
     store-type: redis
     redis:
@@ -90,7 +97,16 @@ logging:
     com.childenglish: debug
     org.springframework.jdbc: debug
     org.springframework.session: debug
+    org.springframework.data.redis: debug
   file:
     name: logs/child-english.log
   pattern:
     file: "%d{yyyy-MM-dd HH:mm:ss} - %logger{36} - %msg%n"
+
+# Redis缓存配置
+cache:
+  redis:
+    time-to-live: 3600000  # 1小时
+    cache-null-values: false
+    use-key-prefix: true
+    key-prefix: "childenglish:cache:"

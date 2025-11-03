@@ -1,11 +1,10 @@
 package com.childenglish.controller;
 
 import com.childenglish.utils.R;
+import com.childenglish.service.RedisService;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.data.redis.core.RedisTemplate;
-import org.springframework.web.bind.annotation.GetMapping;
-import org.springframework.web.bind.annotation.RequestMapping;
-import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.bind.annotation.*;
 
 import javax.servlet.http.HttpServletRequest;
 import javax.servlet.http.HttpSession;
@@ -20,6 +19,7 @@ import java.util.concurrent.TimeUnit;
 public class ClusterController {
 
     private final RedisTemplate<String, Object> redisTemplate;
+    private final RedisService redisService;
 
     @Value("${spring.instance.id:unknown}")
     private String instanceId;
@@ -27,8 +27,9 @@ public class ClusterController {
     @Value("${server.port:8080}")
     private String serverPort;
 
-    public ClusterController(RedisTemplate<String, Object> redisTemplate) {
+    public ClusterController(RedisTemplate<String, Object> redisTemplate, RedisService redisService) {
         this.redisTemplate = redisTemplate;
+        this.redisService = redisService;
     }
 
     /**
@@ -53,6 +54,12 @@ public class ClusterController {
                 String redisStatus = (String) redisTemplate.opsForValue().get("health_check");
                 healthData.put("redis", "CONNECTED");
                 healthData.put("redisStatus", redisStatus);
+
+                // 测试Redis服务
+                redisService.set("service_test", "redis_service_ok", 30, TimeUnit.SECONDS);
+                String serviceTest = (String) redisService.get("service_test");
+                healthData.put("redisService", serviceTest);
+
             } catch (Exception e) {
                 healthData.put("redis", "DISCONNECTED");
                 healthData.put("redisError", e.getMessage());
@@ -97,6 +104,103 @@ public class ClusterController {
     }
 
     /**
+     * Redis操作测试接口
+     */
+    @PostMapping("/redis/test")
+    public R redisTest(@RequestBody Map<String, Object> request) {
+        try {
+            String operation = (String) request.get("operation");
+            String key = (String) request.get("key");
+            Object value = request.get("value");
+            Long timeout = request.get("timeout") != null ?
+                    Long.valueOf(request.get("timeout").toString()) : null;
+
+            Map<String, Object> result = new HashMap<>();
+            result.put("operation", operation);
+            result.put("key", key);
+
+            switch (operation) {
+                case "set":
+                    if (timeout != null) {
+                        redisService.set(key, value, timeout, TimeUnit.SECONDS);
+                    } else {
+                        redisService.set(key, value);
+                    }
+                    result.put("status", "success");
+                    result.put("value", value);
+                    break;
+
+                case "get":
+                    Object retrievedValue = redisService.get(key);
+                    result.put("status", "success");
+                    result.put("value", retrievedValue);
+                    break;
+
+                case "delete":
+                    Boolean deleteResult = redisService.delete(key);
+                    result.put("status", deleteResult ? "success" : "key_not_found");
+                    break;
+
+                case "exists":
+                    Boolean exists = redisService.hasKey(key);
+                    result.put("status", "success");
+                    result.put("exists", exists);
+                    break;
+
+                case "increment":
+                    Long incrementResult = redisService.increment(key,
+                            value != null ? Long.valueOf(value.toString()) : 1);
+                    result.put("status", "success");
+                    result.put("newValue", incrementResult);
+                    break;
+
+                default:
+                    result.put("status", "error");
+                    result.put("message", "Unsupported operation");
+                    break;
+            }
+
+            return R.ok("Redis操作成功").data(result);
+
+        } catch (Exception e) {
+            return R.error("Redis操作失败: " + e.getMessage());
+        }
+    }
+
+    /**
+     * 获取Redis信息
+     */
+    @GetMapping("/redis/info")
+    public R getRedisInfo() {
+        try {
+            Map<String, Object> redisInfo = new HashMap<>();
+
+            // 测试各种数据类型
+            redisService.set("string_test", "Hello Redis", 300, TimeUnit.SECONDS);
+            redisInfo.put("string_test", redisService.get("string_test"));
+
+            redisService.hSet("hash_test", "field1", "value1");
+            redisService.hSet("hash_test", "field2", "value2");
+            redisInfo.put("hash_test_field1", redisService.hGet("hash_test", "field1"));
+            redisInfo.put("hash_test_field2", redisService.hGet("hash_test", "field2"));
+
+            // 存储实例信息
+            Map<String, Object> instanceInfo = new HashMap<>();
+            instanceInfo.put("instanceId", instanceId);
+            instanceInfo.put("serverPort", serverPort);
+            instanceInfo.put("startupTime", new Date());
+
+            redisService.set("instance:" + instanceId, instanceInfo, 3600, TimeUnit.SECONDS);
+            redisInfo.put("storedInstanceInfo", redisService.get("instance:" + instanceId));
+
+            return R.ok("Redis信息获取成功").data(redisInfo);
+
+        } catch (Exception e) {
+            return R.error("获取Redis信息失败: " + e.getMessage());
+        }
+    }
+
+    /**
      * 获取集群信息
      */
     @GetMapping("/info")
@@ -107,6 +211,7 @@ public class ClusterController {
         clusterInfo.put("startupTime", new Date());
         clusterInfo.put("activeSessions", getActiveSessionCount());
         clusterInfo.put("redisStatus", checkRedisStatus());
+        clusterInfo.put("sessionStoreType", "Redis");
 
         return R.ok("集群信息获取成功").data(clusterInfo);
     }
