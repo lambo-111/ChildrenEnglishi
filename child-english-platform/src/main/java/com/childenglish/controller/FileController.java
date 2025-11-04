@@ -1,6 +1,7 @@
 package com.childenglish.controller;
 
 import com.childenglish.service.FileStorageService;
+import com.childenglish.service.FileChunkService;
 import com.childenglish.utils.R;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.core.io.ByteArrayResource;
@@ -21,13 +22,15 @@ public class FileController {
     @Autowired
     private FileStorageService fileStorageService;
 
+    @Autowired
+    private FileChunkService fileChunkService;
+
     /**
-     * 文件上传
+     * 普通文件上传（小文件）
      */
     @PostMapping("/upload")
     public R uploadFile(@RequestParam("file") MultipartFile file) {
         try {
-            // 输入验证
             if (file == null || file.isEmpty()) {
                 return R.error("文件不能为空");
             }
@@ -49,20 +52,84 @@ public class FileController {
     }
 
     /**
-     * 文件下载
+     * 大文件分片上传 - 检查分片状态
      */
-    @GetMapping("/download/{fileName}")
-    public ResponseEntity<Resource> downloadFile(@PathVariable String fileName) {
+    @GetMapping("/chunk/status")
+    public R checkChunkStatus(
+            @RequestParam String fileMd5,
+            @RequestParam String fileName,
+            @RequestParam Long fileSize,
+            @RequestParam Integer chunkSize,
+            @RequestParam Integer totalChunks) {
         try {
+            Map<String, Object> status = fileChunkService.checkChunkStatus(
+                    fileMd5, fileName, fileSize, chunkSize, totalChunks);
+            return R.ok("分片状态查询成功").data(status);
+        } catch (Exception e) {
+            return R.error("分片状态查询失败: " + e.getMessage());
+        }
+    }
+
+    /**
+     * 大文件分片上传 - 上传分片
+     */
+    @PostMapping("/chunk/upload")
+    public R uploadChunk(
+            @RequestParam String fileMd5,
+            @RequestParam String fileName,
+            @RequestParam Integer chunkNumber,
+            @RequestParam Integer totalChunks,
+            @RequestParam Long chunkSize,
+            @RequestParam Long fileSize,
+            @RequestParam("chunk") MultipartFile chunk) {
+        try {
+            Map<String, Object> result = fileChunkService.uploadChunk(
+                    fileMd5, fileName, chunkNumber, totalChunks, chunkSize, fileSize, chunk);
+            return R.ok("分片上传成功").data(result);
+        } catch (Exception e) {
+            return R.error("分片上传失败: " + e.getMessage());
+        }
+    }
+
+    /**
+     * 大文件分片上传 - 合并分片
+     */
+    @PostMapping("/chunk/merge")
+    public R mergeChunks(
+            @RequestParam String fileMd5,
+            @RequestParam String fileName,
+            @RequestParam Integer totalChunks) {
+        try {
+            Map<String, Object> result = fileChunkService.mergeChunks(fileMd5, fileName, totalChunks);
+            return R.ok("文件合并成功").data(result);
+        } catch (Exception e) {
+            return R.error("文件合并失败: " + e.getMessage());
+        }
+    }
+
+    /**
+     * 文件下载（支持断点续传）
+     */
+    @GetMapping("/download/{fileName:.+}")
+    public ResponseEntity<Resource> downloadFile(
+            @PathVariable String fileName,
+            @RequestHeader(value = "Range", required = false) String rangeHeader) {
+        try {
+            // 支持断点续传
+            if (rangeHeader != null && rangeHeader.startsWith("bytes=")) {
+                return fileChunkService.downloadWithRange(fileName, rangeHeader);
+            }
+
+            // 普通下载
             byte[] fileData = fileStorageService.loadFile(fileName);
             ByteArrayResource resource = new ByteArrayResource(fileData);
 
-            // 设置下载头信息
             HttpHeaders headers = new HttpHeaders();
             headers.add(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=\"" + fileName + "\"");
             headers.add(HttpHeaders.CACHE_CONTROL, "no-cache, no-store, must-revalidate");
             headers.add(HttpHeaders.PRAGMA, "no-cache");
             headers.add(HttpHeaders.EXPIRES, "0");
+            headers.add(HttpHeaders.ACCEPT_RANGES, "bytes");
 
             return ResponseEntity.ok()
                     .headers(headers)
@@ -76,9 +143,22 @@ public class FileController {
     }
 
     /**
+     * 获取文件下载信息（支持断点续传）
+     */
+    @GetMapping("/download/info/{fileName:.+}")
+    public R getDownloadInfo(@PathVariable String fileName) {
+        try {
+            Map<String, Object> downloadInfo = fileChunkService.getDownloadInfo(fileName);
+            return R.ok("获取下载信息成功").data(downloadInfo);
+        } catch (Exception e) {
+            return R.error("获取下载信息失败: " + e.getMessage());
+        }
+    }
+
+    /**
      * 获取文件信息
      */
-    @GetMapping("/info/{fileName}")
+    @GetMapping("/info/{fileName:.+}")
     public R getFileInfo(@PathVariable String fileName) {
         try {
             Map<String, Object> fileInfo = fileStorageService.getFileInfo(fileName);
@@ -91,7 +171,7 @@ public class FileController {
     /**
      * 删除文件
      */
-    @DeleteMapping("/delete/{fileName}")
+    @DeleteMapping("/delete/{fileName:.+}")
     public R deleteFile(@PathVariable String fileName) {
         try {
             boolean deleted = fileStorageService.deleteFile(fileName);
@@ -102,6 +182,23 @@ public class FileController {
             }
         } catch (Exception e) {
             return R.error("文件删除失败: " + e.getMessage());
+        }
+    }
+
+    /**
+     * 清理临时分片文件
+     */
+    @DeleteMapping("/chunk/cleanup")
+    public R cleanupChunks(@RequestParam String fileMd5) {
+        try {
+            boolean cleaned = fileChunkService.cleanupChunks(fileMd5);
+            if (cleaned) {
+                return R.ok("临时文件清理成功");
+            } else {
+                return R.error("临时文件清理失败");
+            }
+        } catch (Exception e) {
+            return R.error("临时文件清理失败: " + e.getMessage());
         }
     }
 
@@ -117,6 +214,8 @@ public class FileController {
             healthInfo.put("timestamp", System.currentTimeMillis());
             healthInfo.put("uploadDir", "uploads");
             healthInfo.put("maxFileSize", "10MB");
+            healthInfo.put("chunkSupport", true);
+            healthInfo.put("resumeSupport", true);
 
             return R.ok("文件服务运行正常").data(healthInfo);
         } catch (Exception e) {

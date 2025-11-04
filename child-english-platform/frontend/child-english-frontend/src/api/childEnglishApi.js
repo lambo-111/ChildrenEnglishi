@@ -14,8 +14,8 @@ let currentApiBaseUrl = API_BASE_URLS[0];
 const createApiInstance = (baseURL) => {
   return axios.create({
     baseURL: baseURL,
-    timeout: 15000,
-    withCredentials: true, // 重要：允许跨域携带 cookie
+    timeout: 30000, // 大文件上传需要更长时间
+    withCredentials: true,
     headers: {
       'Content-Type': 'application/json'
     }
@@ -24,6 +24,23 @@ const createApiInstance = (baseURL) => {
 
 // 主 API 实例
 const api = createApiInstance(currentApiBaseUrl);
+
+// 文件上传专用实例（支持进度监控）
+const createUploadInstance = (baseURL) => {
+  return axios.create({
+    baseURL: baseURL,
+    timeout: 0, // 上传超时设置为0，由业务逻辑控制
+    withCredentials: true,
+    headers: {
+      'Content-Type': 'multipart/form-data'
+    },
+    onUploadProgress: (progressEvent) => {
+      // 进度回调在具体请求中处理
+    }
+  });
+};
+
+const uploadApi = createUploadInstance(currentApiBaseUrl);
 
 // 请求拦截器
 api.interceptors.request.use(
@@ -71,7 +88,7 @@ const handleFailover = async (originalConfig) => {
   currentServerIndex = (currentServerIndex + 1) % API_BASE_URLS.length;
   currentApiBaseUrl = API_BASE_URLS[currentServerIndex];
 
-  console.log(`🔄 故障转移到服务器: ${currentApiBaseUrl}`);
+  console.log(`🔄🔄 故障转移到服务器: ${currentApiBaseUrl}`);
 
   try {
     // 创建新的 axios 实例
@@ -96,7 +113,7 @@ const handleFailover = async (originalConfig) => {
 const checkClusterHealth = async () => {
   const healthChecks = await Promise.allSettled(
     API_BASE_URLS.map(url =>
-      axios.get(`${url}/cluster/health`, { timeout: 5000 })
+      axios.get(`${url}/file/health`, { timeout: 5000 })
     )
   );
 
@@ -124,72 +141,169 @@ export const childEnglishApi = {
     if (index >= 0 && index < API_BASE_URLS.length) {
       currentServerIndex = index;
       currentApiBaseUrl = API_BASE_URLS[index];
-      console.log(`🔀 切换到服务器: ${currentApiBaseUrl}`);
+      console.log(`🔀🔀 切换到服务器: ${currentApiBaseUrl}`);
     }
   },
 
-  // 注册相关方法
-  // 用户注册
+  // 文件上传相关API
+  // 普通文件上传
+  async uploadFile(file, onProgress = null) {
+    const formData = new FormData();
+    formData.append('file', file);
+
+    const config = {
+      headers: {
+        'Content-Type': 'multipart/form-data'
+      }
+    };
+
+    if (onProgress) {
+      config.onUploadProgress = onProgress;
+    }
+
+    const response = await uploadApi.post('/file/upload', formData, config);
+    return response;
+  },
+
+  // 检查分片状态
+  async checkChunkStatus(data) {
+    const response = await api.get('/file/chunk/status', { params: data });
+    return response;
+  },
+
+  // 上传分片
+  async uploadChunk(chunkData, chunkFile, onProgress = null) {
+    const formData = new FormData();
+    formData.append('chunk', chunkFile);
+
+    // 添加其他参数
+    Object.keys(chunkData).forEach(key => {
+      formData.append(key, chunkData[key]);
+    });
+
+    const config = {
+      headers: {
+        'Content-Type': 'multipart/form-data'
+      }
+    };
+
+    if (onProgress) {
+      config.onUploadProgress = onProgress;
+    }
+
+    const response = await uploadApi.post('/file/chunk/upload', formData, config);
+    return response;
+  },
+
+  // 合并分片
+  async mergeChunks(data) {
+    const response = await api.post('/file/chunk/merge', null, { params: data });
+    return response;
+  },
+
+  // 清理分片
+  async cleanupChunks(fileMd5) {
+    const response = await api.delete('/file/chunk/cleanup', {
+      params: { fileMd5 }
+    });
+    return response;
+  },
+
+  // 文件下载相关API
+  // 获取文件下载信息
+  async getDownloadInfo(fileName) {
+    const response = await api.get(`/file/download/info/${fileName}`);
+    return response;
+  },
+
+  // 下载文件（支持断点续传）
+  async downloadFile(fileName, range = null, onProgress = null) {
+    const config = {
+      responseType: 'blob',
+      headers: {}
+    };
+
+    if (range) {
+      config.headers.Range = range;
+    }
+
+    if (onProgress) {
+      config.onDownloadProgress = onProgress;
+    }
+
+    const response = await api.get(`/file/download/${fileName}`, config);
+    return response;
+  },
+
+  // 获取文件列表
+  async getFileList(params = {}) {
+    const response = await api.get('/file/list', { params });
+    return response;
+  },
+
+  // 获取文件信息
+  async getFileInfo(fileName) {
+    const response = await api.get(`/file/info/${fileName}`);
+    return response;
+  },
+
+  // 删除文件
+  async deleteFile(fileName) {
+    const response = await api.delete(`/file/delete/${fileName}`);
+    return response;
+  },
+
+  // 原有API保持不变
   async register(userData) {
     const response = await api.post('/api/register', userData);
     return response;
   },
 
-  // 儿童注册
   async registerChild(childData) {
     const response = await api.post('/api/register-child', childData);
     return response;
   },
 
-  // 检查用户名是否可用
   async checkUsername(username) {
     const response = await api.get(`/api/check-username?username=${username}`);
     return response;
   },
 
-  // 验证密码强度
   async validatePassword(password) {
     const response = await api.post('/api/validate-password', { password });
     return response;
   },
 
-  // 验证邮箱格式
   async validateEmail(email) {
     const response = await api.post('/api/validate-email', { email });
     return response;
   },
 
-  // 验证手机号格式
   async validatePhone(phone) {
     const response = await api.post('/api/validate-phone', { phone });
     return response;
   },
 
-  // 获取班级列表
   async getClasses() {
     const response = await api.get('/api/classes');
     return response;
   },
 
-  // 获取应用信息
   async getAppInfo() {
     const response = await api.get('/');
     return response;
   },
 
-  // 用户登录
   async login(credentials) {
     const response = await api.post('/login', credentials);
     return response;
   },
 
-  // 获取用户信息
   async getUserInfo() {
     const response = await api.get('/user/info');
     return response;
   },
 
-  // 获取用户权限列表
   async getUserPermissions(userId = null) {
     try {
       let url = '/user/permissions';
@@ -209,49 +323,41 @@ export const childEnglishApi = {
     }
   },
 
-  // 获取听力学习数据
   async getListeningData() {
     const response = await api.get('/learning/listening');
     return response;
   },
 
-  // 获取游戏关卡
   async getGameLevels() {
     const response = await api.get('/learning/game/levels');
     return response;
   },
 
-  // 获取孩子学习进度
   async getChildLearningProgress() {
     const response = await api.get('/parent/child/learning');
     return response;
   },
 
-  // 健康检查
   async healthCheck() {
     const response = await api.get('/health');
     return response;
   },
 
-  // 集群健康检查
   async clusterHealth() {
     const response = await api.get('/cluster/health');
     return response;
   },
 
-  // 会话测试
   async sessionTest() {
     const response = await api.get('/cluster/session/test');
     return response;
   },
 
-  // 管理员接口
   async getAdminData() {
     const response = await api.get('/admin/users');
     return response;
   },
 
-  // 更新角色权限
   async updateRolePermissions(data) {
     console.log('发送权限更新请求:', JSON.stringify(data, null, 2));
     try {
@@ -274,7 +380,6 @@ export const childEnglishApi = {
     return response;
   },
 
-  // 获取角色权限
   async getRolePermissions(roleId) {
     console.log('获取角色权限:', roleId);
     try {
@@ -293,7 +398,6 @@ export const childEnglishApi = {
     }
   },
 
-  // 测试接口
   async testAdmin() {
     const response = await api.get('/admin/test');
     return response;
@@ -304,10 +408,8 @@ export const childEnglishApi = {
     return response;
   },
 
-  // 测试所有组件
   async testAllComponents() {
     try {
-      // 先测试基础健康检查
       const response = await this.healthCheck();
       return response;
     } catch (error) {
@@ -316,22 +418,6 @@ export const childEnglishApi = {
     }
   },
 
-  // 文件上传（使用现有的文件上传接口）
-  async uploadFile(formData) {
-    try {
-      const response = await api.post('/file/upload', formData, {
-        headers: {
-          'Content-Type': 'multipart/form-data'
-        }
-      });
-      return response;
-    } catch (error) {
-      console.error('文件上传失败:', error);
-      throw error;
-    }
-  },
-
-  // 测试单个组件
   async testComponent(endpoint) {
     try {
       const response = await api.get(endpoint);
