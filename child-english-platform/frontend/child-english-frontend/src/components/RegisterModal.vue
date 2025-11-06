@@ -12,7 +12,7 @@
         <div v-if="formData.role === 'parent'" :class="['step', { active: currentStep === 3 }]">3. 儿童信息</div>
       </div>
 
-      <form @submit.prevent="handleRegister">
+      <div class="register-form">
         <!-- 步骤1: 选择角色 -->
         <div v-if="currentStep === 1" class="step-content">
           <h3>请选择您的角色</h3>
@@ -153,8 +153,23 @@
 
           <div class="form-actions">
             <button type="button" class="btn-prev" @click="prevStep">上一步</button>
-            <button type="submit" class="btn-next" :disabled="loading || !isStep2Valid">
-              {{ formData.role === 'parent' ? '下一步' : '注册' }}
+            <button 
+              v-if="formData.role === 'parent'" 
+              type="button" 
+              class="btn-next" 
+              :disabled="loading || !isStep2Valid"
+              @click="handleRegister"
+            >
+              下一步
+            </button>
+            <button 
+              v-else 
+              type="button" 
+              class="btn-next" 
+              :disabled="loading || !isStep2Valid"
+              @click="handleRegister"
+            >
+              注册
             </button>
           </div>
         </div>
@@ -176,6 +191,20 @@
             >
             <div v-if="childUsernameStatus" class="status-message" :class="childUsernameStatus">
               {{ childUsernameMessage }}
+            </div>
+          </div>
+
+          <div class="form-group">
+            <label>儿童昵称</label>
+            <input
+              v-model="childFormData.nickname"
+              type="text"
+              placeholder="请输入儿童昵称（2-20位字符）"
+              @input="validateChildNickname"
+              :class="{ error: childNicknameStatus === 'error' }"
+            >
+            <div v-if="childNicknameStatus" class="status-message" :class="childNicknameStatus">
+              {{ childNicknameMessage }}
             </div>
           </div>
 
@@ -244,7 +273,8 @@
             </div>
           </div>
 
-          <div v-if="assignedClass" class="class-assignment">
+          <!-- 班级分配信息只在注册成功后显示 -->
+          <div v-if="showSuccess && assignedClass" class="class-assignment">
             <div class="assignment-card">
               <div class="assignment-icon">🎒</div>
               <div class="assignment-info">
@@ -256,12 +286,12 @@
 
           <div class="form-actions">
             <button type="button" class="btn-prev" @click="prevStep">上一步</button>
-            <button type="submit" class="btn-register" :disabled="loading || !isStep3Valid">
+            <button type="button" class="btn-register" :disabled="loading || !isStep3Valid" @click="handleRegister">
               {{ loading ? '注册中...' : '完成注册' }}
             </button>
           </div>
         </div>
-      </form>
+      </div>
 
       <!-- 注册成功提示 -->
       <div v-if="showSuccess" class="success-message">
@@ -279,6 +309,8 @@
 </template>
 
 <script>
+import { childEnglishApi } from '../api/childEnglishApi'
+
 export default {
   name: 'RegisterModal',
   emits: ['close', 'register-success', 'show-login'],
@@ -305,6 +337,7 @@ export default {
         username: '',
         password: '',
         confirmPassword: '',
+        nickname: '',
         age: '',
         englishLevel: '',
         interests: ''
@@ -338,6 +371,9 @@ export default {
 
       childConfirmPasswordStatus: '',
       childConfirmPasswordMessage: '',
+
+      childNicknameStatus: '',
+      childNicknameMessage: '',
 
       ageStatus: '',
       ageMessage: '',
@@ -375,6 +411,7 @@ export default {
         this.childFormData.englishLevel &&
         this.childUsernameStatus === 'success' &&
         this.childPasswordStatus === 'success' &&
+        (!this.childFormData.nickname || this.childNicknameStatus !== 'error') &&
         (!this.childFormData.interests || this.interestsStatus !== 'error')
       )
     }
@@ -645,6 +682,26 @@ export default {
       this.childConfirmPasswordMessage = '密码匹配';
     },
 
+    // 儿童昵称验证
+    validateChildNickname() {
+      if (!this.childFormData.nickname) {
+        this.childNicknameStatus = '';
+        this.childNicknameMessage = '';
+        return;
+      }
+
+      const nickname = this.childFormData.nickname.trim();
+
+      if (nickname.length < 2 || nickname.length > 20) {
+        this.childNicknameStatus = 'error';
+        this.childNicknameMessage = '昵称长度必须为2-20位';
+        return;
+      }
+
+      this.childNicknameStatus = 'success';
+      this.childNicknameMessage = '昵称格式正确';
+    },
+
     // 年龄验证
     validateAge() {
       if (!this.childFormData.age) {
@@ -684,8 +741,14 @@ export default {
       this.interestsMessage = '格式正确';
     },
 
-    /* 提交注册 - 模拟成功版本 */
-    async handleRegister() {
+    /* 提交注册 - 真正调用后端API */
+    async handleRegister(event) {
+      // 阻止默认表单提交行为
+      if (event) {
+        event.preventDefault();
+        event.stopPropagation();
+      }
+      
       // 最终验证
       if (this.currentStep === 2 && !this.isStep2Valid) {
         alert('请正确填写所有必填信息');
@@ -699,83 +762,143 @@ export default {
 
       this.loading = true
 
-      // 模拟API调用延迟
-      await new Promise(resolve => setTimeout(resolve, 1000));
-
       try {
         if (this.formData.role === 'parent' && this.currentStep === 2) {
-          // 家长第一步注册成功
-          this.parentUser = {
-            id: 'mock_parent_' + Date.now(),
+          // 家长第一步注册
+          const registerData = {
             username: this.formData.username,
-            role: 'parent'
+            password: this.formData.password,
+            confirmPassword: this.formData.confirmPassword,
+            role: this.formData.role,
+            nickname: this.formData.nickname || null,
+            email: this.formData.email || null,
+            phone: this.formData.phone || null
           }
 
-          // 根据儿童年龄分配班级
-          if (this.childFormData.age) {
-            if (this.childFormData.age >= 3 && this.childFormData.age <= 5) {
-              this.assignedClass = '幼儿英语启蒙班';
-            } else if (this.childFormData.age >= 6 && this.childFormData.age <= 8) {
-              this.assignedClass = '少儿英语基础班';
-            } else {
-              this.assignedClass = '少儿英语进阶班';
+          const response = await childEnglishApi.register(registerData)
+          
+          if (response && response.code === 200) {
+            // 家长注册成功
+            this.parentUser = {
+              id: response.data.userId,
+              username: response.data.username,
+              role: response.data.role
             }
-          } else {
-            this.assignedClass = '少儿英语基础班';
-          }
 
-          this.currentStep = 3
-          this.successMessage = '家长注册成功！请继续填写儿童信息'
+            // 清空之前预估的班级，等待后端实际分配
+            this.assignedClass = ''
+
+            this.currentStep = 3
+            this.successMessage = '家长注册成功！请继续填写儿童信息'
+          } else {
+            alert(response?.message || response?.msg || '注册失败，请重试')
+          }
         } else if (this.formData.role === 'parent' && this.currentStep === 3) {
           // 家长和儿童注册完成
-          this.showSuccess = true
-          this.successMessage = `家长和儿童注册成功！儿童已分配到 ${this.assignedClass}`
-
-          // 模拟用户数据和token
-          const mockUser = {
-            id: 'mock_user_' + Date.now(),
-            username: this.formData.username,
-            role: 'parent',
-            childInfo: {
-              username: this.childFormData.username,
-              age: this.childFormData.age,
-              englishLevel: this.childFormData.englishLevel,
-              interests: this.childFormData.interests,
-              assignedClass: this.assignedClass
-            }
+          if (!this.parentUser || !this.parentUser.id) {
+            alert('请先完成家长注册')
+            return
           }
 
-          const mockToken = 'mock_token_' + Date.now()
-          localStorage.setItem('user', JSON.stringify(mockUser))
-          localStorage.setItem('token', mockToken)
-          this.$emit('register-success', mockUser)
+          const childRegisterData = {
+            parentId: this.parentUser.id,
+            childUsername: this.childFormData.username,
+            childPassword: this.childFormData.password,
+            confirmPassword: this.childFormData.confirmPassword,
+            childNickname: this.childFormData.nickname || null,
+            age: parseInt(this.childFormData.age),
+            englishLevel: this.childFormData.englishLevel,
+            interests: this.childFormData.interests || null
+          }
 
-          setTimeout(() => this.closeModal(), 3000)
+          const response = await childEnglishApi.registerChild(childRegisterData)
+          
+          if (response && response.code === 200) {
+            // 使用后端返回的实际分配的班级名称（来自数据库）
+            const actualAssignedClass = response.data.assignedClass
+            if (!actualAssignedClass) {
+              console.warn('后端未返回分配的班级名称')
+            }
+            
+            this.showSuccess = true
+            this.assignedClass = actualAssignedClass || '未分配班级'
+            this.successMessage = `家长和儿童注册成功！儿童已分配到 ${this.assignedClass}`
+
+            // 保存用户数据，使用后端返回的实际班级信息
+            const user = {
+              id: this.parentUser.id,
+              username: this.parentUser.username,
+              role: this.parentUser.role,
+              childInfo: {
+                username: response.data.childUsername,
+                nickname: this.childFormData.nickname || null,
+                age: response.data.age,
+                englishLevel: response.data.englishLevel,
+                interests: response.data.interests,
+                assignedClass: actualAssignedClass || '未分配班级',
+                assignedClassId: response.data.assignedClassId || null
+              }
+            }
+
+            localStorage.setItem('user', JSON.stringify(user))
+            this.$emit('register-success', user)
+
+            setTimeout(() => this.closeModal(), 3000)
+          } else {
+            alert(response?.message || response?.msg || '儿童注册失败，请重试')
+          }
         } else {
           // 其他角色注册完成
-          this.showSuccess = true
-          this.successMessage = '注册成功！'
-
-          // 模拟用户数据和token
-          const mockUser = {
-            id: 'mock_user_' + Date.now(),
+          const registerData = {
             username: this.formData.username,
+            password: this.formData.password,
+            confirmPassword: this.formData.confirmPassword,
             role: this.formData.role,
-            nickname: this.formData.nickname,
-            email: this.formData.email,
-            phone: this.formData.phone
+            nickname: this.formData.nickname || null,
+            email: this.formData.email || null,
+            phone: this.formData.phone || null
           }
 
-          const mockToken = 'mock_token_' + Date.now()
-          localStorage.setItem('user', JSON.stringify(mockUser))
-          localStorage.setItem('token', mockToken)
-          this.$emit('register-success', mockUser)
+          const response = await childEnglishApi.register(registerData)
+          
+          if (response && response.code === 200) {
+            this.showSuccess = true
+            this.successMessage = '注册成功！'
 
-          setTimeout(() => this.closeModal(), 3000)
+            // 保存用户数据
+            const user = {
+              id: response.data.userId,
+              username: response.data.username,
+              role: response.data.role,
+              nickname: this.formData.nickname,
+              email: this.formData.email,
+              phone: this.formData.phone
+            }
+
+            localStorage.setItem('user', JSON.stringify(user))
+            this.$emit('register-success', user)
+
+            setTimeout(() => this.closeModal(), 3000)
+          } else {
+            alert(response?.message || response?.msg || '注册失败，请重试')
+          }
         }
       } catch (error) {
         console.error('注册失败:', error)
-        alert('注册过程中出现错误，请重试')
+        let errorMessage = '注册过程中出现错误，请重试'
+        
+        if (error.response) {
+          // 服务器返回了错误响应
+          errorMessage = error.response.data?.message || error.response.data?.msg || error.response.statusText || errorMessage
+        } else if (error.request) {
+          // 请求已发出但没有收到响应
+          errorMessage = '网络错误，请检查网络连接'
+        } else {
+          // 其他错误
+          errorMessage = error.message || errorMessage
+        }
+        
+        alert(errorMessage)
       } finally {
         this.loading = false
       }
@@ -1113,5 +1236,9 @@ h2 {
 
 .btn-login:hover {
   background: #2980b9;
+}
+
+.register-form {
+  /* 替代 form 标签的容器 */
 }
 </style>

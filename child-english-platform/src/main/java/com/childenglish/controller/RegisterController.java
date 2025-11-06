@@ -1,8 +1,13 @@
 package com.childenglish.controller;
 
 import com.childenglish.entity.ParentChildRelation;
+import com.childenglish.entity.SysClass;
+import com.childenglish.entity.SysStudentClass;
 import com.childenglish.entity.SysUser;
 import com.childenglish.mapper.ParentChildRelationMapper;
+import com.childenglish.mapper.SysClassMapper;
+import com.childenglish.mapper.SysRoleMapper;
+import com.childenglish.mapper.SysStudentClassMapper;
 import com.childenglish.mapper.SysUserMapper;
 import com.childenglish.utils.R;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -21,7 +26,16 @@ public class RegisterController {
     private SysUserMapper sysUserMapper;
 
     @Autowired
+    private SysRoleMapper sysRoleMapper;
+
+    @Autowired
     private ParentChildRelationMapper parentChildRelationMapper;
+
+    @Autowired
+    private SysClassMapper sysClassMapper;
+
+    @Autowired
+    private SysStudentClassMapper sysStudentClassMapper;
 
     // 正则表达式常量
     private static final Pattern USERNAME_PATTERN = Pattern.compile("^[a-zA-Z0-9_]{4,20}$");
@@ -121,9 +135,33 @@ public class RegisterController {
             user.setEmail(request.getEmail() != null ? request.getEmail().trim() : null);
             user.setPhone(request.getPhone() != null ? request.getPhone().trim() : null);
             user.setCreatedTime(LocalDateTime.now());
+            
+            // 根据角色设置用户类型：00=管理员, 01=家长, 02=幼儿, 03=教师
+            String userType = "01"; // 默认为家长
+            if ("admin".equals(request.getRole())) {
+                userType = "00";
+            } else if ("parent".equals(request.getRole())) {
+                userType = "01";
+            } else if ("child".equals(request.getRole())) {
+                userType = "02";
+            } else if ("teacher".equals(request.getRole())) {
+                userType = "03";
+            }
+            user.setUserType(userType);
 
             int result = sysUserMapper.insert(user);
             if (result > 0) {
+                // 插入用户角色关联
+                Long roleId = sysRoleMapper.findRoleIdByRoleKey(user.getRole());
+                if (roleId != null) {
+                    int roleResult = sysRoleMapper.insertUserRole(user.getId(), roleId);
+                    if (roleResult <= 0) {
+                        throw new RuntimeException("分配用户角色失败");
+                    }
+                } else {
+                    throw new RuntimeException("未找到角色: " + user.getRole());
+                }
+
                 Map<String, Object> data = new HashMap<>();
                 data.put("userId", user.getId());
                 data.put("username", user.getUsername());
@@ -198,11 +236,20 @@ public class RegisterController {
                 return R.error("儿童用户名已存在");
             }
 
+            // 昵称验证（可选）
+            if (request.getChildNickname() != null && !request.getChildNickname().trim().isEmpty()) {
+                if (!NICKNAME_PATTERN.matcher(request.getChildNickname()).matches()) {
+                    return R.error("儿童昵称必须为2-20位汉字、字母、数字或下划线");
+                }
+            }
+
             // 创建儿童用户
             SysUser childUser = new SysUser();
             childUser.setUsername(request.getChildUsername().trim());
             childUser.setPassword(request.getChildPassword()); // 注意：实际项目中应该加密存储
             childUser.setRole("child");
+            childUser.setUserType("02"); // 02=幼儿
+            childUser.setNickname(request.getChildNickname() != null ? request.getChildNickname().trim() : null);
             childUser.setCreatedTime(LocalDateTime.now());
 
             int childResult = sysUserMapper.insert(childUser);
@@ -210,11 +257,25 @@ public class RegisterController {
                 return R.error("创建儿童账户失败");
             }
 
+            // 插入儿童用户角色关联
+            Long childRoleId = sysRoleMapper.findRoleIdByRoleKey("child");
+            if (childRoleId != null) {
+                int childRoleResult = sysRoleMapper.insertUserRole(childUser.getId(), childRoleId);
+                if (childRoleResult <= 0) {
+                    throw new RuntimeException("分配儿童角色失败");
+                }
+            } else {
+                throw new RuntimeException("未找到儿童角色");
+            }
+
             // 创建亲子关系
             ParentChildRelation relation = new ParentChildRelation();
             relation.setParentId(request.getParentId());
             relation.setChildId(childUser.getId());
+            relation.setRelationType("parent");
+            relation.setStatus("0");
             relation.setCreateTime(LocalDateTime.now());
+            relation.setUpdateTime(LocalDateTime.now());
 
             int relationResult = parentChildRelationMapper.insert(relation);
             if (relationResult <= 0) {
@@ -222,12 +283,42 @@ public class RegisterController {
             }
 
             // 根据年龄分配班级
-            String assignedClass = assignClassByAge(request.getAge());
+            String ageRange = getAgeRange(request.getAge());
+            SysClass assignedClass = sysClassMapper.findAvailableClassByAgeRange(ageRange);
+            
+            String assignedClassName = "未分配班级";
+            Long assignedClassId = null;
+            
+            if (assignedClass != null) {
+                assignedClassId = assignedClass.getClassId();
+                assignedClassName = assignedClass.getClassName();
+                
+                // 创建学生班级关联
+                SysStudentClass studentClass = new SysStudentClass();
+                studentClass.setStudentId(childUser.getId());
+                studentClass.setClassId(assignedClassId);
+                studentClass.setJoinTime(LocalDateTime.now());
+                studentClass.setStatus("0");
+                studentClass.setCreateTime(LocalDateTime.now());
+                
+                int studentClassResult = sysStudentClassMapper.insert(studentClass);
+                if (studentClassResult <= 0) {
+                    throw new RuntimeException("分配班级失败");
+                }
+                
+                // 更新班级当前学生数
+                int newCurrentStudents = (assignedClass.getCurrentStudents() != null ? assignedClass.getCurrentStudents() : 0) + 1;
+                sysClassMapper.updateCurrentStudents(assignedClassId, newCurrentStudents);
+            } else {
+                // 如果没有可用班级，使用默认班级名称
+                assignedClassName = assignClassByAge(request.getAge());
+            }
 
             Map<String, Object> data = new HashMap<>();
             data.put("childId", childUser.getId());
             data.put("childUsername", childUser.getUsername());
-            data.put("assignedClass", assignedClass);
+            data.put("assignedClass", assignedClassName);
+            data.put("assignedClassId", assignedClassId);
             data.put("age", request.getAge());
             data.put("englishLevel", request.getEnglishLevel());
             data.put("interests", request.getInterests());
@@ -240,18 +331,42 @@ public class RegisterController {
     }
 
     /**
-     * 根据年龄分配班级
+     * 根据年龄获取年龄范围字符串
+     */
+    private String getAgeRange(Integer age) {
+        if (age == null) {
+            return "5-6岁";
+        }
+        if (age >= 3 && age <= 4) {
+            return "3-4岁";
+        } else if (age >= 5 && age <= 6) {
+            return "5-6岁";
+        } else if (age >= 7 && age <= 8) {
+            return "7-8岁";
+        } else if (age >= 9 && age <= 10) {
+            return "9-10岁";
+        } else {
+            return "5-6岁"; // 默认
+        }
+    }
+
+    /**
+     * 根据年龄分配班级（返回班级名称，用于显示）
      */
     private String assignClassByAge(Integer age) {
         if (age == null) {
             return "少儿英语基础班";
         }
-        if (age >= 3 && age <= 5) {
+        if (age >= 3 && age <= 4) {
             return "幼儿英语启蒙班";
-        } else if (age >= 6 && age <= 8) {
+        } else if (age >= 5 && age <= 6) {
             return "少儿英语基础班";
-        } else {
+        } else if (age >= 7 && age <= 8) {
             return "少儿英语进阶班";
+        } else if (age >= 9 && age <= 10) {
+            return "少儿英语提高班";
+        } else {
+            return "少儿英语基础班";
         }
     }
 
@@ -398,6 +513,7 @@ public class RegisterController {
         private String childUsername;
         private String childPassword;
         private String confirmPassword;
+        private String childNickname;
         private Integer age;
         private String englishLevel;
         private String interests;
@@ -411,6 +527,8 @@ public class RegisterController {
         public void setChildPassword(String childPassword) { this.childPassword = childPassword; }
         public String getConfirmPassword() { return confirmPassword; }
         public void setConfirmPassword(String confirmPassword) { this.confirmPassword = confirmPassword; }
+        public String getChildNickname() { return childNickname; }
+        public void setChildNickname(String childNickname) { this.childNickname = childNickname; }
         public Integer getAge() { return age; }
         public void setAge(Integer age) { this.age = age; }
         public String getEnglishLevel() { return englishLevel; }

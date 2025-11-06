@@ -67,6 +67,10 @@ public class ShiroConfig {
         filterMap.put("/cluster/**", "anon");
         filterMap.put("/api/check-username", "anon"); // 用户名检查
         filterMap.put("/api/register", "anon");
+        filterMap.put("/api/register-child", "anon"); // 儿童注册
+        filterMap.put("/api/validate-password", "anon"); // 密码验证
+        filterMap.put("/api/validate-email", "anon"); // 邮箱验证
+        filterMap.put("/api/validate-phone", "anon"); // 手机号验证
         filterMap.put("/api/classes", "anon");
 
         /* ===== 静态资源 ===== */

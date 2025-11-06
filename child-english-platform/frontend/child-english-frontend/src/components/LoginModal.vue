@@ -5,7 +5,7 @@
 
       <h2>用户登录</h2>
 
-      <form @submit.prevent="handleLogin">
+      <form @submit.prevent="handleLogin" method="post">
         <div class="form-group">
           <label>用户名:</label>
           <input
@@ -75,7 +75,13 @@ export default {
       this.credentials.password = account.password;
     },
 
-    async handleLogin() {
+    async handleLogin(event) {
+      // 确保阻止默认表单提交行为
+      if (event) {
+        event.preventDefault();
+        event.stopPropagation();
+      }
+      
       this.loading = true;
       try {
         const response = await childEnglishApi.login(this.credentials);

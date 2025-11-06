@@ -24,6 +24,14 @@ public class LoginController {
     @Autowired
     private SysRolePermissionMapper sysRolePermissionMapper;
 
+    /**
+     * 处理GET请求到/login端点（用于直接访问时提供提示）
+     */
+    @GetMapping("/login")
+    public R loginGet() {
+        return R.error("请使用POST方法提交登录请求。此端点仅支持POST方法。");
+    }
+
     @PostMapping("/login")
     public R login(@RequestBody LoginRequest request) {
         try {

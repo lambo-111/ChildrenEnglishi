@@ -1,8 +1,7 @@
 package com.childenglish.mapper;
 
 import com.childenglish.entity.SysRole;
-import org.apache.ibatis.annotations.Mapper;
-import org.apache.ibatis.annotations.Select;
+import org.apache.ibatis.annotations.*;
 import java.util.List;
 
 @Mapper
@@ -12,4 +11,16 @@ public interface SysRoleMapper {
             "LEFT JOIN sys_user_role ur ON r.role_id = ur.role_id " +
             "WHERE ur.user_id = #{userId} AND r.status = '0'")
     List<SysRole> selectRolesByUserId(Long userId);
+
+    /**
+     * 根据角色key查询角色ID
+     */
+    @Select("SELECT role_id FROM sys_role WHERE role_key = #{roleKey} AND status = '0'")
+    Long findRoleIdByRoleKey(@Param("roleKey") String roleKey);
+
+    /**
+     * 插入用户角色关联
+     */
+    @Insert("INSERT INTO sys_user_role (user_id, role_id) VALUES (#{userId}, #{roleId})")
+    int insertUserRole(@Param("userId") Long userId, @Param("roleId") Long roleId);
 }

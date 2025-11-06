@@ -38,11 +38,10 @@ public interface SysUserMapper {
 
     /**
      * 插入新用户
-     * 注意：这里直接使用 role 字段作为 role_key，因为我们的 SysUser 实体中 role 字段对应数据库的 role_key
-     * 同时，user_type 字段根据角色自动映射
+     * 注意：角色信息通过 sys_user_role 关联表管理，不在此表中存储
      */
-    @Insert("INSERT INTO sys_user (user_name, password, nick_name, user_type, role_key, email, phonenumber, create_time) " +
-            "VALUES (#{username}, #{password}, #{nickname}, #{userType}, #{role}, #{email}, #{phone}, #{createdTime})")
+    @Insert("INSERT INTO sys_user (user_name, password, nick_name, user_type, email, phonenumber, create_time) " +
+            "VALUES (#{username}, #{password}, #{nickname}, #{userType}, #{email}, #{phone}, #{createdTime})")
     @Options(useGeneratedKeys = true, keyProperty = "id")
     int insert(SysUser user);
 
