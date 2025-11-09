@@ -26,6 +26,31 @@
           >
         </div>
 
+        <div class="form-group">
+          <label>验证码:</label>
+          <div class="captcha-container">
+            <input
+              v-model="credentials.captcha"
+              type="text"
+              placeholder="请输入验证码"
+              required
+              class="captcha-input"
+              maxlength="4"
+            >
+            <div class="captcha-image-wrapper">
+              <img
+                v-if="captchaImage"
+                :src="captchaImage"
+                alt="验证码"
+                class="captcha-image"
+                @click="refreshCaptcha"
+                title="点击刷新验证码"
+              >
+              <div v-else class="captcha-loading">加载中...</div>
+            </div>
+          </div>
+        </div>
+
         <button type="submit" :disabled="loading" class="login-btn">
           {{ loading ? '登录中...' : '登录' }}
         </button>
@@ -54,9 +79,11 @@ export default {
     return {
       credentials: {
         username: '',
-        password: ''
+        password: '',
+        captcha: ''
       },
       loading: false,
+      captchaImage: '',
       demoAccounts: [
         { username: 'admin', password: '123456', role: '管理员' },
         { username: 'parent_zhang', password: '123456', role: '家长' },
@@ -64,6 +91,10 @@ export default {
         { username: 'teacher_li', password: '123456', role: '教师' }
       ]
     };
+  },
+  mounted() {
+    // 组件挂载时获取验证码
+    this.refreshCaptcha();
   },
   methods: {
     closeModal() {
@@ -75,11 +106,35 @@ export default {
       this.credentials.password = account.password;
     },
 
+    // 获取验证码
+    async refreshCaptcha() {
+      try {
+        const response = await childEnglishApi.getCaptcha();
+        if (response.code === 200 && response.data) {
+          this.captchaImage = response.data.image;
+          // 清空验证码输入框
+          this.credentials.captcha = '';
+        } else {
+          console.error('获取验证码失败:', response.message);
+          alert('获取验证码失败，请刷新页面重试');
+        }
+      } catch (error) {
+        console.error('获取验证码错误:', error);
+        alert('获取验证码失败: ' + (error.response?.data?.message || error.message));
+      }
+    },
+
     async handleLogin(event) {
       // 确保阻止默认表单提交行为
       if (event) {
         event.preventDefault();
         event.stopPropagation();
+      }
+
+      // 验证码校验
+      if (!this.credentials.captcha || this.credentials.captcha.trim() === '') {
+        alert('请输入验证码');
+        return;
       }
       
       this.loading = true;
@@ -94,9 +149,14 @@ export default {
           this.closeModal();
         } else {
           alert('登录失败: ' + response.message);
+          // 登录失败后刷新验证码
+          this.refreshCaptcha();
         }
       } catch (error) {
-        alert('登录失败: ' + (error.response?.data?.message || error.message));
+        const errorMessage = error.response?.data?.message || error.message;
+        alert('登录失败: ' + errorMessage);
+        // 登录失败后刷新验证码
+        this.refreshCaptcha();
       } finally {
         this.loading = false;
       }
@@ -225,5 +285,46 @@ h2 {
 
 .account-item:hover {
   background: #e9ecef;
+}
+
+.captcha-container {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+}
+
+.captcha-input {
+  flex: 1;
+  width: auto;
+}
+
+.captcha-image-wrapper {
+  width: 120px;
+  height: 40px;
+  border: 2px solid #e0e0e0;
+  border-radius: 8px;
+  overflow: hidden;
+  cursor: pointer;
+  transition: border-color 0.3s;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: #f8f9fa;
+}
+
+.captcha-image-wrapper:hover {
+  border-color: #3498db;
+}
+
+.captcha-image {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  user-select: none;
+}
+
+.captcha-loading {
+  color: #999;
+  font-size: 12px;
 }
 </style>

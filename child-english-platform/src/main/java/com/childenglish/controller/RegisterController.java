@@ -9,11 +9,18 @@ import com.childenglish.mapper.SysClassMapper;
 import com.childenglish.mapper.SysRoleMapper;
 import com.childenglish.mapper.SysStudentClassMapper;
 import com.childenglish.mapper.SysUserMapper;
+import com.childenglish.controller.CaptchaController;
+import com.childenglish.utils.PasswordEncoderUtil;
 import com.childenglish.utils.R;
+import com.childenglish.utils.SecurityAuditLogger;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.bind.annotation.*;
 
+import javax.servlet.http.HttpServletRequest;
+import javax.servlet.http.HttpSession;
+import javax.validation.Valid;
+import javax.validation.constraints.*;
 import java.time.LocalDateTime;
 import java.util.*;
 import java.util.regex.Pattern;
@@ -36,6 +43,9 @@ public class RegisterController {
 
     @Autowired
     private SysStudentClassMapper sysStudentClassMapper;
+
+    @Autowired
+    private CaptchaController captchaController;
 
     // 正则表达式常量
     private static final Pattern USERNAME_PATTERN = Pattern.compile("^[a-zA-Z0-9_]{4,20}$");
@@ -73,8 +83,20 @@ public class RegisterController {
      */
     @PostMapping("/register")
     @Transactional
-    public R register(@RequestBody RegisterRequest request) {
+    public R register(@Valid @RequestBody RegisterRequest request, HttpServletRequest httpRequest, HttpSession session) {
+        String ipAddress = SecurityAuditLogger.getClientIp(httpRequest);
+        String userAgent = SecurityAuditLogger.getUserAgent(httpRequest);
         try {
+            // 验证验证码
+            if (request.getCaptcha() == null || request.getCaptcha().trim().isEmpty()) {
+                return R.error("验证码不能为空");
+            }
+            
+            if (!captchaController.verifyCaptchaFromSession(session, request.getCaptcha())) {
+                SecurityAuditLogger.logRegister(request.getUsername(), request.getRole(), false, ipAddress, userAgent);
+                return R.error("验证码错误或已过期");
+            }
+            
             // 参数校验
             if (request.getUsername() == null || request.getUsername().trim().isEmpty()) {
                 return R.error("用户名不能为空");
@@ -129,7 +151,8 @@ public class RegisterController {
             // 创建用户
             SysUser user = new SysUser();
             user.setUsername(request.getUsername().trim());
-            user.setPassword(request.getPassword()); // 注意：实际项目中应该加密存储
+            // 使用BCrypt加密密码
+            user.setPassword(PasswordEncoderUtil.encode(request.getPassword()));
             user.setRole(request.getRole());
             user.setNickname(request.getNickname() != null ? request.getNickname().trim() : null);
             user.setEmail(request.getEmail() != null ? request.getEmail().trim() : null);
@@ -166,12 +189,20 @@ public class RegisterController {
                 data.put("userId", user.getId());
                 data.put("username", user.getUsername());
                 data.put("role", user.getRole());
+                
+                // 记录注册成功日志
+                SecurityAuditLogger.logRegister(user.getUsername(), user.getRole(), true, ipAddress, userAgent);
+                
                 return R.ok("注册成功").data(data);
             } else {
+                // 记录注册失败日志
+                SecurityAuditLogger.logRegister(request.getUsername(), request.getRole(), false, ipAddress, userAgent);
                 return R.error("注册失败");
             }
         } catch (Exception e) {
             e.printStackTrace();
+            // 记录注册异常日志
+            SecurityAuditLogger.logRegister(request.getUsername(), request.getRole(), false, ipAddress, userAgent);
             return R.error("注册过程中出现错误: " + e.getMessage());
         }
     }
@@ -246,7 +277,8 @@ public class RegisterController {
             // 创建儿童用户
             SysUser childUser = new SysUser();
             childUser.setUsername(request.getChildUsername().trim());
-            childUser.setPassword(request.getChildPassword()); // 注意：实际项目中应该加密存储
+            // 使用BCrypt加密密码
+            childUser.setPassword(PasswordEncoderUtil.encode(request.getChildPassword()));
             childUser.setRole("child");
             childUser.setUserType("02"); // 02=幼儿
             childUser.setNickname(request.getChildNickname() != null ? request.getChildNickname().trim() : null);
@@ -483,13 +515,33 @@ public class RegisterController {
 
     // 请求参数类
     public static class RegisterRequest {
+        @javax.validation.constraints.NotBlank(message = "用户名不能为空")
+        @javax.validation.constraints.Pattern(regexp = "^[a-zA-Z0-9_]{4,20}$", message = "用户名必须为4-20位字母、数字或下划线")
         private String username;
+
+        @javax.validation.constraints.NotBlank(message = "密码不能为空")
+        @javax.validation.constraints.Size(min = 8, max = 20, message = "密码长度必须在8-20位之间")
+        @javax.validation.constraints.Pattern(regexp = "^(?=.*[A-Za-z])(?=.*\\d)[A-Za-z\\d@$!%*#?&]{8,20}$", 
+            message = "密码必须包含字母和数字")
         private String password;
+
+        @javax.validation.constraints.NotBlank(message = "确认密码不能为空")
         private String confirmPassword;
+
+        @javax.validation.constraints.NotBlank(message = "角色不能为空")
         private String role;
+
+        @javax.validation.constraints.Pattern(regexp = "^[\\u4e00-\\u9fa5a-zA-Z0-9_]{2,20}$", 
+            message = "昵称必须为2-20位汉字、字母、数字或下划线")
         private String nickname;
+
+        @javax.validation.constraints.Email(message = "邮箱格式不正确")
         private String email;
+
+        @javax.validation.constraints.Pattern(regexp = "^1[3-9]\\d{9}$", message = "手机号格式不正确")
         private String phone;
+
+        private String captcha; // 验证码
 
         // getters and setters
         public String getUsername() { return username; }
@@ -506,6 +558,8 @@ public class RegisterController {
         public void setEmail(String email) { this.email = email; }
         public String getPhone() { return phone; }
         public void setPhone(String phone) { this.phone = phone; }
+        public String getCaptcha() { return captcha; }
+        public void setCaptcha(String captcha) { this.captcha = captcha; }
     }
 
     public static class ChildRegisterRequest {

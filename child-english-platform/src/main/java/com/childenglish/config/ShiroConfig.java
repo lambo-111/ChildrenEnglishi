@@ -72,6 +72,10 @@ public class ShiroConfig {
         filterMap.put("/api/validate-email", "anon"); // 邮箱验证
         filterMap.put("/api/validate-phone", "anon"); // 手机号验证
         filterMap.put("/api/classes", "anon");
+        filterMap.put("/api/captcha", "anon"); // 验证码获取端点
+        filterMap.put("/api/csrf-token", "anon"); // CSRF Token获取端点
+        filterMap.put("/csrf-token", "anon"); // CSRF Token获取端点（备选）
+        filterMap.put("/api/encryption/**", "anon"); // 数据加密演示端点
 
         /* ===== 静态资源 ===== */
         filterMap.put("/static/**", "anon");
@@ -106,6 +110,13 @@ public class ShiroConfig {
         config.addAllowedOrigin("http://localhost:8082");
         config.addAllowedOrigin("http://localhost:80");
         config.addAllowedOrigin("http://localhost");
+        config.addAllowedOrigin("http://localhost:8000"); // Python HTTP服务器（测试页面）
+        config.addAllowedOrigin("http://127.0.0.1:8000"); // Python HTTP服务器
+        config.addAllowedOrigin("http://127.0.0.1:5173");
+        config.addAllowedOrigin("http://127.0.0.1:8080");
+        
+        // 允许暴露自定义响应头（重要：用于CSRF Token）
+        config.addExposedHeader("X-CSRF-TOKEN");
 
         /* ===== 允许任何头、方法、凭证 ===== */
         config.addAllowedHeader("*");

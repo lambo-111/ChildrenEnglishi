@@ -130,7 +130,7 @@ public class FileStorageService {
     }
 
     /**
-     * 文件验证
+     * 文件验证 - 增强安全检查
      */
     private void validateFile(MultipartFile file) throws IOException {
         if (file == null || file.isEmpty()) {
@@ -157,6 +157,15 @@ public class FileStorageService {
         String contentType = file.getContentType();
         if (contentType == null || !ALLOWED_MIME_TYPES.contains(contentType)) {
             throw new IOException("不支持的文件格式: " + contentType);
+        }
+
+        // 多层安全检查
+        com.childenglish.utils.SecurityUtils.FileSecurityCheckResult securityCheck = 
+            com.childenglish.utils.SecurityUtils.checkFileSecurity(file);
+        
+        if (!securityCheck.isSafe()) {
+            logger.warn("文件安全检查失败: {} - {}", originalFileName, securityCheck.getMessage());
+            throw new SecurityException("文件安全检查失败: " + securityCheck.getMessage());
         }
 
         logger.debug("文件验证通过: {} ({}), 大小: {} bytes",

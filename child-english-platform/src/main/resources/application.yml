@@ -7,6 +7,9 @@ server:
         name: CHILDENGLISH_SESSION
         domain: localhost
         path: /
+        http-only: true  # 防止XSS攻击窃取Cookie
+        secure: false    # 开发环境设为false，生产环境HTTPS时设为true
+        same-site: strict  # 防止CSRF攻击
     context-path: /
 
 spring:

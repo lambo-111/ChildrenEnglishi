@@ -9,7 +9,9 @@ import com.childenglish.entity.SysUser;
 import com.childenglish.entity.SysRolePermission;
 import com.childenglish.mapper.SysUserMapper;
 import com.childenglish.mapper.SysRolePermissionMapper;
+import com.childenglish.utils.PasswordEncoderUtil;
 import org.apache.shiro.authc.*;
+import org.apache.shiro.authc.credential.CredentialsMatcher;
 import org.apache.shiro.authz.AuthorizationInfo;
 import org.apache.shiro.authz.SimpleAuthorizationInfo;
 import org.apache.shiro.realm.AuthorizingRealm;
@@ -151,7 +153,7 @@ public class UserRealm extends AuthorizingRealm {
     }
 
     /**
-     * 认证逻辑
+     * 认证逻辑 - 使用BCrypt密码验证
      */
     @Override
     protected AuthenticationInfo doGetAuthenticationInfo(AuthenticationToken token) throws AuthenticationException {
@@ -165,12 +167,36 @@ public class UserRealm extends AuthorizingRealm {
             throw new UnknownAccountException("用户不存在");
         }
 
+        // 设置BCrypt密码匹配器
+        setCredentialsMatcher(new BCryptCredentialsMatcher());
+
         // 返回认证信息
         return new SimpleAuthenticationInfo(
                 user,                    // principal - 用户信息
-                user.getPassword(),      // credentials - 密码
+                user.getPassword(),      // credentials - 加密后的密码
                 getName()               // realmName
         );
+    }
+
+    /**
+     * BCrypt密码匹配器
+     */
+    private static class BCryptCredentialsMatcher implements CredentialsMatcher {
+        @Override
+        public boolean doCredentialsMatch(AuthenticationToken token, AuthenticationInfo info) {
+            UsernamePasswordToken usernamePasswordToken = (UsernamePasswordToken) token;
+            String rawPassword = new String(usernamePasswordToken.getPassword());
+            String encodedPassword = (String) info.getCredentials();
+            
+            // 如果密码不是BCrypt格式，尝试兼容旧密码（用于迁移）
+            if (!PasswordEncoderUtil.isBCryptFormat(encodedPassword)) {
+                // 兼容旧密码：直接比较（仅用于迁移期间）
+                return rawPassword.equals(encodedPassword);
+            }
+            
+            // 使用BCrypt验证
+            return PasswordEncoderUtil.matches(rawPassword, encodedPassword);
+        }
     }
 
     /**

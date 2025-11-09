@@ -53,4 +53,10 @@ public interface SysUserMapper {
 
     @Select("SELECT COUNT(*) FROM sys_user WHERE phonenumber = #{phone}")
     int countByPhone(String phone);
+
+    /**
+     * 更新用户密码
+     */
+    @Update("UPDATE sys_user SET password = #{password} WHERE user_id = #{userId}")
+    int updatePassword(@Param("userId") Long userId, @Param("password") String password);
 }

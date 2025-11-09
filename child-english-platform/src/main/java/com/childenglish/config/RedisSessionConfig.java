@@ -7,6 +7,8 @@ import org.springframework.data.redis.core.RedisTemplate;
 import org.springframework.data.redis.serializer.GenericJackson2JsonRedisSerializer;
 import org.springframework.data.redis.serializer.StringRedisSerializer;
 import org.springframework.session.data.redis.config.annotation.web.http.EnableRedisHttpSession;
+import org.springframework.session.web.http.CookieSerializer;
+import org.springframework.session.web.http.DefaultCookieSerializer;
 
 @Configuration
 @EnableRedisHttpSession(maxInactiveIntervalInSeconds = 1800)
@@ -27,5 +29,23 @@ public class RedisSessionConfig {
 
         template.afterPropertiesSet();
         return template;
+    }
+
+    /**
+     * 配置Cookie安全属性
+     */
+    @Bean
+    public CookieSerializer cookieSerializer() {
+        DefaultCookieSerializer serializer = new DefaultCookieSerializer();
+        serializer.setCookieName("CHILDENGLISH_SESSION");
+        serializer.setCookiePath("/");
+        serializer.setDomainName("localhost");
+        
+        // 安全属性
+        serializer.setUseHttpOnlyCookie(true);  // HttpOnly
+        serializer.setUseSecureCookie(false);   // Secure (开发环境false，生产环境HTTPS时设为true)
+        serializer.setSameSite("Strict");       // SameSite=Strict
+        
+        return serializer;
     }
 }

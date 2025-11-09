@@ -49,6 +49,13 @@ api.interceptors.request.use(
     if (token) {
       config.headers.Authorization = `Bearer ${token}`;
     }
+    
+    // 添加CSRF Token（从响应头或localStorage获取）
+    const csrfToken = localStorage.getItem('csrfToken');
+    if (csrfToken) {
+      config.headers['X-CSRF-TOKEN'] = csrfToken;
+    }
+    
     console.log('发送请求:', config.method, config.url, config.data);
     return config;
   },
@@ -58,9 +65,15 @@ api.interceptors.request.use(
   }
 );
 
-// 响应拦截器 - 添加故障转移
+// 响应拦截器 - 添加故障转移和CSRF Token处理
 api.interceptors.response.use(
   response => {
+    // 从响应头获取CSRF Token并保存
+    const csrfToken = response.headers['x-csrf-token'];
+    if (csrfToken) {
+      localStorage.setItem('csrfToken', csrfToken);
+    }
+    
     console.log('响应成功:', response.config.url, response.data);
     return response.data;
   },
@@ -296,6 +309,12 @@ export const childEnglishApi = {
 
   async login(credentials) {
     const response = await api.post('/login', credentials);
+    return response;
+  },
+
+  // 获取验证码
+  async getCaptcha() {
+    const response = await api.get('/api/captcha');
     return response;
   },
 

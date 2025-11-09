@@ -151,6 +151,32 @@
             </div>
           </div>
 
+          <div class="form-group">
+            <label>验证码 *</label>
+            <div class="captcha-container">
+              <input
+                v-model="formData.captcha"
+                type="text"
+                placeholder="请输入验证码"
+                required
+                class="captcha-input"
+                maxlength="4"
+                :class="{ error: !formData.captcha && currentStep === 2 }"
+              >
+              <div class="captcha-image-wrapper">
+                <img
+                  v-if="captchaImage"
+                  :src="captchaImage"
+                  alt="验证码"
+                  class="captcha-image"
+                  @click="refreshCaptcha"
+                  title="点击刷新验证码"
+                >
+                <div v-else class="captcha-loading">加载中...</div>
+              </div>
+            </div>
+          </div>
+
           <div class="form-actions">
             <button type="button" class="btn-prev" @click="prevStep">上一步</button>
             <button 
@@ -330,8 +356,10 @@ export default {
         confirmPassword: '',
         nickname: '',
         email: '',
-        phone: ''
+        phone: '',
+        captcha: ''
       },
+      captchaImage: '',
 
       childFormData: {
         username: '',
@@ -384,6 +412,10 @@ export default {
       parentUser: null
     }
   },
+  mounted() {
+    // 组件挂载时获取验证码
+    this.refreshCaptcha();
+  },
   computed: {
     showAdminOption() {
       return process.env.NODE_ENV === 'development'
@@ -435,6 +467,24 @@ export default {
 
     prevStep() {
       if (this.currentStep > 1) this.currentStep--
+    },
+
+    // 获取验证码
+    async refreshCaptcha() {
+      try {
+        const response = await childEnglishApi.getCaptcha();
+        if (response.code === 200 && response.data) {
+          this.captchaImage = response.data.image;
+          // 清空验证码输入框
+          this.formData.captcha = '';
+        } else {
+          console.error('获取验证码失败:', response.message);
+          alert('获取验证码失败，请刷新页面重试');
+        }
+      } catch (error) {
+        console.error('获取验证码错误:', error);
+        alert('获取验证码失败: ' + (error.response?.data?.message || error.message));
+      }
     },
 
     // 用户名验证
@@ -764,6 +814,13 @@ export default {
 
       try {
         if (this.formData.role === 'parent' && this.currentStep === 2) {
+          // 验证码校验
+          if (!this.formData.captcha || this.formData.captcha.trim() === '') {
+            alert('请输入验证码');
+            this.loading = false;
+            return;
+          }
+          
           // 家长第一步注册
           const registerData = {
             username: this.formData.username,
@@ -772,7 +829,8 @@ export default {
             role: this.formData.role,
             nickname: this.formData.nickname || null,
             email: this.formData.email || null,
-            phone: this.formData.phone || null
+            phone: this.formData.phone || null,
+            captcha: this.formData.captcha
           }
 
           const response = await childEnglishApi.register(registerData)
@@ -792,6 +850,8 @@ export default {
             this.successMessage = '家长注册成功！请继续填写儿童信息'
           } else {
             alert(response?.message || response?.msg || '注册失败，请重试')
+            // 注册失败后刷新验证码
+            this.refreshCaptcha()
           }
         } else if (this.formData.role === 'parent' && this.currentStep === 3) {
           // 家长和儿童注册完成
@@ -848,6 +908,13 @@ export default {
             alert(response?.message || response?.msg || '儿童注册失败，请重试')
           }
         } else {
+          // 验证码校验
+          if (!this.formData.captcha || this.formData.captcha.trim() === '') {
+            alert('请输入验证码');
+            this.loading = false;
+            return;
+          }
+          
           // 其他角色注册完成
           const registerData = {
             username: this.formData.username,
@@ -856,7 +923,8 @@ export default {
             role: this.formData.role,
             nickname: this.formData.nickname || null,
             email: this.formData.email || null,
-            phone: this.formData.phone || null
+            phone: this.formData.phone || null,
+            captcha: this.formData.captcha
           }
 
           const response = await childEnglishApi.register(registerData)
@@ -881,11 +949,16 @@ export default {
             setTimeout(() => this.closeModal(), 3000)
           } else {
             alert(response?.message || response?.msg || '注册失败，请重试')
+            // 注册失败后刷新验证码
+            this.refreshCaptcha()
           }
         }
       } catch (error) {
         console.error('注册失败:', error)
         let errorMessage = '注册过程中出现错误，请重试'
+        
+        // 注册失败后刷新验证码
+        this.refreshCaptcha()
         
         if (error.response) {
           // 服务器返回了错误响应
@@ -1240,5 +1313,46 @@ h2 {
 
 .register-form {
   /* 替代 form 标签的容器 */
+}
+
+.captcha-container {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+}
+
+.captcha-input {
+  flex: 1;
+  width: auto;
+}
+
+.captcha-image-wrapper {
+  width: 120px;
+  height: 40px;
+  border: 2px solid #e0e0e0;
+  border-radius: 8px;
+  overflow: hidden;
+  cursor: pointer;
+  transition: border-color 0.3s;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: #f8f9fa;
+}
+
+.captcha-image-wrapper:hover {
+  border-color: #3498db;
+}
+
+.captcha-image {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  user-select: none;
+}
+
+.captcha-loading {
+  color: #999;
+  font-size: 12px;
 }
 </style>
