@@ -10,6 +10,7 @@ import com.childenglish.mapper.SysRoleMapper;
 import com.childenglish.mapper.SysStudentClassMapper;
 import com.childenglish.mapper.SysUserMapper;
 import com.childenglish.controller.CaptchaController;
+import com.childenglish.utils.DataEncryptionUtils;
 import com.childenglish.utils.PasswordEncoderUtil;
 import com.childenglish.utils.R;
 import com.childenglish.utils.SecurityAuditLogger;
@@ -155,8 +156,36 @@ public class RegisterController {
             user.setPassword(PasswordEncoderUtil.encode(request.getPassword()));
             user.setRole(request.getRole());
             user.setNickname(request.getNickname() != null ? request.getNickname().trim() : null);
-            user.setEmail(request.getEmail() != null ? request.getEmail().trim() : null);
-            user.setPhone(request.getPhone() != null ? request.getPhone().trim() : null);
+            
+            // 处理邮箱和手机号（加密存储）
+            if (request.getEmail() != null && !request.getEmail().trim().isEmpty()) {
+                String email = request.getEmail().trim();
+                // 如果前端已加密，先解密再加密存储
+                try {
+                    email = DataEncryptionUtils.decrypt(email);
+                } catch (Exception e) {
+                    // 如果解密失败，说明是明文，直接使用
+                }
+                // 加密存储
+                user.setEmail(DataEncryptionUtils.encryptSensitiveField(email));
+            } else {
+                user.setEmail(null);
+            }
+            
+            if (request.getPhone() != null && !request.getPhone().trim().isEmpty()) {
+                String phone = request.getPhone().trim();
+                // 如果前端已加密，先解密再加密存储
+                try {
+                    phone = DataEncryptionUtils.decrypt(phone);
+                } catch (Exception e) {
+                    // 如果解密失败，说明是明文，直接使用
+                }
+                // 加密存储
+                user.setPhone(DataEncryptionUtils.encryptSensitiveField(phone));
+            } else {
+                user.setPhone(null);
+            }
+            
             user.setCreatedTime(LocalDateTime.now());
             
             // 根据角色设置用户类型：00=管理员, 01=家长, 02=幼儿, 03=教师

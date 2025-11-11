@@ -3,6 +3,8 @@ package com.childenglish.mapper;
 import com.childenglish.entity.SysUser;
 import org.apache.ibatis.annotations.*;
 
+import java.util.List;
+
 @Mapper
 public interface SysUserMapper {
 
@@ -55,8 +57,98 @@ public interface SysUserMapper {
     int countByPhone(String phone);
 
     /**
+     * 根据邮箱查找用户
+     */
+    @Select("SELECT u.*, r.role_key as user_role " +
+            "FROM sys_user u " +
+            "LEFT JOIN sys_user_role ur ON u.user_id = ur.user_id " +
+            "LEFT JOIN sys_role r ON ur.role_id = r.role_id " +
+            "WHERE u.email = #{email}")
+    @Results({
+            @Result(property = "id", column = "user_id"),
+            @Result(property = "username", column = "user_name"),
+            @Result(property = "nickname", column = "nick_name"),
+            @Result(property = "phone", column = "phonenumber"),
+            @Result(property = "role", column = "user_role"),
+            @Result(property = "createdTime", column = "create_time")
+    })
+    SysUser findByEmail(@Param("email") String email);
+
+    /**
+     * 根据手机号查找用户
+     */
+    @Select("SELECT u.*, r.role_key as user_role " +
+            "FROM sys_user u " +
+            "LEFT JOIN sys_user_role ur ON u.user_id = ur.user_id " +
+            "LEFT JOIN sys_role r ON ur.role_id = r.role_id " +
+            "WHERE u.phonenumber = #{phone}")
+    @Results({
+            @Result(property = "id", column = "user_id"),
+            @Result(property = "username", column = "user_name"),
+            @Result(property = "nickname", column = "nick_name"),
+            @Result(property = "phone", column = "phonenumber"),
+            @Result(property = "role", column = "user_role"),
+            @Result(property = "createdTime", column = "create_time")
+    })
+    SysUser findByPhone(@Param("phone") String phone);
+
+    /**
      * 更新用户密码
      */
     @Update("UPDATE sys_user SET password = #{password} WHERE user_id = #{userId}")
     int updatePassword(@Param("userId") Long userId, @Param("password") String password);
+
+    /**
+     * 查询所有用户（包含角色信息）
+     */
+    @Select("SELECT u.*, r.role_key as user_role " +
+            "FROM sys_user u " +
+            "LEFT JOIN sys_user_role ur ON u.user_id = ur.user_id " +
+            "LEFT JOIN sys_role r ON ur.role_id = r.role_id " +
+            "ORDER BY u.create_time DESC")
+    @Results({
+            @Result(property = "id", column = "user_id"),
+            @Result(property = "username", column = "user_name"),
+            @Result(property = "nickname", column = "nick_name"),
+            @Result(property = "phone", column = "phonenumber"),
+            @Result(property = "role", column = "user_role"),
+            @Result(property = "createdTime", column = "create_time")
+    })
+    List<SysUser> findAll();
+
+    /**
+     * 根据角色查询用户
+     */
+    @Select("SELECT u.*, r.role_key as user_role " +
+            "FROM sys_user u " +
+            "LEFT JOIN sys_user_role ur ON u.user_id = ur.user_id " +
+            "LEFT JOIN sys_role r ON ur.role_id = r.role_id " +
+            "WHERE r.role_key = #{roleKey} " +
+            "ORDER BY u.create_time DESC")
+    @Results({
+            @Result(property = "id", column = "user_id"),
+            @Result(property = "username", column = "user_name"),
+            @Result(property = "nickname", column = "nick_name"),
+            @Result(property = "phone", column = "phonenumber"),
+            @Result(property = "role", column = "user_role"),
+            @Result(property = "createdTime", column = "create_time")
+    })
+    List<SysUser> findByRole(@Param("roleKey") String roleKey);
+
+    /**
+     * 更新用户信息
+     */
+    @Update("UPDATE sys_user SET " +
+            "user_name = #{username}, " +
+            "nick_name = #{nickname}, " +
+            "email = #{email}, " +
+            "phonenumber = #{phone} " +
+            "WHERE user_id = #{id}")
+    int updateUser(SysUser user);
+
+    /**
+     * 删除用户
+     */
+    @Delete("DELETE FROM sys_user WHERE user_id = #{userId}")
+    int deleteById(@Param("userId") Long userId);
 }

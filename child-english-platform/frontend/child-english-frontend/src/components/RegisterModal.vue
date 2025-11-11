@@ -336,6 +336,7 @@
 
 <script>
 import { childEnglishApi } from '../api/childEnglishApi'
+import { encrypt } from '../utils/encryption'
 
 export default {
   name: 'RegisterModal',
@@ -828,8 +829,8 @@ export default {
             confirmPassword: this.formData.confirmPassword,
             role: this.formData.role,
             nickname: this.formData.nickname || null,
-            email: this.formData.email || null,
-            phone: this.formData.phone || null,
+            email: this.formData.email ? encrypt(this.formData.email.trim()) : null,
+            phone: this.formData.phone ? encrypt(this.formData.phone.trim()) : null,
             captcha: this.formData.captcha
           }
 
@@ -922,8 +923,8 @@ export default {
             confirmPassword: this.formData.confirmPassword,
             role: this.formData.role,
             nickname: this.formData.nickname || null,
-            email: this.formData.email || null,
-            phone: this.formData.phone || null,
+            email: this.formData.email ? encrypt(this.formData.email.trim()) : null,
+            phone: this.formData.phone ? encrypt(this.formData.phone.trim()) : null,
             captcha: this.formData.captcha
           }
 

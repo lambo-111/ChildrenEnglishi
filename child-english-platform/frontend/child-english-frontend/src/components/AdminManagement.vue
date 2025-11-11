@@ -20,31 +20,245 @@
     <div v-if="activeTab === 'users'" class="tab-content">
       <div class="section-header">
         <h3>👥 用户管理</h3>
-        <button class="btn-primary" @click="showUserDialog = true">
+        <button class="btn-primary" @click="showAddUserDialog">
           + 添加用户
         </button>
       </div>
 
-      <div class="user-grid">
-        <div v-for="user in users" :key="user.id" class="user-card">
-          <div class="user-avatar">
-            {{ user.nickname.charAt(0) }}
+      <!-- 按角色分类的下拉表 -->
+      <div class="user-accordion">
+        <div v-for="roleGroup in roleGroups" :key="roleGroup.key" class="role-group">
+          <div class="role-group-header" @click="toggleRoleGroup(roleGroup.key)">
+            <span class="role-group-title">
+              <span class="expand-icon" :class="{ expanded: expandedRoles[roleGroup.key] }">▶</span>
+              {{ roleGroup.name }}
+              <span class="user-count">({{ getUsersByRole(roleGroup.key).length }})</span>
+            </span>
           </div>
-          <div class="user-info">
-            <h4>{{ user.nickname }}</h4>
-            <p class="username">@{{ user.username }}</p>
-            <div class="user-meta">
-              <span class="role-badge" :class="user.role">
-                {{ getRoleName(user.role) }}
-              </span>
-              <span class="status" :class="user.status === '0' ? 'active' : 'inactive'">
-                {{ user.status === '0' ? '正常' : '禁用' }}
-              </span>
+          <div v-if="expandedRoles[roleGroup.key]" class="role-group-content">
+            <div class="user-table">
+              <table>
+                <thead>
+                  <tr>
+                    <th>用户名</th>
+                    <th>昵称</th>
+                    <th>邮箱</th>
+                    <th>手机号</th>
+                    <th>创建时间</th>
+                    <th>操作</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr v-for="user in getUsersByRole(roleGroup.key)" :key="user.id">
+                    <td>{{ user.username }}</td>
+                    <td>{{ user.nickname || '-' }}</td>
+                    <td>{{ user.email || '-' }}</td>
+                    <td>{{ user.phone || '-' }}</td>
+                    <td>{{ formatDate(user.createTime) }}</td>
+                    <td>
+                      <button class="btn-sm" @click="editUser(user)">编辑</button>
+                      <button class="btn-sm btn-danger" @click="deleteUser(user)">删除</button>
+                    </td>
+                  </tr>
+                  <tr v-if="getUsersByRole(roleGroup.key).length === 0">
+                    <td colspan="6" class="empty-row">暂无用户</td>
+                  </tr>
+                </tbody>
+              </table>
             </div>
           </div>
-          <div class="user-actions">
-            <button class="btn-sm" @click="editUser(user)">编辑</button>
-            <button class="btn-sm btn-danger" @click="deleteUser(user)">删除</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- 添加/编辑用户弹窗 -->
+    <div v-if="showUserDialog" class="register-modal-overlay" @click="closeUserDialog">
+      <div class="register-modal" @click.stop>
+        <button class="close-btn" @click="closeUserDialog">×</button>
+
+        <h2>{{ editingUser ? '编辑用户' : '添加用户' }}</h2>
+
+        <!-- 注册步骤指示器 -->
+        <div v-if="!editingUser" class="step-indicator">
+          <div :class="['step', { active: currentUserStep === 1 }]">1. 选择角色</div>
+          <div :class="['step', { active: currentUserStep === 2 }]">2. 填写信息</div>
+        </div>
+
+        <div class="register-form">
+          <!-- 步骤1: 选择角色（仅添加用户时） -->
+          <div v-if="!editingUser && currentUserStep === 1" class="step-content">
+            <h3>请选择用户角色</h3>
+            <div class="role-options">
+              <label class="role-option" @click="selectUserRole('admin')">
+                <input type="radio" v-model="userForm.role" value="admin" hidden>
+                <div class="role-card" :class="{ selected: userForm.role === 'admin' }">
+                  <div class="role-icon">🔐</div>
+                  <div class="role-info">
+                    <h4>管理员</h4>
+                    <p>系统管理，权限配置</p>
+                  </div>
+                </div>
+              </label>
+
+              <label class="role-option" @click="selectUserRole('teacher')">
+                <input type="radio" v-model="userForm.role" value="teacher" hidden>
+                <div class="role-card" :class="{ selected: userForm.role === 'teacher' }">
+                  <div class="role-icon">👩‍🏫</div>
+                  <div class="role-info">
+                    <h4>教师</h4>
+                    <p>管理班级教学，关注学生成长</p>
+                  </div>
+                </div>
+              </label>
+
+              <label class="role-option" @click="selectUserRole('parent')">
+                <input type="radio" v-model="userForm.role" value="parent" hidden>
+                <div class="role-card" :class="{ selected: userForm.role === 'parent' }">
+                  <div class="role-icon">👨‍👩‍👧‍👦</div>
+                  <div class="role-info">
+                    <h4>家长</h4>
+                    <p>管理孩子学习，查看学习进度</p>
+                  </div>
+                </div>
+              </label>
+
+              <label class="role-option" @click="selectUserRole('child')">
+                <input type="radio" v-model="userForm.role" value="child" hidden>
+                <div class="role-card" :class="{ selected: userForm.role === 'child' }">
+                  <div class="role-icon">👶</div>
+                  <div class="role-info">
+                    <h4>学生</h4>
+                    <p>学习功能权限</p>
+                  </div>
+                </div>
+              </label>
+            </div>
+
+            <div class="form-actions" style="justify-content: center; margin-top: 20px;">
+              <button type="button" class="btn-next" @click="nextUserStep" :disabled="!userForm.role" style="min-width: 120px;">
+                下一步
+              </button>
+            </div>
+          </div>
+
+          <!-- 步骤2: 填写信息 -->
+          <div v-if="editingUser || currentUserStep === 2" class="step-content">
+            <h3>{{ editingUser ? '编辑用户信息' : '填写用户信息' }}</h3>
+
+            <div class="form-group">
+              <label>用户名 *</label>
+              <input
+                v-model="userForm.username"
+                type="text"
+                placeholder="请输入用户名（4-20位字母、数字或下划线）"
+                required
+                :disabled="editingUser"
+                @blur="checkUserUsername"
+                :class="{ error: userUsernameStatus === 'error' }"
+              >
+              <div v-if="userUsernameStatus" class="status-message" :class="userUsernameStatus">
+                {{ userUsernameMessage }}
+              </div>
+            </div>
+
+            <div class="form-group">
+              <label>{{ editingUser ? '新密码（留空不修改）' : '密码 *' }}</label>
+              <input
+                v-model="userForm.password"
+                type="password"
+                :placeholder="editingUser ? '留空则不修改密码' : '请输入密码（8-20位，包含字母和数字）'"
+                :required="!editingUser"
+                @input="validateUserPassword"
+                :class="{ error: userPasswordStatus === 'error' }"
+              >
+              <div v-if="userPasswordStatus" class="status-message" :class="userPasswordStatus">
+                {{ userPasswordMessage }}
+              </div>
+              <div class="password-strength" v-if="userForm.password && !editingUser">
+                <div class="strength-bar" :class="userPasswordStrength"></div>
+                <span class="strength-text">{{ getUserPasswordStrengthText() }}</span>
+              </div>
+            </div>
+
+            <div v-if="!editingUser" class="form-group">
+              <label>确认密码 *</label>
+              <input
+                v-model="userForm.confirmPassword"
+                type="password"
+                placeholder="请再次输入密码"
+                required
+                @input="validateUserConfirmPassword"
+                :class="{ error: userConfirmPasswordStatus === 'error' }"
+              >
+              <div v-if="userConfirmPasswordStatus" class="status-message" :class="userConfirmPasswordStatus">
+                {{ userConfirmPasswordMessage }}
+              </div>
+            </div>
+
+            <div class="form-group">
+              <label>昵称</label>
+              <input
+                v-model="userForm.nickname"
+                type="text"
+                placeholder="请输入昵称（2-20位字符）"
+                @input="validateUserNickname"
+                :class="{ error: userNicknameStatus === 'error' }"
+              >
+              <div v-if="userNicknameStatus" class="status-message" :class="userNicknameStatus">
+                {{ userNicknameMessage }}
+              </div>
+            </div>
+
+            <div class="form-group">
+              <label>邮箱</label>
+              <input
+                v-model="userForm.email"
+                type="email"
+                placeholder="请输入邮箱地址"
+                @blur="validateUserEmail"
+                :class="{ error: userEmailStatus === 'error' }"
+              >
+              <div v-if="userEmailStatus" class="status-message" :class="userEmailStatus">
+                {{ userEmailMessage }}
+              </div>
+            </div>
+
+            <div class="form-group">
+              <label>手机号</label>
+              <input
+                v-model="userForm.phone"
+                type="tel"
+                placeholder="请输入手机号"
+                @blur="validateUserPhone"
+                :class="{ error: userPhoneStatus === 'error' }"
+              >
+              <div v-if="userPhoneStatus" class="status-message" :class="userPhoneStatus">
+                {{ userPhoneMessage }}
+              </div>
+            </div>
+
+            <div v-if="editingUser" class="form-group">
+              <label>角色 *</label>
+              <select v-model="userForm.role" required>
+                <option value="admin">管理员</option>
+                <option value="teacher">教师</option>
+                <option value="parent">家长</option>
+                <option value="child">学生</option>
+              </select>
+            </div>
+
+            <div class="form-actions">
+              <button v-if="!editingUser" type="button" class="btn-prev" @click="prevUserStep">上一步</button>
+              <button type="button" class="btn-secondary" @click="closeUserDialog">取消</button>
+              <button 
+                type="button" 
+                class="btn-next" 
+                :disabled="savingUser || !isUserFormValid"
+                @click="saveUser"
+              >
+                {{ savingUser ? '保存中...' : (editingUser ? '保存' : '添加') }}
+              </button>
+            </div>
           </div>
         </div>
       </div>
@@ -226,18 +440,65 @@
 
 <script>
 import { childEnglishApi } from '@/api/childEnglishApi';
+import { encryptPassword } from '@/utils/encryption';
+import { encrypt } from '@/utils/encryption';
 
 export default {
   name: 'AdminManagement',
   data() {
     return {
-      activeTab: 'roles',
+      activeTab: 'users',
       tabs: [
         { id: 'users', name: '用户管理' },
         { id: 'roles', name: '角色权限' },
         { id: 'assign', name: '角色分配' }
       ],
       users: [],
+      usersByRole: {
+        admin: [],
+        teacher: [],
+        child: [],
+        parent: []
+      },
+      expandedRoles: {
+        admin: true,
+        teacher: true,
+        child: true,
+        parent: true
+      },
+      roleGroups: [
+        { key: 'admin', name: '管理员' },
+        { key: 'teacher', name: '教师' },
+        { key: 'child', name: '学生' },
+        { key: 'parent', name: '家长' }
+      ],
+      showUserDialog: false,
+      editingUser: null,
+      currentUserStep: 1,
+      userForm: {
+        role: '',
+        username: '',
+        nickname: '',
+        password: '',
+        confirmPassword: '',
+        email: '',
+        phone: ''
+      },
+      savingUser: false,
+      // 用户表单验证状态
+      userUsernameStatus: '',
+      userUsernameMessage: '',
+      userPasswordStatus: '',
+      userPasswordMessage: '',
+      userPasswordStrength: '',
+      userConfirmPasswordStatus: '',
+      userConfirmPasswordMessage: '',
+      userNicknameStatus: '',
+      userNicknameMessage: '',
+      userEmailStatus: '',
+      userEmailMessage: '',
+      userPhoneStatus: '',
+      userPhoneMessage: '',
       roles: [],
       permissions: [],
       selectedRole: null,
@@ -268,10 +529,38 @@ export default {
     },
     messageIcon() {
       return this.messageType === 'success' ? '✅' : '❌';
+    },
+    isUserFormValid() {
+      if (this.editingUser) {
+        // 编辑模式：用户名必填，密码可选
+        return (
+          this.userForm.username &&
+          this.userUsernameStatus !== 'error' &&
+          (!this.userForm.password || this.userPasswordStatus !== 'error') &&
+          (!this.userForm.email || this.userEmailStatus !== 'error') &&
+          (!this.userForm.phone || this.userPhoneStatus !== 'error') &&
+          (!this.userForm.nickname || this.userNicknameStatus !== 'error')
+        );
+      } else {
+        // 添加模式：用户名、密码、确认密码必填
+        return (
+          this.userForm.username &&
+          this.userForm.password &&
+          this.userForm.confirmPassword &&
+          this.userForm.password === this.userForm.confirmPassword &&
+          this.userUsernameStatus === 'success' &&
+          this.userPasswordStatus === 'success' &&
+          this.userConfirmPasswordStatus === 'success' &&
+          (!this.userForm.email || this.userEmailStatus !== 'error') &&
+          (!this.userForm.phone || this.userPhoneStatus !== 'error') &&
+          (!this.userForm.nickname || this.userNicknameStatus !== 'error')
+        );
+      }
     }
   },
   async mounted() {
     await this.loadAdminData();
+    await this.loadAllUsers();
   },
   methods: {
     async loadAdminData() {
@@ -300,6 +589,267 @@ export default {
         console.error('加载管理数据失败:', error);
         this.loadMockData();
       }
+    },
+
+    async loadAllUsers() {
+      try {
+        const response = await childEnglishApi.getAllUsers();
+        if (response.code === 200 && response.data) {
+          this.usersByRole = response.data.usersByRole || {
+            admin: [],
+            teacher: [],
+            child: [],
+            parent: []
+          };
+        }
+      } catch (error) {
+        console.error('加载用户列表失败:', error);
+      }
+    },
+
+    getUsersByRole(roleKey) {
+      return this.usersByRole[roleKey] || [];
+    },
+
+    toggleRoleGroup(roleKey) {
+      this.expandedRoles[roleKey] = !this.expandedRoles[roleKey];
+    },
+
+    formatDate(dateString) {
+      if (!dateString) return '-';
+      try {
+        const date = new Date(dateString);
+        return date.toLocaleString('zh-CN');
+      } catch (e) {
+        return dateString;
+      }
+    },
+
+    showAddUserDialog() {
+      this.editingUser = null;
+      this.currentUserStep = 1;
+      this.userForm = {
+        role: '',
+        username: '',
+        nickname: '',
+        password: '',
+        confirmPassword: '',
+        email: '',
+        phone: ''
+      };
+      this.resetUserFormValidation();
+      this.showUserDialog = true;
+    },
+
+    closeUserDialog() {
+      this.showUserDialog = false;
+      this.editingUser = null;
+      this.currentUserStep = 1;
+      this.userForm = {
+        role: '',
+        username: '',
+        nickname: '',
+        password: '',
+        confirmPassword: '',
+        email: '',
+        phone: ''
+      };
+      this.resetUserFormValidation();
+    },
+
+    selectUserRole(role) {
+      this.userForm.role = role;
+    },
+
+    nextUserStep() {
+      if (this.currentUserStep === 1 && this.userForm.role) {
+        this.currentUserStep = 2;
+      }
+    },
+
+    prevUserStep() {
+      if (this.currentUserStep > 1) {
+        this.currentUserStep--;
+      }
+    },
+
+    resetUserFormValidation() {
+      this.userUsernameStatus = '';
+      this.userUsernameMessage = '';
+      this.userPasswordStatus = '';
+      this.userPasswordMessage = '';
+      this.userPasswordStrength = '';
+      this.userConfirmPasswordStatus = '';
+      this.userConfirmPasswordMessage = '';
+      this.userNicknameStatus = '';
+      this.userNicknameMessage = '';
+      this.userEmailStatus = '';
+      this.userEmailMessage = '';
+      this.userPhoneStatus = '';
+      this.userPhoneMessage = '';
+    },
+
+    // 用户名验证
+    async checkUserUsername() {
+      if (!this.userForm.username?.trim()) {
+        this.userUsernameStatus = 'error';
+        this.userUsernameMessage = '用户名不能为空';
+        return;
+      }
+
+      const username = this.userForm.username.trim();
+      const usernameRegex = /^[a-zA-Z0-9_]{4,20}$/;
+      if (!usernameRegex.test(username)) {
+        this.userUsernameStatus = 'error';
+        this.userUsernameMessage = '用户名必须为4-20位字母、数字或下划线';
+        return;
+      }
+
+      this.userUsernameStatus = 'success';
+      this.userUsernameMessage = '用户名可用';
+    },
+
+    // 密码验证
+    validateUserPassword() {
+      if (!this.userForm.password) {
+        if (this.editingUser) {
+          this.userPasswordStatus = '';
+          this.userPasswordMessage = '';
+          return;
+        }
+        this.userPasswordStatus = 'error';
+        this.userPasswordMessage = '密码不能为空';
+        this.userPasswordStrength = '';
+        return;
+      }
+
+      const password = this.userForm.password;
+
+      if (password.length < 8 || password.length > 20) {
+        this.userPasswordStatus = 'error';
+        this.userPasswordMessage = '密码长度必须为8-20位';
+        this.userPasswordStrength = 'weak';
+        return;
+      }
+
+      const hasLetter = /[a-zA-Z]/.test(password);
+      const hasNumber = /[0-9]/.test(password);
+
+      if (!hasLetter || !hasNumber) {
+        this.userPasswordStatus = 'error';
+        this.userPasswordMessage = '密码必须包含字母和数字';
+        this.userPasswordStrength = 'medium';
+        return;
+      }
+
+      let strength = 0;
+      if (password.length >= 8) strength++;
+      if (hasLetter && hasNumber) strength++;
+      if (/[!@#$%^&*()_+\-=[\]{};':"\\|,.<>/?]/.test(password)) strength++;
+      if (password.length >= 12) strength++;
+
+      this.userPasswordStatus = 'success';
+      this.userPasswordMessage = '密码强度合适';
+
+      if (strength <= 2) {
+        this.userPasswordStrength = 'weak';
+      } else if (strength === 3) {
+        this.userPasswordStrength = 'medium';
+      } else {
+        this.userPasswordStrength = 'strong';
+      }
+
+      if (this.userForm.confirmPassword) {
+        this.validateUserConfirmPassword();
+      }
+    },
+
+    getUserPasswordStrengthText() {
+      switch (this.userPasswordStrength) {
+        case 'weak': return '弱';
+        case 'medium': return '中';
+        case 'strong': return '强';
+        default: return '';
+      }
+    },
+
+    // 确认密码验证
+    validateUserConfirmPassword() {
+      if (!this.userForm.confirmPassword) {
+        this.userConfirmPasswordStatus = 'error';
+        this.userConfirmPasswordMessage = '请确认密码';
+        return;
+      }
+
+      if (this.userForm.password !== this.userForm.confirmPassword) {
+        this.userConfirmPasswordStatus = 'error';
+        this.userConfirmPasswordMessage = '两次密码输入不一致';
+        return;
+      }
+
+      this.userConfirmPasswordStatus = 'success';
+      this.userConfirmPasswordMessage = '密码匹配';
+    },
+
+    // 昵称验证
+    validateUserNickname() {
+      if (!this.userForm.nickname) {
+        this.userNicknameStatus = '';
+        this.userNicknameMessage = '';
+        return;
+      }
+
+      const nickname = this.userForm.nickname.trim();
+      if (nickname.length < 2 || nickname.length > 20) {
+        this.userNicknameStatus = 'error';
+        this.userNicknameMessage = '昵称长度必须为2-20位';
+        return;
+      }
+
+      this.userNicknameStatus = 'success';
+      this.userNicknameMessage = '昵称格式正确';
+    },
+
+    // 邮箱验证
+    validateUserEmail() {
+      if (!this.userForm.email) {
+        this.userEmailStatus = '';
+        this.userEmailMessage = '';
+        return;
+      }
+
+      const email = this.userForm.email.trim();
+      const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+      if (!emailRegex.test(email)) {
+        this.userEmailStatus = 'error';
+        this.userEmailMessage = '请输入有效的邮箱地址';
+        return;
+      }
+
+      this.userEmailStatus = 'success';
+      this.userEmailMessage = '邮箱格式正确';
+    },
+
+    // 手机号验证
+    validateUserPhone() {
+      if (!this.userForm.phone) {
+        this.userPhoneStatus = '';
+        this.userPhoneMessage = '';
+        return;
+      }
+
+      const phone = this.userForm.phone.trim();
+      const phoneRegex = /^1[3-9]\d{9}$/;
+
+      if (!phoneRegex.test(phone)) {
+        this.userPhoneStatus = 'error';
+        this.userPhoneMessage = '请输入有效的手机号码';
+        return;
+      }
+
+      this.userPhoneStatus = 'success';
+      this.userPhoneMessage = '手机号格式正确';
     },
 
     loadMockData() {
@@ -478,13 +1028,93 @@ export default {
       }
     },
 
-    editUser(user) {
-      alert(`编辑用户: ${user.nickname}`);
+    async editUser(user) {
+      this.editingUser = user;
+      this.currentUserStep = 2; // 编辑时直接显示第二步
+      this.userForm = {
+        role: user.role || '',
+        username: user.username,
+        nickname: user.nickname || '',
+        password: '', // 编辑时不显示密码
+        confirmPassword: '',
+        email: user.email || '',
+        phone: user.phone || ''
+      };
+      this.resetUserFormValidation();
+      this.showUserDialog = true;
     },
 
-    deleteUser(user) {
-      if (confirm(`确定要删除用户 ${user.nickname} 吗？`)) {
-        alert(`用户 ${user.nickname} 已删除`);
+    async deleteUser(user) {
+      if (!confirm(`确定要删除用户 ${user.nickname || user.username} 吗？此操作不可恢复！`)) {
+        return;
+      }
+
+      try {
+        const response = await childEnglishApi.deleteUser({ userId: user.id });
+        if (response.code === 200) {
+          this.showSuccess('用户删除成功');
+          await this.loadAllUsers();
+        } else {
+          this.showSuccess('删除失败: ' + response.message, 'error');
+        }
+      } catch (error) {
+        console.error('删除用户失败:', error);
+        this.showSuccess('删除失败: ' + (error.response?.data?.message || error.message), 'error');
+      }
+    },
+
+    async saveUser() {
+      // 最终验证
+      if (!this.isUserFormValid) {
+        alert('请正确填写所有必填信息');
+        return;
+      }
+
+      this.savingUser = true;
+      try {
+        // 准备请求数据
+        const requestData = {
+          username: this.userForm.username.trim(),
+          nickname: this.userForm.nickname ? this.userForm.nickname.trim() : null,
+          role: this.userForm.role
+        };
+
+        // 加密密码（如果有）
+        if (this.userForm.password && this.userForm.password.trim() !== '') {
+          requestData.password = encryptPassword(this.userForm.password);
+        }
+
+        // 加密邮箱和手机号（如果有）
+        if (this.userForm.email && this.userForm.email.trim() !== '') {
+          requestData.email = encrypt(this.userForm.email.trim());
+        }
+
+        if (this.userForm.phone && this.userForm.phone.trim() !== '') {
+          requestData.phone = encrypt(this.userForm.phone.trim());
+        }
+
+        let response;
+        if (this.editingUser) {
+          // 编辑用户
+          requestData.id = this.editingUser.id;
+          response = await childEnglishApi.updateUser(requestData);
+        } else {
+          // 添加用户
+          response = await childEnglishApi.addUser(requestData);
+        }
+
+        if (response.code === 200) {
+          this.showSuccess(this.editingUser ? '用户更新成功' : '用户添加成功');
+          this.closeUserDialog();
+          await this.loadAllUsers();
+        } else {
+          this.showSuccess((this.editingUser ? '更新' : '添加') + '失败: ' + response.message, 'error');
+        }
+      } catch (error) {
+        console.error('保存用户失败:', error);
+        this.showSuccess((this.editingUser ? '更新' : '添加') + '失败: ' + (error.response?.data?.message || error.message), 'error');
+      } finally {
+        this.savingUser = false;
       }
     },
 
@@ -1239,6 +1869,371 @@ export default {
   transform: rotate(45deg);
 }
 
+/* 用户下拉表样式 */
+.user-accordion {
+  margin-top: 20px;
+}
+
+.role-group {
+  margin-bottom: 15px;
+  background: white;
+  border-radius: 8px;
+  box-shadow: 0 2px 8px rgba(0,0,0,0.1);
+  overflow: hidden;
+}
+
+.role-group-header {
+  padding: 15px 20px;
+  background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+  color: white;
+  cursor: pointer;
+  user-select: none;
+  transition: all 0.3s ease;
+}
+
+.role-group-header:hover {
+  background: linear-gradient(135deg, #764ba2 0%, #667eea 100%);
+}
+
+.role-group-title {
+  display: flex;
+  align-items: center;
+  font-weight: bold;
+  font-size: 16px;
+}
+
+.expand-icon {
+  display: inline-block;
+  margin-right: 10px;
+  transition: transform 0.3s ease;
+  font-size: 12px;
+}
+
+.expand-icon.expanded {
+  transform: rotate(90deg);
+}
+
+.user-count {
+  margin-left: 10px;
+  font-size: 14px;
+  opacity: 0.9;
+}
+
+.role-group-content {
+  padding: 20px;
+}
+
+.user-table {
+  overflow-x: auto;
+}
+
+.user-table table {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+.user-table th,
+.user-table td {
+  padding: 12px;
+  text-align: left;
+  border-bottom: 1px solid #e0e0e0;
+}
+
+.user-table th {
+  background: #f5f5f5;
+  font-weight: bold;
+  color: #333;
+}
+
+.user-table tr:hover {
+  background: #f9f9f9;
+}
+
+.user-table .empty-row {
+  text-align: center;
+  color: #999;
+  padding: 20px;
+}
+
+/* 用户弹窗样式 - 使用注册弹窗样式 */
+.register-modal-overlay {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  background: rgba(0, 0, 0, 0.5);
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  z-index: 2000;
+}
+
+.register-modal {
+  background: white;
+  padding: 30px;
+  border-radius: 15px;
+  width: 500px;
+  max-width: 90%;
+  max-height: 90vh;
+  overflow-y: auto;
+  position: relative;
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.3);
+}
+
+.close-btn {
+  position: absolute;
+  top: 15px;
+  right: 15px;
+  background: none;
+  border: none;
+  font-size: 24px;
+  cursor: pointer;
+  color: #999;
+}
+
+.close-btn:hover {
+  color: #333;
+}
+
+h2 {
+  text-align: center;
+  color: #2c3e50;
+  margin-bottom: 20px;
+}
+
+.step-indicator {
+  display: flex;
+  justify-content: center;
+  margin-bottom: 30px;
+  gap: 10px;
+}
+
+.step {
+  padding: 8px 16px;
+  background: #f8f9fa;
+  border-radius: 20px;
+  font-size: 14px;
+  color: #6c757d;
+  transition: all 0.3s ease;
+}
+
+.step.active {
+  background: #3498db;
+  color: white;
+}
+
+.step-content {
+  animation: fadeIn 0.3s ease;
+}
+
+.step-content h3 {
+  text-align: center;
+  color: #2c3e50;
+  margin-bottom: 25px;
+  font-size: 18px;
+}
+
+@keyframes fadeIn {
+  from { opacity: 0; transform: translateY(10px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+.role-options {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 15px;
+  margin-bottom: 20px;
+  width: 100%;
+}
+
+.role-option {
+  width: 100%;
+  display: block;
+}
+
+.role-card {
+  display: flex;
+  align-items: center;
+  padding: 20px;
+  border: 2px solid #e0e0e0;
+  border-radius: 10px;
+  cursor: pointer;
+  transition: all 0.3s ease;
+  width: 100%;
+  box-sizing: border-box;
+}
+
+.role-card:hover {
+  border-color: #3498db;
+  transform: translateY(-2px);
+  box-shadow: 0 4px 8px rgba(0, 0, 0, 0.1);
+}
+
+.role-card.selected {
+  border-color: #3498db;
+  background: #f0f8ff;
+}
+
+.role-icon {
+  font-size: 2em;
+  margin-right: 15px;
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 48px;
+  height: 48px;
+}
+
+.role-info {
+  flex: 1;
+  min-width: 0;
+}
+
+.role-info h4 {
+  margin: 0 0 5px 0;
+  color: #2c3e50;
+  font-size: 16px;
+  font-weight: bold;
+}
+
+.role-info p {
+  margin: 0;
+  color: #6c757d;
+  font-size: 14px;
+  line-height: 1.4;
+}
+
+.register-form .form-group {
+  margin-bottom: 20px;
+}
+
+.register-form .form-group label {
+  display: block;
+  margin-bottom: 8px;
+  color: #2c3e50;
+  font-weight: bold;
+}
+
+.register-form .form-group input,
+.register-form .form-group select {
+  width: 100%;
+  padding: 12px;
+  border: 2px solid #e0e0e0;
+  border-radius: 8px;
+  font-size: 16px;
+  transition: border-color 0.3s;
+}
+
+.register-form .form-group input:focus,
+.register-form .form-group select:focus {
+  border-color: #3498db;
+  outline: none;
+}
+
+.register-form .form-group input.error {
+  border-color: #e74c3c;
+}
+
+.status-message {
+  margin-top: 5px;
+  font-size: 14px;
+}
+
+.status-message.success {
+  color: #27ae60;
+}
+
+.status-message.error {
+  color: #e74c3c;
+}
+
+.password-strength {
+  margin-top: 8px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.strength-bar {
+  height: 4px;
+  border-radius: 2px;
+  flex: 1;
+  transition: all 0.3s ease;
+}
+
+.strength-bar.weak {
+  background: #e74c3c;
+  width: 33%;
+}
+
+.strength-bar.medium {
+  background: #f39c12;
+  width: 66%;
+}
+
+.strength-bar.strong {
+  background: #27ae60;
+  width: 100%;
+}
+
+.strength-text {
+  font-size: 12px;
+  color: #7f8c8d;
+  min-width: 20px;
+}
+
+.form-actions {
+  display: flex;
+  gap: 10px;
+  margin-top: 30px;
+}
+
+.btn-prev, .btn-next, .btn-secondary {
+  flex: 1;
+  padding: 12px;
+  border: none;
+  border-radius: 8px;
+  font-size: 16px;
+  cursor: pointer;
+  transition: all 0.3s ease;
+}
+
+.btn-prev {
+  background: #95a5a6;
+  color: white;
+}
+
+.btn-prev:hover:not(:disabled) {
+  background: #7f8c8d;
+}
+
+.btn-next {
+  background: #3498db;
+  color: white;
+}
+
+.btn-next:hover:not(:disabled) {
+  background: #2980b9;
+  transform: translateY(-2px);
+}
+
+.btn-next:disabled {
+  background: #bdc3c7;
+  cursor: not-allowed;
+  transform: none;
+}
+
+.btn-secondary {
+  background: #95a5a6;
+  color: white;
+}
+
+.btn-secondary:hover:not(:disabled) {
+  background: #7f8c8d;
+}
+
 /* 响应式设计 */
 @media (max-width: 768px) {
   .roles-container,
@@ -1267,6 +2262,20 @@ export default {
 
   .permission-list {
     grid-template-columns: 1fr;
+  }
+
+  .user-table {
+    font-size: 12px;
+  }
+
+  .user-table th,
+  .user-table td {
+    padding: 8px;
+  }
+
+  .user-dialog {
+    padding: 20px;
+    max-width: 95%;
   }
 }
 </style>

@@ -5,10 +5,12 @@ import com.childenglish.entity.SysRolePermission;
 import com.childenglish.mapper.SysUserMapper;
 import com.childenglish.mapper.SysRolePermissionMapper;
 import com.childenglish.controller.CaptchaController;
+import com.childenglish.utils.DataEncryptionUtils;
 import com.childenglish.utils.JwtUtil;
 import com.childenglish.utils.PasswordEncoderUtil;
 import com.childenglish.utils.R;
 import com.childenglish.utils.SecurityAuditLogger;
+import java.util.Map;
 import org.apache.shiro.SecurityUtils;
 import org.apache.shiro.subject.Subject;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -87,17 +89,29 @@ public class LoginController {
                 return R.error("用户名或密码错误");
             }
 
+            // 解密前端加密的密码
+            String rawPassword;
+            try {
+                // 尝试解密密码（前端已加密）
+                rawPassword = DataEncryptionUtils.decrypt(request.getPassword());
+                System.out.println("密码解密成功");
+            } catch (Exception e) {
+                // 如果解密失败，可能是未加密的旧密码（向后兼容）
+                System.out.println("密码解密失败，尝试使用原始密码: " + e.getMessage());
+                rawPassword = request.getPassword();
+            }
+
             // 使用BCrypt验证密码
             boolean passwordMatches;
             if (PasswordEncoderUtil.isBCryptFormat(user.getPassword())) {
                 // BCrypt格式密码
-                passwordMatches = PasswordEncoderUtil.matches(request.getPassword(), user.getPassword());
+                passwordMatches = PasswordEncoderUtil.matches(rawPassword, user.getPassword());
             } else {
                 // 兼容旧密码（迁移期间）
-                passwordMatches = user.getPassword().equals(request.getPassword());
+                passwordMatches = user.getPassword().equals(rawPassword);
                 // 如果是旧密码且验证成功，自动升级为BCrypt
                 if (passwordMatches) {
-                    String encodedPassword = PasswordEncoderUtil.encode(request.getPassword());
+                    String encodedPassword = PasswordEncoderUtil.encode(rawPassword);
                     user.setPassword(encodedPassword);
                     sysUserMapper.updatePassword(user.getId(), encodedPassword);
                     System.out.println("密码已自动升级为BCrypt格式");
@@ -108,9 +122,10 @@ public class LoginController {
                 // 生成JWT Token
                 String token = jwtUtil.generateToken(user.getId(), user.getUsername(), user.getRole());
                 
-                // 登录成功，返回用户信息和token
+                // 登录成功，返回用户信息和token（邮箱和手机号脱敏处理）
+                Map<String, Object> userInfo = convertUserToSafeMap(user);
                 Map<String, Object> data = new HashMap<>();
-                data.put("user", user);
+                data.put("user", userInfo);
                 data.put("token", token);
 
                 System.out.println("登录成功: " + user.getUsername() + " - 角色: " + user.getRole());
@@ -140,8 +155,10 @@ public class LoginController {
             Subject subject = SecurityUtils.getSubject();
             if (subject.isAuthenticated()) {
                 SysUser currentUser = (SysUser) subject.getPrincipal();
+                // 对邮箱和手机号进行脱敏处理
+                Map<String, Object> userInfo = convertUserToSafeMap(currentUser);
                 Map<String, Object> data = new HashMap<>();
-                data.put("user", currentUser);
+                data.put("user", userInfo);
                 return R.ok().data(data);
             } else {
                 return R.error("用户未登录");
@@ -150,6 +167,76 @@ public class LoginController {
             System.err.println("获取用户信息失败: " + e.getMessage());
             return R.error("获取用户信息失败");
         }
+    }
+
+    /**
+     * 将SysUser转换为安全的Map（邮箱和手机号脱敏处理）
+     */
+    private Map<String, Object> convertUserToSafeMap(SysUser user) {
+        Map<String, Object> userMap = new HashMap<>();
+        userMap.put("id", user.getId());
+        userMap.put("username", user.getUsername());
+        userMap.put("nickname", user.getNickname());
+        userMap.put("role", user.getRole());
+        userMap.put("userType", user.getUserType());
+        userMap.put("createdTime", user.getCreatedTime());
+        
+        // 邮箱和手机号需要先解密再脱敏
+        if (user.getEmail() != null && !user.getEmail().isEmpty()) {
+            try {
+                // 尝试解密（如果是加密的）
+                String email = DataEncryptionUtils.decryptSensitiveField(user.getEmail());
+                userMap.put("email", maskEmail(email));
+            } catch (Exception e) {
+                // 如果解密失败，可能是未加密的，直接脱敏
+                userMap.put("email", maskEmail(user.getEmail()));
+            }
+        } else {
+            userMap.put("email", null);
+        }
+        
+        if (user.getPhone() != null && !user.getPhone().isEmpty()) {
+            try {
+                // 尝试解密（如果是加密的）
+                String phone = DataEncryptionUtils.decryptSensitiveField(user.getPhone());
+                userMap.put("phone", maskPhone(phone));
+            } catch (Exception e) {
+                // 如果解密失败，可能是未加密的，直接脱敏
+                userMap.put("phone", maskPhone(user.getPhone()));
+            }
+        } else {
+            userMap.put("phone", null);
+        }
+        
+        // 不返回密码
+        return userMap;
+    }
+
+    /**
+     * 脱敏邮箱
+     */
+    private String maskEmail(String email) {
+        if (email == null || email.isEmpty()) {
+            return "";
+        }
+        int atIndex = email.indexOf("@");
+        if (atIndex > 1) {
+            return email.charAt(0) + "**" + email.substring(atIndex);
+        }
+        return "***" + (atIndex > 0 ? email.substring(atIndex) : "");
+    }
+
+    /**
+     * 脱敏手机号
+     */
+    private String maskPhone(String phone) {
+        if (phone == null || phone.isEmpty()) {
+            return "";
+        }
+        if (phone.length() == 11) {
+            return phone.substring(0, 3) + "****" + phone.substring(7);
+        }
+        return "****";
     }
 
     /**

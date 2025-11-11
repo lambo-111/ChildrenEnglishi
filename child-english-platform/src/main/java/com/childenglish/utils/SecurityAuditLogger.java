@@ -58,6 +58,16 @@ public class SecurityAuditLogger {
     }
 
     /**
+     * 记录密码重置操作
+     */
+    public static void logPasswordReset(String username, boolean success, String ipAddress) {
+        String action = "PASSWORD_RESET";
+        String result = success ? "SUCCESS" : "FAILED";
+        String message = String.format("密码重置 - 用户名: %s, 结果: %s, IP: %s", username, result, ipAddress);
+        logSecurityEvent(action, username, result, message, ipAddress, null);
+    }
+
+    /**
      * 记录数据删除操作
      */
     public static void logDataDelete(String username, String dataType, Long dataId, String ipAddress, String userAgent) {

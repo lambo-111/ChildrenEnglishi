@@ -23,4 +23,16 @@ public interface SysRoleMapper {
      */
     @Insert("INSERT INTO sys_user_role (user_id, role_id) VALUES (#{userId}, #{roleId})")
     int insertUserRole(@Param("userId") Long userId, @Param("roleId") Long roleId);
+
+    /**
+     * 删除用户角色关联
+     */
+    @Delete("DELETE FROM sys_user_role WHERE user_id = #{userId}")
+    int deleteUserRoleByUserId(@Param("userId") Long userId);
+
+    /**
+     * 更新用户角色关联（先删除再插入）
+     */
+    @Update("UPDATE sys_user_role SET role_id = #{roleId} WHERE user_id = #{userId}")
+    int updateUserRole(@Param("userId") Long userId, @Param("roleId") Long roleId);
 }

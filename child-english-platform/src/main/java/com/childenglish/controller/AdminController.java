@@ -1,12 +1,21 @@
 package com.childenglish.controller;
 
+import com.childenglish.entity.SysUser;
+import com.childenglish.mapper.SysUserMapper;
+import com.childenglish.mapper.SysRoleMapper;
+import com.childenglish.utils.DataEncryptionUtils;
+import com.childenglish.utils.PasswordEncoderUtil;
 import com.childenglish.utils.R;
+import com.childenglish.utils.SecurityAuditLogger;
 import com.childenglish.mapper.SysRolePermissionMapper;
 import com.childenglish.entity.SysRolePermission;
 import org.apache.shiro.authz.annotation.RequiresPermissions;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.bind.annotation.*;
 
+import javax.servlet.http.HttpServletRequest;
+import java.time.LocalDateTime;
 import java.util.*;
 import java.util.stream.Collectors;
 
@@ -16,6 +25,12 @@ public class AdminController {
 
     @Autowired
     private SysRolePermissionMapper sysRolePermissionMapper;
+
+    @Autowired
+    private SysUserMapper sysUserMapper;
+
+    @Autowired
+    private SysRoleMapper sysRoleMapper;
 
     // 权限映射表 - 与你的数据库权限数据保持一致
     private static final Map<String, String> PERMISSION_NAME_MAP = new HashMap<>();
@@ -76,13 +91,38 @@ public class AdminController {
             System.out.println("获取管理数据接口被调用");
             Map<String, Object> data = new HashMap<>();
 
-            // 用户列表 - 与你的数据库用户数据保持一致
-            List<Map<String, Object>> users = Arrays.asList(
-                    createUser(1L, "admin", "管理员", "admin", "0", "2024-01-01"),
-                    createUser(2L, "parent_zhang", "张爸爸", "parent", "0", "2024-01-02"),
-                    createUser(3L, "child_xiaoming", "小明", "child", "0", "2024-01-02"),
-                    createUser(4L, "teacher_li", "李老师", "teacher", "0", "2024-01-03")
-            );
+            // 从数据库查询所有用户
+            List<SysUser> allUsers = sysUserMapper.findAll();
+            List<Map<String, Object>> users = new ArrayList<>();
+            for (SysUser user : allUsers) {
+                Map<String, Object> userMap = new HashMap<>();
+                userMap.put("id", user.getId());
+                userMap.put("username", user.getUsername());
+                userMap.put("nickname", user.getNickname());
+                userMap.put("role", user.getRole());
+                // 邮箱和手机号需要先解密再脱敏
+                String email = null;
+                String phone = null;
+                if (user.getEmail() != null && !user.getEmail().isEmpty()) {
+                    try {
+                        email = DataEncryptionUtils.decryptSensitiveField(user.getEmail());
+                    } catch (Exception e) {
+                        email = user.getEmail();
+                    }
+                }
+                if (user.getPhone() != null && !user.getPhone().isEmpty()) {
+                    try {
+                        phone = DataEncryptionUtils.decryptSensitiveField(user.getPhone());
+                    } catch (Exception e) {
+                        phone = user.getPhone();
+                    }
+                }
+                userMap.put("email", email != null ? maskEmail(email) : null);
+                userMap.put("phone", phone != null ? maskPhone(phone) : null);
+                userMap.put("status", "0"); // 默认正常状态
+                userMap.put("createTime", user.getCreatedTime() != null ? user.getCreatedTime().toString() : "");
+                users.add(userMap);
+            }
 
             // 角色列表 - 与你的数据库角色数据保持一致
             List<Map<String, Object>> roles = Arrays.asList(
@@ -415,5 +455,346 @@ public class AdminController {
             System.err.println("权限验证失败: " + e.getMessage());
             return R.error("权限验证失败: " + e.getMessage());
         }
+    }
+
+    /**
+     * 获取所有用户（按角色分类）
+     */
+    @GetMapping("/users/all")
+    public R getAllUsers() {
+        try {
+            List<SysUser> allUsers = sysUserMapper.findAll();
+            
+            // 按角色分类
+            Map<String, List<Map<String, Object>>> usersByRole = new HashMap<>();
+            usersByRole.put("admin", new ArrayList<>());
+            usersByRole.put("teacher", new ArrayList<>());
+            usersByRole.put("child", new ArrayList<>());
+            usersByRole.put("parent", new ArrayList<>());
+            
+            for (SysUser user : allUsers) {
+                Map<String, Object> userMap = convertUserToMap(user);
+                String role = user.getRole() != null ? user.getRole() : "parent";
+                if (!usersByRole.containsKey(role)) {
+                    usersByRole.put(role, new ArrayList<>());
+                }
+                usersByRole.get(role).add(userMap);
+            }
+            
+            Map<String, Object> result = new HashMap<>();
+            result.put("usersByRole", usersByRole);
+            result.put("total", allUsers.size());
+            
+            return R.ok("获取用户列表成功").data(result);
+        } catch (Exception e) {
+            e.printStackTrace();
+            return R.error("获取用户列表失败: " + e.getMessage());
+        }
+    }
+
+    /**
+     * 编辑用户
+     */
+    @PostMapping("/user/update")
+    @Transactional
+    public R updateUser(@RequestBody Map<String, Object> request, HttpServletRequest httpRequest) {
+        try {
+            if (request.get("id") == null) {
+                return R.error("用户ID不能为空");
+            }
+
+            Long userId = Long.valueOf(request.get("id").toString());
+            SysUser existingUser = sysUserMapper.findById(userId);
+            if (existingUser == null) {
+                return R.error("用户不存在");
+            }
+
+            // 更新用户信息
+            if (request.get("username") != null) {
+                existingUser.setUsername(request.get("username").toString().trim());
+            }
+            if (request.get("nickname") != null) {
+                existingUser.setNickname(request.get("nickname").toString().trim());
+            }
+            if (request.get("email") != null) {
+                String email = request.get("email").toString().trim();
+                // 如果邮箱是加密的，先解密
+                try {
+                    email = DataEncryptionUtils.decrypt(email);
+                } catch (Exception e) {
+                    // 如果解密失败，说明是明文，直接使用
+                }
+                // 加密存储
+                existingUser.setEmail(DataEncryptionUtils.encryptSensitiveField(email));
+            }
+            if (request.get("phone") != null) {
+                String phone = request.get("phone").toString().trim();
+                // 如果手机号是加密的，先解密
+                try {
+                    phone = DataEncryptionUtils.decrypt(phone);
+                } catch (Exception e) {
+                    // 如果解密失败，说明是明文，直接使用
+                }
+                // 加密存储
+                existingUser.setPhone(DataEncryptionUtils.encryptSensitiveField(phone));
+            }
+
+            // 更新密码（如果提供）
+            if (request.get("password") != null && !request.get("password").toString().trim().isEmpty()) {
+                String password = request.get("password").toString().trim();
+                // 解密前端加密的密码
+                try {
+                    password = DataEncryptionUtils.decrypt(password);
+                } catch (Exception e) {
+                    // 如果解密失败，可能是明文
+                }
+                // 使用BCrypt加密
+                String encodedPassword = PasswordEncoderUtil.encode(password);
+                sysUserMapper.updatePassword(userId, encodedPassword);
+            }
+
+            // 更新用户基本信息
+            sysUserMapper.updateUser(existingUser);
+
+            // 更新角色（如果提供）
+            if (request.get("role") != null) {
+                String roleKey = request.get("role").toString();
+                Long roleId = sysRoleMapper.findRoleIdByRoleKey(roleKey);
+                if (roleId != null) {
+                    // 先删除旧的角色关联
+                    sysRoleMapper.deleteUserRoleByUserId(userId);
+                    // 插入新的角色关联
+                    sysRoleMapper.insertUserRole(userId, roleId);
+                    existingUser.setRole(roleKey);
+                }
+            }
+
+            // 记录安全日志
+            String ipAddress = SecurityAuditLogger.getClientIp(httpRequest);
+            SecurityAuditLogger.logPasswordChange(existingUser.getUsername(), true, ipAddress, 
+                SecurityAuditLogger.getUserAgent(httpRequest));
+
+            return R.ok("用户更新成功");
+        } catch (Exception e) {
+            e.printStackTrace();
+            return R.error("更新用户失败: " + e.getMessage());
+        }
+    }
+
+    /**
+     * 删除用户
+     */
+    @PostMapping("/user/delete")
+    @Transactional
+    public R deleteUser(@RequestBody Map<String, Object> request, HttpServletRequest httpRequest) {
+        try {
+            if (request.get("userId") == null) {
+                return R.error("用户ID不能为空");
+            }
+
+            Long userId = Long.valueOf(request.get("userId").toString());
+            SysUser user = sysUserMapper.findById(userId);
+            if (user == null) {
+                return R.error("用户不存在");
+            }
+
+            // 先删除用户角色关联
+            sysRoleMapper.deleteUserRoleByUserId(userId);
+            // 再删除用户
+            int result = sysUserMapper.deleteById(userId);
+
+            if (result > 0) {
+                // 记录安全日志
+                String ipAddress = SecurityAuditLogger.getClientIp(httpRequest);
+                SecurityAuditLogger.logDataDelete(user.getUsername(), "USER", userId, ipAddress,
+                    SecurityAuditLogger.getUserAgent(httpRequest));
+
+                return R.ok("用户删除成功");
+            } else {
+                return R.error("用户删除失败");
+            }
+        } catch (Exception e) {
+            e.printStackTrace();
+            return R.error("删除用户失败: " + e.getMessage());
+        }
+    }
+
+    /**
+     * 管理员添加用户（带角色选择）
+     */
+    @PostMapping("/user/add")
+    @Transactional
+    public R addUser(@RequestBody Map<String, Object> request, HttpServletRequest httpRequest) {
+        try {
+            // 验证必填字段
+            if (request.get("username") == null || request.get("username").toString().trim().isEmpty()) {
+                return R.error("用户名不能为空");
+            }
+            if (request.get("password") == null || request.get("password").toString().trim().isEmpty()) {
+                return R.error("密码不能为空");
+            }
+            if (request.get("role") == null || request.get("role").toString().trim().isEmpty()) {
+                return R.error("角色不能为空");
+            }
+
+            String username = request.get("username").toString().trim();
+            String password = request.get("password").toString().trim();
+            String role = request.get("role").toString().trim();
+
+            // 检查用户名是否已存在
+            if (sysUserMapper.countByUsername(username) > 0) {
+                return R.error("用户名已存在");
+            }
+
+            // 解密前端加密的密码
+            try {
+                password = DataEncryptionUtils.decrypt(password);
+            } catch (Exception e) {
+                // 如果解密失败，可能是明文
+            }
+
+            // 验证密码强度
+            java.util.regex.Pattern PASSWORD_PATTERN = java.util.regex.Pattern.compile("^(?=.*[A-Za-z])(?=.*\\d)[A-Za-z\\d@$!%*#?&]{8,20}$");
+            if (!PASSWORD_PATTERN.matcher(password).matches()) {
+                return R.error("密码必须为8-20位，且包含字母和数字");
+            }
+
+            // 创建用户
+            SysUser user = new SysUser();
+            user.setUsername(username);
+            user.setPassword(PasswordEncoderUtil.encode(password));
+            user.setRole(role);
+            user.setNickname(request.get("nickname") != null ? request.get("nickname").toString().trim() : null);
+            
+            // 处理邮箱和手机号（加密存储）
+            if (request.get("email") != null && !request.get("email").toString().trim().isEmpty()) {
+                String email = request.get("email").toString().trim();
+                // 如果前端已加密，先解密再加密存储
+                try {
+                    email = DataEncryptionUtils.decrypt(email);
+                } catch (Exception e) {
+                    // 如果解密失败，说明是明文
+                }
+                // 加密存储
+                user.setEmail(DataEncryptionUtils.encryptSensitiveField(email));
+            }
+            
+            if (request.get("phone") != null && !request.get("phone").toString().trim().isEmpty()) {
+                String phone = request.get("phone").toString().trim();
+                // 如果前端已加密，先解密再加密存储
+                try {
+                    phone = DataEncryptionUtils.decrypt(phone);
+                } catch (Exception e) {
+                    // 如果解密失败，说明是明文
+                }
+                // 加密存储
+                user.setPhone(DataEncryptionUtils.encryptSensitiveField(phone));
+            }
+
+            // 根据角色设置用户类型
+            String userType = "01";
+            if ("admin".equals(role)) {
+                userType = "00";
+            } else if ("parent".equals(role)) {
+                userType = "01";
+            } else if ("child".equals(role)) {
+                userType = "02";
+            } else if ("teacher".equals(role)) {
+                userType = "03";
+            }
+            user.setUserType(userType);
+            user.setCreatedTime(LocalDateTime.now());
+
+            // 插入用户
+            int result = sysUserMapper.insert(user);
+            if (result > 0) {
+                // 插入用户角色关联
+                Long roleId = sysRoleMapper.findRoleIdByRoleKey(role);
+                if (roleId != null) {
+                    sysRoleMapper.insertUserRole(user.getId(), roleId);
+                }
+
+                // 记录安全日志
+                String ipAddress = SecurityAuditLogger.getClientIp(httpRequest);
+                SecurityAuditLogger.logRegister(user.getUsername(), role, true, ipAddress,
+                    SecurityAuditLogger.getUserAgent(httpRequest));
+
+                return R.ok("用户添加成功");
+            } else {
+                return R.error("用户添加失败");
+            }
+        } catch (Exception e) {
+            e.printStackTrace();
+            return R.error("添加用户失败: " + e.getMessage());
+        }
+    }
+
+    /**
+     * 将SysUser转换为Map（脱敏处理）
+     */
+    private Map<String, Object> convertUserToMap(SysUser user) {
+        Map<String, Object> userMap = new HashMap<>();
+        userMap.put("id", user.getId());
+        userMap.put("username", user.getUsername());
+        userMap.put("nickname", user.getNickname());
+        userMap.put("role", user.getRole());
+        
+        // 邮箱和手机号脱敏显示
+        if (user.getEmail() != null && !user.getEmail().isEmpty()) {
+            try {
+                // 尝试解密（如果是加密的）
+                String email = DataEncryptionUtils.decryptSensitiveField(user.getEmail());
+                userMap.put("email", maskEmail(email));
+            } catch (Exception e) {
+                // 如果解密失败，可能是未加密的，直接脱敏
+                userMap.put("email", maskEmail(user.getEmail()));
+            }
+        } else {
+            userMap.put("email", null);
+        }
+        
+        if (user.getPhone() != null && !user.getPhone().isEmpty()) {
+            try {
+                // 尝试解密（如果是加密的）
+                String phone = DataEncryptionUtils.decryptSensitiveField(user.getPhone());
+                userMap.put("phone", maskPhone(phone));
+            } catch (Exception e) {
+                // 如果解密失败，可能是未加密的，直接脱敏
+                userMap.put("phone", maskPhone(user.getPhone()));
+            }
+        } else {
+            userMap.put("phone", null);
+        }
+        
+        userMap.put("status", "0");
+        userMap.put("createTime", user.getCreatedTime() != null ? user.getCreatedTime().toString() : "");
+        return userMap;
+    }
+
+    /**
+     * 脱敏邮箱
+     */
+    private String maskEmail(String email) {
+        if (email == null || email.isEmpty()) {
+            return "";
+        }
+        int atIndex = email.indexOf("@");
+        if (atIndex > 1) {
+            return email.charAt(0) + "**" + email.substring(atIndex);
+        }
+        return "***" + (atIndex > 0 ? email.substring(atIndex) : "");
+    }
+
+    /**
+     * 脱敏手机号
+     */
+    private String maskPhone(String phone) {
+        if (phone == null || phone.isEmpty()) {
+            return "";
+        }
+        if (phone.length() == 11) {
+            return phone.substring(0, 3) + "****" + phone.substring(7);
+        }
+        return "****";
     }
 }

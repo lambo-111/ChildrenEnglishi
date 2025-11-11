@@ -56,6 +56,10 @@
         </button>
       </form>
 
+      <div class="forgot-password-link">
+        <a href="#" @click.prevent="showForgotPassword">忘记密码？</a>
+      </div>
+
       <div class="demo-accounts">
         <h4>测试账户：</h4>
         <div class="account-list">
@@ -66,14 +70,25 @@
         </div>
       </div>
     </div>
+
+    <!-- 找回密码弹窗 -->
+    <ForgotPasswordModal
+      v-if="showForgotPasswordModal"
+      @close="closeForgotPasswordModal"
+    />
   </div>
 </template>
 
 <script>
 import { childEnglishApi } from '@/api/childEnglishApi';
+import { encryptPassword } from '@/utils/encryption';
+import ForgotPasswordModal from './ForgotPasswordModal.vue';
 
 export default {
   name: 'LoginModal',
+  components: {
+    ForgotPasswordModal
+  },
   emits: ['close', 'login-success'],
   data() {
     return {
@@ -84,6 +99,7 @@ export default {
       },
       loading: false,
       captchaImage: '',
+      showForgotPasswordModal: false,
       demoAccounts: [
         { username: 'admin', password: '123456', role: '管理员' },
         { username: 'parent_zhang', password: '123456', role: '家长' },
@@ -99,6 +115,14 @@ export default {
   methods: {
     closeModal() {
       this.$emit('close');
+    },
+
+    showForgotPassword() {
+      this.showForgotPasswordModal = true;
+    },
+
+    closeForgotPasswordModal() {
+      this.showForgotPasswordModal = false;
     },
 
     fillDemoAccount(account) {
@@ -139,7 +163,17 @@ export default {
       
       this.loading = true;
       try {
-        const response = await childEnglishApi.login(this.credentials);
+        // 加密密码
+        const encryptedPassword = encryptPassword(this.credentials.password);
+        
+        // 构建加密后的登录凭据
+        const encryptedCredentials = {
+          username: this.credentials.username,
+          password: encryptedPassword,
+          captcha: this.credentials.captcha
+        };
+        
+        const response = await childEnglishApi.login(encryptedCredentials);
         if (response.code === 200) {
           // 保存用户信息和token
           localStorage.setItem('user', JSON.stringify(response.data.user));
@@ -326,5 +360,21 @@ h2 {
 .captcha-loading {
   color: #999;
   font-size: 12px;
+}
+
+.forgot-password-link {
+  text-align: right;
+  margin-top: 10px;
+  margin-bottom: 15px;
+}
+
+.forgot-password-link a {
+  color: #3498db;
+  text-decoration: none;
+  font-size: 14px;
+}
+
+.forgot-password-link a:hover {
+  text-decoration: underline;
 }
 </style>

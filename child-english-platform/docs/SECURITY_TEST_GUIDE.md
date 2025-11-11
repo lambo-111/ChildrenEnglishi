@@ -254,10 +254,12 @@ curl -X POST http://localhost:8080/login \
 // 在Controller或Service中测试
 import com.childenglish.utils.DataEncryptionUtils;
 
+// 测试加密
 String original = "13800138000";
 String encrypted = DataEncryptionUtils.encryptSensitiveField(original);
 System.out.println("加密后: " + encrypted);
 
+// 测试解密
 String decrypted = DataEncryptionUtils.decryptSensitiveField(encrypted);
 System.out.println("解密后: " + decrypted);
 // 应该输出: 13800138000

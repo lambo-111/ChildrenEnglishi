@@ -78,6 +78,25 @@ spring:
       flush-mode: on_save
       cleanup-cron: "0 * * * * *"
 
+  # 邮件配置
+  mail:
+    host: smtp.qq.com  # QQ邮箱SMTP服务器
+    port: 587
+    username: ${MAIL_USERNAME:}  # 从环境变量获取，格式：QQ号@qq.com
+    password: ${MAIL_PASSWORD:}  # 从环境变量获取，QQ邮箱授权码（不是QQ密码）
+    default-encoding: UTF-8
+    properties:
+      mail:
+        smtp:
+          auth: true
+          starttls:
+            enable: true
+            required: true
+          connectiontimeout: 5000
+          timeout: 5000
+          writetimeout: 5000
+    from: ${MAIL_FROM:${spring.mail.username}}  # 发件人邮箱，默认使用username
+
   # 安全配置
   security:
     oauth2:

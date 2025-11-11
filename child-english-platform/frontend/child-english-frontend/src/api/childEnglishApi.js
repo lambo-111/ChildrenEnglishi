@@ -318,6 +318,38 @@ export const childEnglishApi = {
     return response;
   },
 
+  // 找回密码相关API
+  async sendResetCode(data) {
+    const response = await api.post('/api/forgot-password/send-code', data);
+    return response;
+  },
+
+  async resetPassword(data) {
+    const response = await api.post('/api/forgot-password/reset', data);
+    return response;
+  },
+
+  // 用户管理相关API
+  async getAllUsers() {
+    const response = await api.get('/admin/users/all');
+    return response;
+  },
+
+  async addUser(data) {
+    const response = await api.post('/admin/user/add', data);
+    return response;
+  },
+
+  async updateUser(data) {
+    const response = await api.post('/admin/user/update', data);
+    return response;
+  },
+
+  async deleteUser(data) {
+    const response = await api.post('/admin/user/delete', data);
+    return response;
+  },
+
   async getUserInfo() {
     const response = await api.get('/user/info');
     return response;

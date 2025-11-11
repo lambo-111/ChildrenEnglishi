@@ -76,6 +76,7 @@ public class ShiroConfig {
         filterMap.put("/api/csrf-token", "anon"); // CSRF Token获取端点
         filterMap.put("/csrf-token", "anon"); // CSRF Token获取端点（备选）
         filterMap.put("/api/encryption/**", "anon"); // 数据加密演示端点
+        filterMap.put("/api/forgot-password/**", "anon"); // 找回密码端点
 
         /* ===== 静态资源 ===== */
         filterMap.put("/static/**", "anon");
