@@ -9,6 +9,9 @@ export default defineConfig({
       '@': path.resolve(__dirname, 'src')
     }
   },
+  optimizeDeps: {
+    include: ['crypto-js']
+  },
   server: {
     port: 5173,
     proxy: {

@@ -1010,6 +1010,7 @@ export default {
   overflow-y: auto;
   position: relative;
   box-shadow: 0 10px 30px rgba(0, 0, 0, 0.3);
+  pointer-events: auto;
 }
 
 .close-btn {
@@ -1124,6 +1125,9 @@ h2 {
   border-radius: 8px;
   font-size: 16px;
   transition: border-color 0.3s;
+  pointer-events: auto;
+  position: relative;
+  z-index: 1;
 }
 
 .form-group input:focus,
@@ -1277,6 +1281,8 @@ h2 {
   align-items: center;
   justify-content: center;
   border-radius: 15px;
+  z-index: 10;
+  pointer-events: auto;
 }
 
 .success-content {
@@ -1325,6 +1331,9 @@ h2 {
 .captcha-input {
   flex: 1;
   width: auto;
+  pointer-events: auto;
+  position: relative;
+  z-index: 1;
 }
 
 .captcha-image-wrapper {

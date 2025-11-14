@@ -14,13 +14,16 @@ import org.springframework.web.bind.annotation.*;
 import javax.servlet.http.HttpServletRequest;
 import javax.servlet.http.HttpSession;
 import javax.validation.Valid;
+import javax.validation.constraints.NotBlank;
+import javax.validation.constraints.Size;
+import javax.validation.constraints.Pattern;
+import com.childenglish.validation.PasswordMatch;
 import org.springframework.web.context.request.RequestContextHolder;
 import org.springframework.web.context.request.ServletRequestAttributes;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.Random;
 import java.util.concurrent.TimeUnit;
-import java.util.regex.Pattern;
 
 /**
  * 找回密码控制器
@@ -42,7 +45,7 @@ public class ForgotPasswordController {
     private EmailService emailService;
 
     // 密码强度正则：8-20位，包含字母和数字
-    private static final Pattern PASSWORD_PATTERN = Pattern.compile("^(?=.*[A-Za-z])(?=.*\\d)[A-Za-z\\d@$!%*#?&]{8,20}$");
+    private static final java.util.regex.Pattern PASSWORD_PATTERN = java.util.regex.Pattern.compile("^(?=.*[A-Za-z])(?=.*\\d)[A-Za-z\\d@$!%*#?&]{8,20}$");
 
     /**
      * 发送找回密码验证码
@@ -51,11 +54,7 @@ public class ForgotPasswordController {
     @PostMapping("/forgot-password/send-code")
     public R sendResetCode(@Valid @RequestBody SendCodeRequest request, HttpSession session) {
         try {
-            // 验证图形验证码
-            if (request.getCaptcha() == null || request.getCaptcha().trim().isEmpty()) {
-                return R.error("验证码不能为空");
-            }
-
+            // 验证图形验证码（业务逻辑校验，保留）
             if (!captchaController.verifyCaptchaFromSession(session, request.getCaptcha())) {
                 return R.error("验证码错误或已过期");
             }
@@ -68,7 +67,7 @@ public class ForgotPasswordController {
             if (identifier.contains("@")) {
                 // 邮箱格式
                 user = sysUserMapper.findByEmail(identifier);
-            } else if (Pattern.matches("^1[3-9]\\d{9}$", identifier)) {
+            } else if (java.util.regex.Pattern.matches("^1[3-9]\\d{9}$", identifier)) {
                 // 手机号格式（11位数字，1开头）
                 user = sysUserMapper.findByPhone(identifier);
             } else {
@@ -204,14 +203,12 @@ public class ForgotPasswordController {
                 rawConfirmPassword = request.getConfirmPassword();
             }
 
-            // 验证新密码强度（在解密后验证）
+            // 验证新密码强度（在解密后验证，业务逻辑校验）
             if (!PASSWORD_PATTERN.matcher(rawPassword).matches()) {
                 return R.error("密码必须为8-20位，且包含字母和数字");
             }
 
-            if (!rawPassword.equals(rawConfirmPassword)) {
-                return R.error("两次密码输入不一致");
-            }
+            // 密码确认校验已由 @PasswordMatch 注解处理
 
             // 使用BCrypt加密新密码
             String encodedPassword = PasswordEncoderUtil.encode(rawPassword);
@@ -277,10 +274,10 @@ public class ForgotPasswordController {
      * 发送验证码请求
      */
     public static class SendCodeRequest {
-        @javax.validation.constraints.NotBlank(message = "用户名/邮箱/手机号不能为空")
+        @NotBlank(message = "用户名/邮箱/手机号不能为空")
         private String identifier;
 
-        @javax.validation.constraints.NotBlank(message = "验证码不能为空")
+        @NotBlank(message = "验证码不能为空")
         private String captcha;
 
         public String getIdentifier() { return identifier; }
@@ -292,14 +289,18 @@ public class ForgotPasswordController {
     /**
      * 重置密码请求
      */
+    @PasswordMatch(password = "newPassword", confirmPassword = "confirmPassword", message = "两次密码输入不一致")
     public static class ResetPasswordRequest {
-        @javax.validation.constraints.NotBlank(message = "验证码不能为空")
+        @NotBlank(message = "验证码不能为空")
         private String resetCode;
 
-        @javax.validation.constraints.NotBlank(message = "新密码不能为空")
+        @NotBlank(message = "新密码不能为空")
+        @Size(min = 8, max = 20, message = "密码长度必须在8-20位之间")
+        @Pattern(regexp = "^(?=.*[A-Za-z])(?=.*\\d)[A-Za-z\\d@$!%*#?&]{8,20}$", 
+            message = "密码必须包含字母和数字")
         private String newPassword;
 
-        @javax.validation.constraints.NotBlank(message = "确认密码不能为空")
+        @NotBlank(message = "确认密码不能为空")
         private String confirmPassword;
 
         public String getResetCode() { return resetCode; }

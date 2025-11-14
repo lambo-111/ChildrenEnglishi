@@ -21,10 +21,20 @@ import org.springframework.web.bind.annotation.*;
 import javax.servlet.http.HttpServletRequest;
 import javax.servlet.http.HttpSession;
 import javax.validation.Valid;
-import javax.validation.constraints.*;
+import javax.validation.constraints.NotBlank;
+import javax.validation.constraints.NotNull;
+import javax.validation.constraints.Pattern;
+import javax.validation.constraints.Size;
+import javax.validation.constraints.Min;
+import javax.validation.constraints.Max;
+import com.childenglish.validation.PasswordMatch;
+import com.childenglish.validation.ValidRole;
+import com.childenglish.validation.OptionalPattern;
+import com.childenglish.validation.OptionalEmail;
+import com.childenglish.validation.EncryptedEmail;
+import com.childenglish.validation.EncryptedPattern;
 import java.time.LocalDateTime;
 import java.util.*;
-import java.util.regex.Pattern;
 
 @RestController
 @RequestMapping("/api")
@@ -49,11 +59,11 @@ public class RegisterController {
     private CaptchaController captchaController;
 
     // 正则表达式常量
-    private static final Pattern USERNAME_PATTERN = Pattern.compile("^[a-zA-Z0-9_]{4,20}$");
-    private static final Pattern PASSWORD_PATTERN = Pattern.compile("^(?=.*[A-Za-z])(?=.*\\d)[A-Za-z\\d@$!%*#?&]{8,20}$");
-    private static final Pattern EMAIL_PATTERN = Pattern.compile("^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$");
-    private static final Pattern PHONE_PATTERN = Pattern.compile("^1[3-9]\\d{9}$");
-    private static final Pattern NICKNAME_PATTERN = Pattern.compile("^[\\u4e00-\\u9fa5a-zA-Z0-9_]{2,20}$");
+    private static final java.util.regex.Pattern USERNAME_PATTERN = java.util.regex.Pattern.compile("^[a-zA-Z0-9_]{4,20}$");
+    private static final java.util.regex.Pattern PASSWORD_PATTERN = java.util.regex.Pattern.compile("^(?=.*[A-Za-z])(?=.*\\d)[A-Za-z\\d@$!%*#?&]{8,20}$");
+    private static final java.util.regex.Pattern EMAIL_PATTERN = java.util.regex.Pattern.compile("^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$");
+    private static final java.util.regex.Pattern PHONE_PATTERN = java.util.regex.Pattern.compile("^1[3-9]\\d{9}$");
+    private static final java.util.regex.Pattern NICKNAME_PATTERN = java.util.regex.Pattern.compile("^[\\u4e00-\\u9fa5a-zA-Z0-9_]{2,20}$");
 
     @GetMapping("/hello")
     public String hello() {
@@ -80,7 +90,7 @@ public class RegisterController {
     }
 
     /**
-     * 用户注册主接口 - 添加完整数据校验
+     * 用户注册主接口 - 使用 @Valid 注解进行参数校验
      */
     @PostMapping("/register")
     @Transactional
@@ -88,62 +98,13 @@ public class RegisterController {
         String ipAddress = SecurityAuditLogger.getClientIp(httpRequest);
         String userAgent = SecurityAuditLogger.getUserAgent(httpRequest);
         try {
-            // 验证验证码
-            if (request.getCaptcha() == null || request.getCaptcha().trim().isEmpty()) {
-                return R.error("验证码不能为空");
-            }
-            
+            // 验证验证码（业务逻辑校验，保留）
             if (!captchaController.verifyCaptchaFromSession(session, request.getCaptcha())) {
                 SecurityAuditLogger.logRegister(request.getUsername(), request.getRole(), false, ipAddress, userAgent);
                 return R.error("验证码错误或已过期");
             }
-            
-            // 参数校验
-            if (request.getUsername() == null || request.getUsername().trim().isEmpty()) {
-                return R.error("用户名不能为空");
-            }
-            if (request.getPassword() == null || request.getPassword().trim().isEmpty()) {
-                return R.error("密码不能为空");
-            }
-            if (!request.getPassword().equals(request.getConfirmPassword())) {
-                return R.error("两次密码输入不一致");
-            }
-            if (request.getRole() == null) {
-                return R.error("角色不能为空");
-            }
 
-            // 用户名格式验证
-            if (!USERNAME_PATTERN.matcher(request.getUsername()).matches()) {
-                return R.error("用户名必须为4-20位字母、数字或下划线");
-            }
-
-            // 密码强度验证
-            if (!PASSWORD_PATTERN.matcher(request.getPassword()).matches()) {
-                return R.error("密码必须为8-20位，且包含字母和数字");
-            }
-
-            // 昵称验证（可选）
-            if (request.getNickname() != null && !request.getNickname().trim().isEmpty()) {
-                if (!NICKNAME_PATTERN.matcher(request.getNickname()).matches()) {
-                    return R.error("昵称必须为2-20位汉字、字母、数字或下划线");
-                }
-            }
-
-            // 邮箱验证（可选）
-            if (request.getEmail() != null && !request.getEmail().trim().isEmpty()) {
-                if (!EMAIL_PATTERN.matcher(request.getEmail()).matches()) {
-                    return R.error("邮箱格式不正确");
-                }
-            }
-
-            // 手机号验证（可选）
-            if (request.getPhone() != null && !request.getPhone().trim().isEmpty()) {
-                if (!PHONE_PATTERN.matcher(request.getPhone()).matches()) {
-                    return R.error("手机号格式不正确");
-                }
-            }
-
-            // 检查用户名是否已存在
+            // 检查用户名是否已存在（业务逻辑校验，保留）
             SysUser existingUser = sysUserMapper.findByUsername(request.getUsername());
             if (existingUser != null) {
                 return R.error("用户名已存在");
@@ -237,54 +198,13 @@ public class RegisterController {
     }
 
     /**
-     * 家长注册儿童账户 - 添加完整数据校验
+     * 家长注册儿童账户 - 使用 @Valid 注解进行参数校验
      */
     @PostMapping("/register-child")
     @Transactional
-    public R registerChild(@RequestBody ChildRegisterRequest request) {
+    public R registerChild(@Valid @RequestBody ChildRegisterRequest request) {
         try {
-            // 参数校验
-            if (request.getParentId() == null) {
-                return R.error("家长ID不能为空");
-            }
-            if (request.getChildUsername() == null || request.getChildUsername().trim().isEmpty()) {
-                return R.error("儿童用户名不能为空");
-            }
-            if (request.getChildPassword() == null || request.getChildPassword().trim().isEmpty()) {
-                return R.error("儿童密码不能为空");
-            }
-            if (!request.getChildPassword().equals(request.getConfirmPassword())) {
-                return R.error("两次密码输入不一致");
-            }
-            if (request.getAge() == null) {
-                return R.error("年龄不能为空");
-            }
-            if (request.getEnglishLevel() == null) {
-                return R.error("英语水平不能为空");
-            }
-
-            // 儿童用户名格式验证
-            if (!USERNAME_PATTERN.matcher(request.getChildUsername()).matches()) {
-                return R.error("儿童用户名必须为4-20位字母、数字或下划线");
-            }
-
-            // 儿童密码强度验证
-            if (!PASSWORD_PATTERN.matcher(request.getChildPassword()).matches()) {
-                return R.error("儿童密码必须为8-20位，且包含字母和数字");
-            }
-
-            // 年龄验证
-            int age = request.getAge();
-            if (age < 3 || age > 14) {
-                return R.error("年龄必须在3-14岁之间");
-            }
-
-            // 兴趣爱好验证（可选）
-            if (request.getInterests() != null && request.getInterests().length() > 100) {
-                return R.error("兴趣爱好不能超过100个字符");
-            }
-
-            // 检查家长是否存在
+            // 检查家长是否存在（业务逻辑校验，保留）
             SysUser parent = sysUserMapper.findById(request.getParentId());
             if (parent == null) {
                 return R.error("家长用户不存在");
@@ -294,13 +214,6 @@ public class RegisterController {
             SysUser existingChild = sysUserMapper.findByUsername(request.getChildUsername());
             if (existingChild != null) {
                 return R.error("儿童用户名已存在");
-            }
-
-            // 昵称验证（可选）
-            if (request.getChildNickname() != null && !request.getChildNickname().trim().isEmpty()) {
-                if (!NICKNAME_PATTERN.matcher(request.getChildNickname()).matches()) {
-                    return R.error("儿童昵称必须为2-20位汉字、字母、数字或下划线");
-                }
             }
 
             // 创建儿童用户
@@ -543,34 +456,37 @@ public class RegisterController {
     }
 
     // 请求参数类
+    @PasswordMatch(message = "两次密码输入不一致")
     public static class RegisterRequest {
-        @javax.validation.constraints.NotBlank(message = "用户名不能为空")
-        @javax.validation.constraints.Pattern(regexp = "^[a-zA-Z0-9_]{4,20}$", message = "用户名必须为4-20位字母、数字或下划线")
+        @NotBlank(message = "用户名不能为空")
+        @Pattern(regexp = "^[a-zA-Z0-9_]{4,20}$", message = "用户名必须为4-20位字母、数字或下划线")
         private String username;
 
-        @javax.validation.constraints.NotBlank(message = "密码不能为空")
-        @javax.validation.constraints.Size(min = 8, max = 20, message = "密码长度必须在8-20位之间")
-        @javax.validation.constraints.Pattern(regexp = "^(?=.*[A-Za-z])(?=.*\\d)[A-Za-z\\d@$!%*#?&]{8,20}$", 
+        @NotBlank(message = "密码不能为空")
+        @Size(min = 8, max = 20, message = "密码长度必须在8-20位之间")
+        @Pattern(regexp = "^(?=.*[A-Za-z])(?=.*\\d)[A-Za-z\\d@$!%*#?&]{8,20}$", 
             message = "密码必须包含字母和数字")
         private String password;
 
-        @javax.validation.constraints.NotBlank(message = "确认密码不能为空")
+        @NotBlank(message = "确认密码不能为空")
         private String confirmPassword;
 
-        @javax.validation.constraints.NotBlank(message = "角色不能为空")
+        @NotBlank(message = "角色不能为空")
+        @ValidRole(message = "角色值不正确，必须是: admin, parent, child, teacher 之一")
         private String role;
 
-        @javax.validation.constraints.Pattern(regexp = "^[\\u4e00-\\u9fa5a-zA-Z0-9_]{2,20}$", 
+        @OptionalPattern(regexp = "^[\\u4e00-\\u9fa5a-zA-Z0-9_]{2,20}$", 
             message = "昵称必须为2-20位汉字、字母、数字或下划线")
         private String nickname;
 
-        @javax.validation.constraints.Email(message = "邮箱格式不正确")
+        @EncryptedEmail(message = "邮箱格式不正确")
         private String email;
 
-        @javax.validation.constraints.Pattern(regexp = "^1[3-9]\\d{9}$", message = "手机号格式不正确")
+        @EncryptedPattern(regexp = "^1[3-9]\\d{9}$", message = "手机号格式不正确")
         private String phone;
 
-        private String captcha; // 验证码
+        @NotBlank(message = "验证码不能为空")
+        private String captcha;
 
         // getters and setters
         public String getUsername() { return username; }
@@ -591,14 +507,37 @@ public class RegisterController {
         public void setCaptcha(String captcha) { this.captcha = captcha; }
     }
 
+    @PasswordMatch(password = "childPassword", confirmPassword = "confirmPassword", message = "两次密码输入不一致")
     public static class ChildRegisterRequest {
+        @NotNull(message = "家长ID不能为空")
         private Long parentId;
+
+        @NotBlank(message = "儿童用户名不能为空")
+        @Pattern(regexp = "^[a-zA-Z0-9_]{4,20}$", message = "儿童用户名必须为4-20位字母、数字或下划线")
         private String childUsername;
+
+        @NotBlank(message = "儿童密码不能为空")
+        @Size(min = 8, max = 20, message = "密码长度必须在8-20位之间")
+        @Pattern(regexp = "^(?=.*[A-Za-z])(?=.*\\d)[A-Za-z\\d@$!%*#?&]{8,20}$", 
+            message = "密码必须包含字母和数字")
         private String childPassword;
+
+        @NotBlank(message = "确认密码不能为空")
         private String confirmPassword;
+
+        @OptionalPattern(regexp = "^[\\u4e00-\\u9fa5a-zA-Z0-9_]{2,20}$", 
+            message = "儿童昵称必须为2-20位汉字、字母、数字或下划线")
         private String childNickname;
+
+        @NotNull(message = "年龄不能为空")
+        @Min(value = 3, message = "年龄不能小于3岁")
+        @Max(value = 14, message = "年龄不能大于14岁")
         private Integer age;
+
+        @NotBlank(message = "英语水平不能为空")
         private String englishLevel;
+
+        @Size(max = 100, message = "兴趣爱好不能超过100个字符")
         private String interests;
 
         // getters and setters
