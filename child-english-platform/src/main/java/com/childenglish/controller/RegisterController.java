@@ -14,6 +14,8 @@ import com.childenglish.utils.DataEncryptionUtils;
 import com.childenglish.utils.PasswordEncoderUtil;
 import com.childenglish.utils.R;
 import com.childenglish.utils.SecurityAuditLogger;
+import com.childenglish.utils.UserDataHelper;
+import com.childenglish.utils.ValidationPatterns;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.bind.annotation.*;
@@ -58,30 +60,13 @@ public class RegisterController {
     @Autowired
     private CaptchaController captchaController;
 
-    // 正则表达式常量
-    private static final java.util.regex.Pattern USERNAME_PATTERN = java.util.regex.Pattern.compile("^[a-zA-Z0-9_]{4,20}$");
-    private static final java.util.regex.Pattern PASSWORD_PATTERN = java.util.regex.Pattern.compile("^(?=.*[A-Za-z])(?=.*\\d)[A-Za-z\\d@$!%*#?&]{8,20}$");
-    private static final java.util.regex.Pattern EMAIL_PATTERN = java.util.regex.Pattern.compile("^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$");
-    private static final java.util.regex.Pattern PHONE_PATTERN = java.util.regex.Pattern.compile("^1[3-9]\\d{9}$");
-    private static final java.util.regex.Pattern NICKNAME_PATTERN = java.util.regex.Pattern.compile("^[\\u4e00-\\u9fa5a-zA-Z0-9_]{2,20}$");
-
-    @GetMapping("/hello")
-    public String hello() {
-        return "Hello from RegisterController";
-    }
-
-    @GetMapping("/ping")
-    public String ping() {
-        return "pong";
-    }
-
     /**
      * 检查用户名是否可用
      */
     @GetMapping("/check-username")
     public R checkUsername(@RequestParam String username) {
         // 用户名格式验证
-        if (!USERNAME_PATTERN.matcher(username).matches()) {
+        if (!ValidationPatterns.USERNAME_PATTERN.matcher(username).matches()) {
             return R.error("用户名必须为4-20位字母、数字或下划线");
         }
 
@@ -113,54 +98,18 @@ public class RegisterController {
             // 创建用户
             SysUser user = new SysUser();
             user.setUsername(request.getUsername().trim());
-            // 使用BCrypt加密密码
-            user.setPassword(PasswordEncoderUtil.encode(request.getPassword()));
+            // 使用BCrypt加密密码（先解密前端加密的密码）
+            String rawPassword = UserDataHelper.decryptPassword(request.getPassword());
+            user.setPassword(PasswordEncoderUtil.encode(rawPassword));
             user.setRole(request.getRole());
             user.setNickname(request.getNickname() != null ? request.getNickname().trim() : null);
             
             // 处理邮箱和手机号（加密存储）
-            if (request.getEmail() != null && !request.getEmail().trim().isEmpty()) {
-                String email = request.getEmail().trim();
-                // 如果前端已加密，先解密再加密存储
-                try {
-                    email = DataEncryptionUtils.decrypt(email);
-                } catch (Exception e) {
-                    // 如果解密失败，说明是明文，直接使用
-                }
-                // 加密存储
-                user.setEmail(DataEncryptionUtils.encryptSensitiveField(email));
-            } else {
-                user.setEmail(null);
-            }
-            
-            if (request.getPhone() != null && !request.getPhone().trim().isEmpty()) {
-                String phone = request.getPhone().trim();
-                // 如果前端已加密，先解密再加密存储
-                try {
-                    phone = DataEncryptionUtils.decrypt(phone);
-                } catch (Exception e) {
-                    // 如果解密失败，说明是明文，直接使用
-                }
-                // 加密存储
-                user.setPhone(DataEncryptionUtils.encryptSensitiveField(phone));
-            } else {
-                user.setPhone(null);
-            }
+            user.setEmail(UserDataHelper.processAndEncryptEmail(request.getEmail()));
+            user.setPhone(UserDataHelper.processAndEncryptPhone(request.getPhone()));
             
             user.setCreatedTime(LocalDateTime.now());
-            
-            // 根据角色设置用户类型：00=管理员, 01=家长, 02=幼儿, 03=教师
-            String userType = "01"; // 默认为家长
-            if ("admin".equals(request.getRole())) {
-                userType = "00";
-            } else if ("parent".equals(request.getRole())) {
-                userType = "01";
-            } else if ("child".equals(request.getRole())) {
-                userType = "02";
-            } else if ("teacher".equals(request.getRole())) {
-                userType = "03";
-            }
-            user.setUserType(userType);
+            user.setUserType(UserDataHelper.getUserTypeByRole(request.getRole()));
 
             int result = sysUserMapper.insert(user);
             if (result > 0) {
@@ -414,7 +363,7 @@ public class RegisterController {
             return R.ok("邮箱为空");
         }
 
-        if (!EMAIL_PATTERN.matcher(email).matches()) {
+        if (!ValidationPatterns.EMAIL_PATTERN.matcher(email).matches()) {
             return R.error("邮箱格式不正确");
         }
 
@@ -432,7 +381,7 @@ public class RegisterController {
             return R.ok("手机号为空");
         }
 
-        if (!PHONE_PATTERN.matcher(phone).matches()) {
+        if (!ValidationPatterns.PHONE_PATTERN.matcher(phone).matches()) {
             return R.error("手机号格式不正确");
         }
 

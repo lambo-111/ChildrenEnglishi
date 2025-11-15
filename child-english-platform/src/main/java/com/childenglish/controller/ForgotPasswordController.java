@@ -7,6 +7,10 @@ import com.childenglish.utils.DataEncryptionUtils;
 import com.childenglish.utils.PasswordEncoderUtil;
 import com.childenglish.utils.R;
 import com.childenglish.utils.SecurityAuditLogger;
+import com.childenglish.utils.UserDataHelper;
+import com.childenglish.utils.ValidationPatterns;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.data.redis.core.RedisTemplate;
 import org.springframework.web.bind.annotation.*;
@@ -32,6 +36,8 @@ import java.util.concurrent.TimeUnit;
 @RequestMapping("/api")
 public class ForgotPasswordController {
 
+    private static final Logger logger = LoggerFactory.getLogger(ForgotPasswordController.class);
+
     @Autowired
     private SysUserMapper sysUserMapper;
 
@@ -43,9 +49,6 @@ public class ForgotPasswordController {
 
     @Autowired
     private EmailService emailService;
-
-    // 密码强度正则：8-20位，包含字母和数字
-    private static final java.util.regex.Pattern PASSWORD_PATTERN = java.util.regex.Pattern.compile("^(?=.*[A-Za-z])(?=.*\\d)[A-Za-z\\d@$!%*#?&]{8,20}$");
 
     /**
      * 发送找回密码验证码
@@ -62,21 +65,67 @@ public class ForgotPasswordController {
             // 查找用户（支持用户名、邮箱、手机号）
             SysUser user = null;
             String identifier = request.getIdentifier().trim();
+            
+            logger.info("开始查找用户，输入标识: {}", identifier);
 
             // 判断是邮箱、手机号还是用户名
             if (identifier.contains("@")) {
-                // 邮箱格式
-                user = sysUserMapper.findByEmail(identifier);
+                // 邮箱格式 - 数据库中的邮箱可能是加密存储的，也可能是明文存储的
+                logger.info("识别为邮箱格式，开始查询");
+                
+                // 先尝试加密查询（新数据）
+                String encryptedEmail = DataEncryptionUtils.encryptSensitiveField(identifier);
+                logger.debug("邮箱加密后: {}", encryptedEmail);
+                user = sysUserMapper.findByEmail(encryptedEmail);
+                
+                // 如果加密查询找不到，尝试明文查询（兼容旧数据）
+                if (user == null) {
+                    logger.info("加密查询未找到，尝试明文查询（兼容旧数据）");
+                    user = sysUserMapper.findByEmail(identifier);
+                }
+                
+                if (user != null) {
+                    logger.info("通过邮箱找到用户: {}", user.getUsername());
+                } else {
+                    logger.warn("通过邮箱未找到用户（已尝试加密和明文查询）: {}", identifier);
+                }
             } else if (java.util.regex.Pattern.matches("^1[3-9]\\d{9}$", identifier)) {
-                // 手机号格式（11位数字，1开头）
-                user = sysUserMapper.findByPhone(identifier);
+                // 手机号格式（11位数字，1开头） - 数据库中的手机号可能是加密存储的，也可能是明文存储的
+                logger.info("识别为手机号格式，开始查询");
+                
+                // 先尝试加密查询（新数据）
+                String encryptedPhone = DataEncryptionUtils.encryptSensitiveField(identifier);
+                logger.debug("手机号加密后: {}", encryptedPhone);
+                user = sysUserMapper.findByPhone(encryptedPhone);
+                
+                // 如果加密查询找不到，尝试明文查询（兼容旧数据）
+                if (user == null) {
+                    logger.info("加密查询未找到，尝试明文查询（兼容旧数据）");
+                    user = sysUserMapper.findByPhone(identifier);
+                }
+                
+                if (user != null) {
+                    logger.info("通过手机号找到用户: {}", user.getUsername());
+                } else {
+                    logger.warn("通过手机号未找到用户（已尝试加密和明文查询）: {}", identifier);
+                    // 尝试通过用户名查找（可能用户输入的是用户名但格式像手机号）
+                    logger.info("尝试通过用户名查找: {}", identifier);
+                    user = sysUserMapper.findByUsername(identifier);
+                }
             } else {
                 // 用户名
+                logger.info("识别为用户名格式，开始查询");
                 user = sysUserMapper.findByUsername(identifier);
+                if (user != null) {
+                    logger.info("通过用户名找到用户: {}", user.getUsername());
+                } else {
+                    logger.warn("通过用户名未找到用户: {}", identifier);
+                }
             }
 
             if (user == null) {
                 // 为了安全，不明确提示用户不存在
+                logger.warn("未找到用户，标识: {}", identifier);
                 return R.ok("如果该账户存在，验证码已发送");
             }
 
@@ -104,24 +153,59 @@ public class ForgotPasswordController {
             session.setAttribute("reset_user_id", user.getId());
 
             // 发送验证码
-            String contact = user.getEmail() != null && !user.getEmail().trim().isEmpty() 
-                ? user.getEmail() 
-                : user.getPhone();
+            // 获取邮箱和手机号（可能是加密的，也可能是明文的）
+            String decryptedEmail = null;
+            String decryptedPhone = null;
+            if (user.getEmail() != null && !user.getEmail().trim().isEmpty()) {
+                String email = user.getEmail();
+                // 尝试解密，如果解密失败说明是明文，直接使用
+                try {
+                    decryptedEmail = DataEncryptionUtils.decryptSensitiveField(email);
+                    logger.debug("邮箱解密成功: {}", decryptedEmail);
+                } catch (Exception e) {
+                    // 解密失败，说明是明文，直接使用
+                    decryptedEmail = email;
+                    logger.debug("邮箱是明文，直接使用: {}", email);
+                }
+            }
+            if (user.getPhone() != null && !user.getPhone().trim().isEmpty()) {
+                String phone = user.getPhone();
+                // 尝试解密，如果解密失败说明是明文，直接使用
+                try {
+                    decryptedPhone = DataEncryptionUtils.decryptSensitiveField(phone);
+                    logger.debug("手机号解密成功: {}", decryptedPhone);
+                } catch (Exception e) {
+                    // 解密失败，说明是明文，直接使用
+                    decryptedPhone = phone;
+                    logger.debug("手机号是明文，直接使用: {}", phone);
+                }
+            }
+            
+            String contact = decryptedEmail != null && !decryptedEmail.trim().isEmpty() 
+                ? decryptedEmail 
+                : decryptedPhone;
             
             boolean sendSuccess = false;
-            if (user.getEmail() != null && !user.getEmail().trim().isEmpty()) {
-                // 发送邮件验证码
-                sendSuccess = emailService.sendPasswordResetCode(user.getEmail(), user.getUsername(), resetCode);
-            } else if (user.getPhone() != null && !user.getPhone().trim().isEmpty()) {
+            if (decryptedEmail != null && !decryptedEmail.trim().isEmpty()) {
+                // 发送邮件验证码（使用解密后的邮箱地址）
+                sendSuccess = emailService.sendPasswordResetCode(decryptedEmail, user.getUsername(), resetCode);
+            } else if (decryptedPhone != null && !decryptedPhone.trim().isEmpty()) {
                 // 如果是手机号，暂时输出到控制台（后续可集成短信服务）
                 System.out.println("========================================");
                 System.out.println("找回密码验证码（短信服务未配置）");
                 System.out.println("用户: " + user.getUsername());
-                System.out.println("手机号: " + user.getPhone());
+                System.out.println("手机号: " + decryptedPhone);
                 System.out.println("验证码: " + resetCode);
                 System.out.println("有效期: 10分钟");
                 System.out.println("========================================");
                 sendSuccess = true;
+            }
+
+            // 检查是否发送成功
+            if (!sendSuccess) {
+                logger.error("验证码发送失败，用户: {}, 邮箱: {}, 手机号: {}", 
+                    user.getUsername(), decryptedEmail, decryptedPhone);
+                return R.error("验证码发送失败，请稍后重试");
             }
 
             // 记录安全日志
@@ -130,9 +214,12 @@ public class ForgotPasswordController {
             String ipAddress = SecurityAuditLogger.getClientIp(httpRequest);
             SecurityAuditLogger.logPasswordReset(user.getUsername(), true, ipAddress);
 
+            // 确保 contact 不为 null
+            String maskedContact = contact != null ? maskContact(contact) : "***";
+            
             Map<String, Object> data = new HashMap<>();
             data.put("message", "验证码已发送");
-            data.put("contact", maskContact(contact)); // 脱敏显示
+            data.put("contact", maskedContact); // 脱敏显示
             data.put("expiresIn", 600); // 10分钟，单位秒
 
             return R.ok("验证码已发送").data(data);
@@ -192,23 +279,29 @@ public class ForgotPasswordController {
             }
 
             // 解密前端加密的密码（先解密再验证）
-            String rawPassword;
-            String rawConfirmPassword;
-            try {
-                rawPassword = DataEncryptionUtils.decrypt(request.getNewPassword());
-                rawConfirmPassword = DataEncryptionUtils.decrypt(request.getConfirmPassword());
-            } catch (Exception e) {
-                // 如果解密失败，可能是未加密的旧密码（向后兼容）
-                rawPassword = request.getNewPassword();
-                rawConfirmPassword = request.getConfirmPassword();
+            String rawPassword = UserDataHelper.decryptPassword(request.getNewPassword());
+            String rawConfirmPassword = UserDataHelper.decryptPassword(request.getConfirmPassword());
+            
+            logger.info("重置密码 - 用户ID: {}, 密码长度: {}", userId, rawPassword != null ? rawPassword.length() : 0);
+
+            // 验证新密码不能为空
+            if (rawPassword == null || rawPassword.trim().isEmpty()) {
+                return R.error("新密码不能为空");
             }
 
             // 验证新密码强度（在解密后验证，业务逻辑校验）
-            if (!PASSWORD_PATTERN.matcher(rawPassword).matches()) {
+            if (!ValidationPatterns.PASSWORD_PATTERN.matcher(rawPassword).matches()) {
+                logger.warn("密码格式验证失败 - 长度: {}, 包含字母: {}, 包含数字: {}", 
+                    rawPassword.length(),
+                    rawPassword.matches(".*[A-Za-z].*"),
+                    rawPassword.matches(".*\\d.*"));
                 return R.error("密码必须为8-20位，且包含字母和数字");
             }
 
-            // 密码确认校验已由 @PasswordMatch 注解处理
+            // 验证两次密码是否一致（在解密后验证）
+            if (!rawPassword.equals(rawConfirmPassword)) {
+                return R.error("两次密码输入不一致");
+            }
 
             // 使用BCrypt加密新密码
             String encodedPassword = PasswordEncoderUtil.encode(rawPassword);
@@ -288,6 +381,7 @@ public class ForgotPasswordController {
 
     /**
      * 重置密码请求
+     * 注意：密码字段不添加验证注解，因为密码是加密传输的，需要在方法内部解密后再验证
      */
     @PasswordMatch(password = "newPassword", confirmPassword = "confirmPassword", message = "两次密码输入不一致")
     public static class ResetPasswordRequest {
@@ -295,9 +389,8 @@ public class ForgotPasswordController {
         private String resetCode;
 
         @NotBlank(message = "新密码不能为空")
-        @Size(min = 8, max = 20, message = "密码长度必须在8-20位之间")
-        @Pattern(regexp = "^(?=.*[A-Za-z])(?=.*\\d)[A-Za-z\\d@$!%*#?&]{8,20}$", 
-            message = "密码必须包含字母和数字")
+        // 注意：不在这里验证密码格式，因为密码是加密传输的
+        // 密码格式验证在方法内部解密后进行
         private String newPassword;
 
         @NotBlank(message = "确认密码不能为空")

@@ -26,6 +26,12 @@ public class EmailService {
 
     @Value("${spring.mail.from:noreply@childenglish.com}")
     private String fromEmail;
+    
+    @Value("${spring.mail.username:}")
+    private String mailUsername;
+    
+    @Value("${spring.mail.password:}")
+    private String mailPassword;
 
     @Value("${app.name:儿童英语学习平台}")
     private String appName;
@@ -38,9 +44,17 @@ public class EmailService {
      * @return 是否发送成功
      */
     public boolean sendPasswordResetCode(String toEmail, String username, String resetCode) {
+        // 记录邮件配置信息（不记录密码）
+        logger.info("邮件服务配置检查 - 发件人: {}, 用户名: {}, 密码是否设置: {}", 
+            fromEmail, mailUsername, (mailPassword != null && !mailPassword.isEmpty() ? "是" : "否"));
+        
         if (mailSender == null) {
             // 如果邮件服务未配置，输出到控制台
-            logger.warn("邮件服务未配置，验证码输出到控制台");
+            logger.warn("邮件服务未配置（JavaMailSender bean 未找到），验证码输出到控制台");
+            logger.warn("请检查：1. 是否配置了 spring.mail.* 属性；2. 是否添加了 spring-boot-starter-mail 依赖");
+            logger.warn("当前邮件配置 - 用户名: {}, 密码: {}", 
+                (mailUsername != null && !mailUsername.isEmpty() ? mailUsername : "未设置"),
+                (mailPassword != null && !mailPassword.isEmpty() ? "已设置" : "未设置"));
             System.out.println("========================================");
             System.out.println("找回密码验证码（邮件服务未配置）");
             System.out.println("收件人: " + toEmail);
@@ -52,6 +66,8 @@ public class EmailService {
         }
 
         try {
+            logger.info("准备发送找回密码验证码邮件到: {}, 发件人: {}", toEmail, fromEmail);
+            
             MimeMessage message = mailSender.createMimeMessage();
             MimeMessageHelper helper = new MimeMessageHelper(message, true, "UTF-8");
 
@@ -64,10 +80,13 @@ public class EmailService {
             helper.setText(htmlContent, true);
 
             mailSender.send(message);
-            logger.info("找回密码验证码邮件已发送到: {}", toEmail);
+            logger.info("找回密码验证码邮件已成功发送到: {}", toEmail);
             return true;
         } catch (MessagingException e) {
-            logger.error("发送找回密码验证码邮件失败: {}", e.getMessage(), e);
+            logger.error("发送找回密码验证码邮件失败（MessagingException）: {}", e.getMessage(), e);
+            logger.error("请检查：1. 邮箱配置是否正确（spring.mail.host, port, username, password）");
+            logger.error("2. QQ邮箱授权码是否正确（不是QQ密码）");
+            logger.error("3. 是否开启了QQ邮箱的SMTP服务");
             // 发送失败时也输出到控制台
             System.out.println("========================================");
             System.out.println("找回密码验证码（邮件发送失败，输出到控制台）");
@@ -76,10 +95,14 @@ public class EmailService {
             System.out.println("验证码: " + resetCode);
             System.out.println("有效期: 10分钟");
             System.out.println("错误: " + e.getMessage());
+            if (e.getCause() != null) {
+                System.out.println("原因: " + e.getCause().getMessage());
+            }
             System.out.println("========================================");
             return false;
         } catch (Exception e) {
-            logger.error("发送邮件时发生异常: {}", e.getMessage(), e);
+            logger.error("发送邮件时发生未知异常: {}", e.getMessage(), e);
+            e.printStackTrace();
             return false;
         }
     }

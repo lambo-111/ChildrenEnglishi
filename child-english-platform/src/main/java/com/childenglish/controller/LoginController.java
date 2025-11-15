@@ -87,16 +87,7 @@ public class LoginController {
             }
 
             // 解密前端加密的密码
-            String rawPassword;
-            try {
-                // 尝试解密密码（前端已加密）
-                rawPassword = DataEncryptionUtils.decrypt(request.getPassword());
-                System.out.println("密码解密成功");
-            } catch (Exception e) {
-                // 如果解密失败，可能是未加密的旧密码（向后兼容）
-                System.out.println("密码解密失败，尝试使用原始密码: " + e.getMessage());
-                rawPassword = request.getPassword();
-            }
+            String rawPassword = com.childenglish.utils.UserDataHelper.decryptPassword(request.getPassword());
 
             // 使用BCrypt验证密码
             boolean passwordMatches;

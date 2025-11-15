@@ -82,8 +82,8 @@ spring:
   mail:
     host: smtp.qq.com  # QQ邮箱SMTP服务器
     port: 587
-    username: ${MAIL_USERNAME:}  # 从环境变量获取，格式：QQ号@qq.com
-    password: ${MAIL_PASSWORD:}  # 从环境变量获取，QQ邮箱授权码（不是QQ密码）
+    username: ${MAIL_USERNAME:${MAIL_USERNAME_1:}}  # 从环境变量获取，格式：QQ号@qq.com（支持MAIL_USERNAME或MAIL_USERNAME_1）
+    password: ${MAIL_PASSWORD:${MAIL_PASSWORD_1:}}  # 从环境变量获取，QQ邮箱授权码（不是QQ密码）（支持MAIL_PASSWORD或MAIL_PASSWORD_1）
     default-encoding: UTF-8
     properties:
       mail:

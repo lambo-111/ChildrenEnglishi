@@ -190,15 +190,21 @@ export default {
         });
 
         if (response.code === 200) {
-          this.maskedContact = response.data.contact || '***';
+          // 安全地访问 data.contact，防止 null 错误
+          if (response.data && response.data.contact) {
+            this.maskedContact = response.data.contact;
+          } else {
+            this.maskedContact = '***';
+          }
           this.step = 2; // 进入下一步
           alert('验证码已发送，请查收');
         } else {
-          alert('发送失败: ' + response.message);
+          alert('发送失败: ' + (response.message || '未知错误'));
           this.refreshCaptcha();
         }
       } catch (error) {
-        const errorMessage = error.response?.data?.message || error.message;
+        console.error('发送验证码错误:', error);
+        const errorMessage = error.response?.data?.message || error.message || '网络错误';
         alert('发送失败: ' + errorMessage);
         this.refreshCaptcha();
       } finally {

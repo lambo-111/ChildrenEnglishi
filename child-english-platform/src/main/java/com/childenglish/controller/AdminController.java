@@ -7,6 +7,8 @@ import com.childenglish.utils.DataEncryptionUtils;
 import com.childenglish.utils.PasswordEncoderUtil;
 import com.childenglish.utils.R;
 import com.childenglish.utils.SecurityAuditLogger;
+import com.childenglish.utils.UserDataHelper;
+import com.childenglish.utils.ValidationPatterns;
 import com.childenglish.mapper.SysRolePermissionMapper;
 import com.childenglish.entity.SysRolePermission;
 import org.apache.shiro.authz.annotation.RequiresPermissions;
@@ -517,37 +519,15 @@ public class AdminController {
                 existingUser.setNickname(request.get("nickname").toString().trim());
             }
             if (request.get("email") != null) {
-                String email = request.get("email").toString().trim();
-                // 如果邮箱是加密的，先解密
-                try {
-                    email = DataEncryptionUtils.decrypt(email);
-                } catch (Exception e) {
-                    // 如果解密失败，说明是明文，直接使用
-                }
-                // 加密存储
-                existingUser.setEmail(DataEncryptionUtils.encryptSensitiveField(email));
+                existingUser.setEmail(UserDataHelper.processAndEncryptEmail(request.get("email").toString()));
             }
             if (request.get("phone") != null) {
-                String phone = request.get("phone").toString().trim();
-                // 如果手机号是加密的，先解密
-                try {
-                    phone = DataEncryptionUtils.decrypt(phone);
-                } catch (Exception e) {
-                    // 如果解密失败，说明是明文，直接使用
-                }
-                // 加密存储
-                existingUser.setPhone(DataEncryptionUtils.encryptSensitiveField(phone));
+                existingUser.setPhone(UserDataHelper.processAndEncryptPhone(request.get("phone").toString()));
             }
 
             // 更新密码（如果提供）
             if (request.get("password") != null && !request.get("password").toString().trim().isEmpty()) {
-                String password = request.get("password").toString().trim();
-                // 解密前端加密的密码
-                try {
-                    password = DataEncryptionUtils.decrypt(password);
-                } catch (Exception e) {
-                    // 如果解密失败，可能是明文
-                }
+                String password = UserDataHelper.decryptPassword(request.get("password").toString().trim());
                 // 使用BCrypt加密
                 String encodedPassword = PasswordEncoderUtil.encode(password);
                 sysUserMapper.updatePassword(userId, encodedPassword);
@@ -647,15 +627,10 @@ public class AdminController {
             }
 
             // 解密前端加密的密码
-            try {
-                password = DataEncryptionUtils.decrypt(password);
-            } catch (Exception e) {
-                // 如果解密失败，可能是明文
-            }
+            password = UserDataHelper.decryptPassword(password);
 
             // 验证密码强度
-            java.util.regex.Pattern PASSWORD_PATTERN = java.util.regex.Pattern.compile("^(?=.*[A-Za-z])(?=.*\\d)[A-Za-z\\d@$!%*#?&]{8,20}$");
-            if (!PASSWORD_PATTERN.matcher(password).matches()) {
+            if (!ValidationPatterns.PASSWORD_PATTERN.matcher(password).matches()) {
                 return R.error("密码必须为8-20位，且包含字母和数字");
             }
 
@@ -667,42 +642,12 @@ public class AdminController {
             user.setNickname(request.get("nickname") != null ? request.get("nickname").toString().trim() : null);
             
             // 处理邮箱和手机号（加密存储）
-            if (request.get("email") != null && !request.get("email").toString().trim().isEmpty()) {
-                String email = request.get("email").toString().trim();
-                // 如果前端已加密，先解密再加密存储
-                try {
-                    email = DataEncryptionUtils.decrypt(email);
-                } catch (Exception e) {
-                    // 如果解密失败，说明是明文
-                }
-                // 加密存储
-                user.setEmail(DataEncryptionUtils.encryptSensitiveField(email));
-            }
+            user.setEmail(UserDataHelper.processAndEncryptEmail(
+                request.get("email") != null ? request.get("email").toString() : null));
+            user.setPhone(UserDataHelper.processAndEncryptPhone(
+                request.get("phone") != null ? request.get("phone").toString() : null));
             
-            if (request.get("phone") != null && !request.get("phone").toString().trim().isEmpty()) {
-                String phone = request.get("phone").toString().trim();
-                // 如果前端已加密，先解密再加密存储
-                try {
-                    phone = DataEncryptionUtils.decrypt(phone);
-                } catch (Exception e) {
-                    // 如果解密失败，说明是明文
-                }
-                // 加密存储
-                user.setPhone(DataEncryptionUtils.encryptSensitiveField(phone));
-            }
-
-            // 根据角色设置用户类型
-            String userType = "01";
-            if ("admin".equals(role)) {
-                userType = "00";
-            } else if ("parent".equals(role)) {
-                userType = "01";
-            } else if ("child".equals(role)) {
-                userType = "02";
-            } else if ("teacher".equals(role)) {
-                userType = "03";
-            }
-            user.setUserType(userType);
+            user.setUserType(UserDataHelper.getUserTypeByRole(role));
             user.setCreatedTime(LocalDateTime.now());
 
             // 插入用户

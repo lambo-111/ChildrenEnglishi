@@ -434,15 +434,15 @@ export default {
 
     // 老师功能
     manageStudents() {
-      alert('管理学生');
+      this.$router.push('/teacher/students');
     },
 
     createContent() {
-      alert('创建教学内容');
+      this.$router.push('/teacher/content');
     },
 
     viewReports() {
-      alert('查看学习报告');
+      this.$router.push('/teacher/reports');
     }
   }
 };
