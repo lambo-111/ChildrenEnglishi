@@ -43,6 +43,9 @@ public class FileChunkService {
     @Autowired
     private FileStorageService fileStorageService;
 
+    @Autowired
+    private com.childenglish.mapper.FileInfoMapper fileInfoMapper;
+
     // 存储上传进度
     private final Map<String, Set<Integer>> uploadProgress = new ConcurrentHashMap<>();
 
@@ -121,8 +124,8 @@ public class FileChunkService {
             result.put("status", "success");
             result.put("message", "分片上传成功");
 
-            logger.debug("分片上传成功: fileMd5={}, chunk={}/{}",
-                    fileMd5, chunkNumber, totalChunks);
+            logger.info("分片上传成功: fileMd5={}, fileName={}, chunk={}/{}, chunkSize={} bytes",
+                    fileMd5, fileName, chunkNumber, totalChunks, chunk.getSize());
 
         } catch (Exception e) {
             logger.error("分片上传失败: fileMd5={}, chunk={}", fileMd5, chunkNumber, e);
@@ -135,7 +138,7 @@ public class FileChunkService {
     /**
      * 合并分片
      */
-    public Map<String, Object> mergeChunks(String fileMd5, String fileName, Integer totalChunks) {
+    public Map<String, Object> mergeChunks(String fileMd5, String fileName, Integer totalChunks, String uploadUser, String fileType) {
         Map<String, Object> result = new HashMap<>();
 
         try {
@@ -175,12 +178,54 @@ public class FileChunkService {
             // 移除上传进度
             uploadProgress.remove(fileMd5);
 
+            long fileSize = Files.size(finalFilePath);
+            
+            // 保存文件信息到数据库，设置审核状态为待审核(0)
+            try {
+                com.childenglish.entity.FileInfo fileInfo = new com.childenglish.entity.FileInfo();
+                fileInfo.setFileMd5(fileMd5);
+                fileInfo.setFileName(finalFileName);
+                fileInfo.setOriginalName(fileName);
+                fileInfo.setFilePath(finalFilePath.toString());
+                fileInfo.setFileSize(fileSize);
+                fileInfo.setFileType(fileType != null ? fileType : getFileTypeFromName(fileName));
+                fileInfo.setChunked(1);
+                fileInfo.setTotalChunks(totalChunks);
+                fileInfo.setStatus(2); // 合并完成
+                fileInfo.setUploadUser(uploadUser);
+                fileInfo.setReviewStatus(0); // 待审核
+                fileInfo.setUploadTime(new java.util.Date());
+                fileInfo.setCompleteTime(new java.util.Date());
+                
+                // 尝试获取MIME类型
+                try {
+                    String mimeType = Files.probeContentType(finalFilePath);
+                    fileInfo.setMimeType(mimeType != null ? mimeType : "application/octet-stream");
+                } catch (Exception e) {
+                    fileInfo.setMimeType("application/octet-stream");
+                }
+                
+                fileInfoMapper.insert(fileInfo);
+                logger.info("文件信息已保存到数据库: fileName={}, fileType={}, reviewStatus=0(待审核), uploadUser={}", 
+                    finalFileName, fileInfo.getFileType(), fileInfo.getUploadUser());
+                System.out.println("=== 文件信息保存成功 ===");
+                System.out.println("fileName: " + finalFileName);
+                System.out.println("fileType: " + fileInfo.getFileType());
+                System.out.println("reviewStatus: " + fileInfo.getReviewStatus());
+                System.out.println("uploadUser: " + fileInfo.getUploadUser());
+            } catch (Exception e) {
+                logger.error("保存文件信息到数据库失败，但不影响文件合并: {}", e.getMessage(), e);
+                System.err.println("保存文件信息到数据库失败: " + e.getMessage());
+                e.printStackTrace();
+            }
+
             result.put("fileName", finalFileName);
-            result.put("fileSize", Files.size(finalFilePath));
+            result.put("fileSize", fileSize);
             result.put("status", "success");
             result.put("message", "文件合并成功");
 
-            logger.info("文件合并成功: fileMd5={}, fileName={}", fileMd5, finalFileName);
+            logger.info("文件合并成功: fileMd5={}, originalFileName={}, finalFileName={}, filePath={}, fileSize={} bytes", 
+                fileMd5, fileName, finalFileName, finalFilePath.toAbsolutePath(), fileSize);
 
         } catch (Exception e) {
             logger.error("文件合并失败: fileMd5={}", fileMd5, e);
@@ -188,6 +233,19 @@ public class FileChunkService {
         }
 
         return result;
+    }
+
+    /**
+     * 根据文件名获取文件类型
+     */
+    private String getFileTypeFromName(String fileName) {
+        String extension = fileName.substring(fileName.lastIndexOf('.') + 1).toLowerCase();
+        if (Arrays.asList("pdf", "ppt", "pptx", "doc", "docx", "txt").contains(extension)) {
+            return "courseware";
+        } else if (Arrays.asList("jpg", "jpeg", "png", "gif", "pdf").contains(extension)) {
+            return "picturebook";
+        }
+        return "other";
     }
 
     /**
@@ -220,7 +278,24 @@ public class FileChunkService {
             try (RandomAccessFile file = new RandomAccessFile(filePath.toFile(), "r")) {
                 file.seek(rangeStart);
                 fileData = new byte[(int) contentLength];
-                file.read(fileData);
+                int bytesRead = file.read(fileData);
+                
+                logger.info("读取文件片段: fileName={}, range={}-{}, 期望大小={}, 实际读取={}", 
+                        fileName, rangeStart, rangeEnd, contentLength, bytesRead);
+                
+                if (bytesRead < contentLength) {
+                    // 如果读取的字节数少于期望值，调整数组大小
+                    byte[] actualData = new byte[bytesRead];
+                    System.arraycopy(fileData, 0, actualData, 0, bytesRead);
+                    fileData = actualData;
+                    logger.warn("文件片段读取不完整: fileName={}, 期望={}, 实际={}", 
+                            fileName, contentLength, bytesRead);
+                }
+                
+                if (fileData.length == 0) {
+                    logger.error("读取的文件片段为空: fileName={}, range={}-{}", fileName, rangeStart, rangeEnd);
+                    throw new IOException("读取的文件片段为空");
+                }
             }
 
             ByteArrayResource resource = new ByteArrayResource(fileData);

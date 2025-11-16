@@ -1,4 +1,4 @@
-import { childEnglishApi } from './childEnglishApi';
+import { childEnglishApi } from '@/api/childEnglishApi';
 
 class FileService {
   constructor() {
@@ -119,10 +119,28 @@ class FileService {
       });
 
       // 6. 合并分片
+      // 获取当前用户信息
+      const userData = localStorage.getItem('user');
+      const user = userData ? JSON.parse(userData) : null;
+      const uploadUser = user ? user.username : null;
+
+      // 根据文件扩展名判断文件类型
+      const extension = file.name.substring(file.name.lastIndexOf('.') + 1).toLowerCase();
+      let fileType = options.fileType || null;
+      if (!fileType) {
+        if (['pdf', 'ppt', 'pptx', 'doc', 'docx', 'txt'].includes(extension)) {
+          fileType = 'courseware';
+        } else if (['jpg', 'jpeg', 'png', 'gif', 'pdf'].includes(extension)) {
+          fileType = 'picturebook';
+        }
+      }
+
       const mergeResult = await childEnglishApi.mergeChunks({
         fileMd5: uploadTask.md5,
         fileName: file.name,
-        totalChunks: totalChunks
+        totalChunks: totalChunks,
+        uploadUser: uploadUser,
+        fileType: fileType
       });
 
       uploadTask.status = 'completed';
@@ -307,9 +325,32 @@ class FileService {
 
     try {
       // 1. 获取文件信息
+      console.log('获取文件下载信息:', fileName);
       const fileInfo = await childEnglishApi.getDownloadInfo(fileName);
+      console.log('文件信息:', fileInfo);
+      
       const totalSize = fileInfo.fileSize;
+      console.log('文件大小:', totalSize, 'bytes, 分片大小:', chunkSize, 'bytes');
+      
+      // 如果文件很小，直接使用简单下载
+      if (totalSize < chunkSize) {
+        console.log('文件较小，使用简单下载');
+        const response = await childEnglishApi.downloadFile(fileName, null, onProgress);
+        const blob = response.data instanceof Blob ? response.data : response;
+        
+        if (!blob || blob.size === 0) {
+          throw new Error('下载的文件为空');
+        }
+        
+        if (onSuccess) {
+          onSuccess(blob, fileInfo);
+        }
+        
+        return blob;
+      }
+      
       const totalChunks = Math.ceil(totalSize / chunkSize);
+      console.log('总分片数:', totalChunks);
 
       // 2. 检查本地下载进度
       const savedProgress = this.getDownloadProgress(downloadId);
@@ -365,8 +406,21 @@ class FileService {
 
       await Promise.all(downloadPromises);
 
+      console.log('所有分片下载完成，分片数量:', chunks.length, '分片详情:', chunks.map(c => ({
+        chunkNumber: c?.chunkNumber,
+        size: c?.size,
+        hasData: !!c?.data,
+        dataSize: c?.data?.size || 0
+      })));
+
       // 4. 合并分片
       const mergedBlob = this.mergeChunks(chunks);
+      console.log('合并后的Blob大小:', mergedBlob?.size || 0, 'bytes');
+
+      if (!mergedBlob || mergedBlob.size === 0) {
+        console.error('合并后的Blob为空！分片详情:', chunks);
+        throw new Error('下载的文件为空');
+      }
 
       // 5. 清理下载记录
       this.clearDownloadProgress(downloadId);
@@ -399,9 +453,29 @@ class FileService {
     while (retryCount <= maxRetries) {
       try {
         const response = await childEnglishApi.downloadFile(fileName, range, onChunkProgress);
+        console.log(`分片 ${chunkNumber} 下载响应:`, {
+          responseType: typeof response,
+          hasData: !!response.data,
+          dataType: typeof response.data,
+          dataSize: response.data?.size || 0,
+          headers: response.headers
+        });
+        
+        // response 可能是完整的 response 对象（如果拦截器返回了 response）
+        // 或者直接是 response.data（如果拦截器返回了 response.data）
+        const blob = response.data instanceof Blob ? response.data : 
+                    (response instanceof Blob ? response : null);
+        const headers = response.headers || {};
+        const size = blob ? blob.size : parseInt(headers['content-length'] || '0');
+        
+        if (!blob || blob.size === 0) {
+          console.error(`分片 ${chunkNumber} 数据为空:`, { blob, size, headers });
+          throw new Error(`分片 ${chunkNumber} 数据为空`);
+        }
+        
         return {
-          data: response.data,
-          size: parseInt(response.headers['content-length'] || '0'),
+          data: blob,
+          size: size,
           chunkNumber: chunkNumber
         };
       } catch (error) {
@@ -411,6 +485,7 @@ class FileService {
           throw new Error(`分片 ${chunkNumber} 下载失败: ${error.message}`);
         }
 
+        console.warn(`分片 ${chunkNumber} 下载失败，第 ${retryCount} 次重试`);
         await this.delay(1000 * retryCount);
       }
     }
@@ -420,14 +495,38 @@ class FileService {
    * 合并分片数据
    */
   mergeChunks(chunks) {
+    console.log('开始合并分片，原始分片数量:', chunks.length);
+    
+    // 过滤掉空的分片
+    const validChunks = chunks.filter(chunk => chunk && chunk.data);
+    console.log('有效分片数量:', validChunks.length);
+    
+    if (validChunks.length === 0) {
+      console.error('没有有效的分片数据！');
+      return new Blob([]);
+    }
+    
     // 按分片顺序排序
-    const sortedChunks = chunks.filter(chunk => chunk).sort((a, b) => a.chunkNumber - b.chunkNumber);
+    const sortedChunks = validChunks.sort((a, b) => a.chunkNumber - b.chunkNumber);
+    console.log('排序后的分片:', sortedChunks.map(c => ({
+      chunkNumber: c.chunkNumber,
+      size: c.size,
+      dataSize: c.data?.size || 0
+    })));
 
     // 创建Blob数组
-    const blobArrays = sortedChunks.map(chunk => chunk.data);
+    const blobArrays = sortedChunks.map(chunk => {
+      if (!chunk.data || chunk.data.size === 0) {
+        console.warn('分片数据为空:', chunk.chunkNumber);
+      }
+      return chunk.data;
+    });
 
     // 合并Blob
-    return new Blob(blobArrays);
+    const mergedBlob = new Blob(blobArrays);
+    console.log('合并完成，最终Blob大小:', mergedBlob.size, 'bytes');
+    
+    return mergedBlob;
   }
 
   /**

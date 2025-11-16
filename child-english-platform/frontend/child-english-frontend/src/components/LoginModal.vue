@@ -175,8 +175,11 @@ export default {
         
         const response = await childEnglishApi.login(encryptedCredentials);
         if (response.code === 200) {
-          // 保存用户信息和token
-          localStorage.setItem('user', JSON.stringify(response.data.user));
+          // 保存用户信息和token（同时保存到sessionStorage和localStorage）
+          const userData = JSON.stringify(response.data.user);
+          sessionStorage.setItem('user', userData); // 当前标签页专用
+          localStorage.setItem('user', userData);    // 全局备份
+          sessionStorage.setItem('token', response.data.token);
           localStorage.setItem('token', response.data.token);
 
           this.$emit('login-success', response.data.user);

@@ -91,12 +91,20 @@
         <strong>{{ formatFileSize(totalSize) }}</strong>
       </div>
     </div>
+
+    <!-- 完成操作按钮 -->
+    <div class="upload-actions" v-if="fileList.length > 0 && completedCount === fileList.length && uploadingCount === 0">
+      <button class="btn-complete" @click="handleComplete">
+        ✅ 完成并关闭
+      </button>
+    </div>
   </div>
 </template>
 
 <script>
 import { fileService } from '@/services/fileService';
-import { chunkManager } from '@/utils/chunkManager';
+import { chunkManager } from '@/router/chunkManager';
+import { childEnglishApi } from '@/api/childEnglishApi';
 
 export default {
   name: 'BigFileUpload',
@@ -120,6 +128,11 @@ export default {
     concurrentUploads: {
       type: Number,
       default: 3
+    },
+    // 文件类型：courseware（课件）或 picturebook（绘本）
+    fileType: {
+      type: String,
+      default: null
     }
   },
   data() {
@@ -238,75 +251,114 @@ export default {
 
     // 分片上传
     async uploadWithChunks(fileItem) {
-      // 计算文件MD5（大文件可以跳过或使用文件头计算）
-      fileItem.md5 = await chunkManager.calculateFileMD5(fileItem.file);
+      try {
+        // 计算文件MD5（大文件可以跳过或使用文件头计算）
+        fileItem.md5 = await chunkManager.calculateFileMD5(fileItem.file);
 
-      // 检查分片状态
-      const chunkStatus = await fileService.checkChunkStatus({
-        fileMd5: fileItem.md5,
-        fileName: fileItem.name,
-        fileSize: fileItem.size,
-        chunkSize: this.chunkSizeBytes,
-        totalChunks: fileItem.totalChunks
-      });
+        // 检查分片状态 - 直接使用 API
+        const response = await childEnglishApi.checkChunkStatus({
+          fileMd5: fileItem.md5,
+          fileName: fileItem.name,
+          fileSize: fileItem.size,
+          chunkSize: this.chunkSizeBytes,
+          totalChunks: fileItem.totalChunks
+        });
 
-      if (chunkStatus.status === 'completed') {
-        // 文件已存在，直接完成
-        fileItem.progress = 100;
-        fileItem.status = 'completed';
-        this.$emit('upload-completed', fileItem);
-        return;
-      }
+        // 处理响应数据
+        const chunkStatus = response.data || response;
+        
+        if (chunkStatus.status === 'completed') {
+          // 文件已存在，直接完成
+          fileItem.progress = 100;
+          fileItem.status = 'completed';
+          fileItem.finalFileName = chunkStatus.fileName || fileItem.name;
+          this.$emit('upload-completed', fileItem);
+          return;
+        }
 
-      // 更新已上传的分片
-      fileItem.uploadedChunks = chunkStatus.uploadedChunks.length;
-      fileItem.chunkStatus = chunkStatus;
+        // 更新已上传的分片
+        if (chunkStatus.uploadedChunks && Array.isArray(chunkStatus.uploadedChunks)) {
+          fileItem.uploadedChunks = chunkStatus.uploadedChunks.length;
+          fileItem.chunkStatus = chunkStatus;
+        } else {
+          fileItem.uploadedChunks = 0;
+          fileItem.chunkStatus = chunkStatus || {};
+        }
 
-      // 上传分片
-      await chunkManager.uploadFile(
-        fileItem.file,
-        fileItem.md5,
-        this.chunkSizeBytes,
-        {
-          onProgress: (chunkNumber, progress) => {
-            this.updateChunkProgress(fileItem, chunkNumber, progress);
-          },
-          onChunkComplete: (chunkNumber) => {
-            this.handleChunkComplete(fileItem, chunkNumber);
+        // 上传分片
+        await chunkManager.uploadFile(
+          fileItem.file,
+          fileItem.md5,
+          this.chunkSizeBytes,
+          {
+            onProgress: (chunkNumber, progress) => {
+              this.updateChunkProgress(fileItem, chunkNumber, progress);
+            },
+            onChunkComplete: (chunkNumber) => {
+              this.handleChunkComplete(fileItem, chunkNumber);
+            }
+          }
+        );
+
+        // 合并分片
+        // 获取当前用户信息
+        const userData = sessionStorage.getItem('user') || localStorage.getItem('user');
+        const user = userData ? JSON.parse(userData) : null;
+        const uploadUser = user ? user.username : null;
+
+        // 优先使用prop传入的fileType，否则根据文件扩展名判断
+        let fileType = this.fileType;
+        if (!fileType) {
+          const extension = fileItem.name.substring(fileItem.name.lastIndexOf('.') + 1).toLowerCase();
+          if (['pdf', 'ppt', 'pptx', 'doc', 'docx', 'txt'].includes(extension)) {
+            fileType = 'courseware';
+          } else if (['jpg', 'jpeg', 'png', 'gif', 'pdf'].includes(extension)) {
+            fileType = 'picturebook';
           }
         }
-      );
 
-      // 合并分片
-      const result = await fileService.mergeChunks({
-        fileMd5: fileItem.md5,
-        fileName: fileItem.name,
-        totalChunks: fileItem.totalChunks
-      });
+        const mergeResponse = await childEnglishApi.mergeChunks({
+          fileMd5: fileItem.md5,
+          fileName: fileItem.name,
+          totalChunks: fileItem.totalChunks,
+          uploadUser: uploadUser,
+          fileType: fileType
+        });
 
-      fileItem.progress = 100;
-      fileItem.status = 'completed';
-      fileItem.finalFileName = result.fileName;
+        const mergeResult = mergeResponse.data || mergeResponse;
+        fileItem.progress = 100;
+        fileItem.status = 'completed';
+        fileItem.finalFileName = mergeResult.fileName || fileItem.name;
 
-      this.$emit('upload-completed', fileItem);
+        this.$emit('upload-completed', fileItem);
+      } catch (error) {
+        console.error('分片上传失败:', error);
+        throw error;
+      }
     },
 
     // 普通上传（小文件）
     async uploadNormal(fileItem) {
-      const result = await fileService.uploadFile(fileItem.file, {
-        onUploadProgress: (progressEvent) => {
-          const progress = Math.round(
-            (progressEvent.loaded * 100) / progressEvent.total
-          );
-          fileItem.progress = progress;
-        }
-      });
+      try {
+        const response = await fileService.uploadFile(fileItem.file, {
+          onUploadProgress: (progressEvent) => {
+            const progress = Math.round(
+              (progressEvent.loaded * 100) / progressEvent.total
+            );
+            fileItem.progress = progress;
+          }
+        });
 
-      fileItem.progress = 100;
-      fileItem.status = 'completed';
-      fileItem.finalFileName = result.fileName;
+        const result = response.data || response;
+        fileItem.progress = 100;
+        fileItem.status = 'completed';
+        fileItem.finalFileName = result.fileName || fileItem.name;
 
-      this.$emit('upload-completed', fileItem);
+        this.$emit('upload-completed', fileItem);
+      } catch (error) {
+        console.error('普通上传失败:', error);
+        throw error;
+      }
     },
 
     // 暂停上传
@@ -390,6 +442,12 @@ export default {
         }
       });
       this.fileList = [];
+    },
+
+    // 完成并关闭
+    handleComplete() {
+      // 触发完成事件，让父组件关闭对话框
+      this.$emit('upload-all-completed');
     }
   },
   beforeUnmount() {
@@ -528,6 +586,31 @@ export default {
   padding: 15px;
   background-color: #f5f7fa;
   border-radius: 6px;
+}
+
+.upload-actions {
+  margin-top: 20px;
+  text-align: center;
+  padding-top: 20px;
+  border-top: 1px solid #e0e0e0;
+}
+
+.btn-complete {
+  padding: 12px 32px;
+  background: #67c23a;
+  color: white;
+  border: none;
+  border-radius: 6px;
+  cursor: pointer;
+  font-size: 16px;
+  font-weight: bold;
+  transition: all 0.3s;
+}
+
+.btn-complete:hover {
+  background: #5daf34;
+  transform: translateY(-2px);
+  box-shadow: 0 4px 12px rgba(103, 194, 58, 0.4);
 }
 
 .stats-item {

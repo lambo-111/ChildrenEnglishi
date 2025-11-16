@@ -42,10 +42,14 @@ const createUploadInstance = (baseURL) => {
 
 const uploadApi = createUploadInstance(currentApiBaseUrl);
 
-// 请求拦截器
+// 请求拦截器 - 为普通API添加CSRF Token
 api.interceptors.request.use(
   config => {
-    const token = localStorage.getItem('token');
+    // 优先从sessionStorage读取token（当前标签页专用）
+    let token = sessionStorage.getItem('token');
+    if (!token) {
+      token = localStorage.getItem('token'); // 兼容旧版本
+    }
     if (token) {
       config.headers.Authorization = `Bearer ${token}`;
     }
@@ -65,6 +69,64 @@ api.interceptors.request.use(
   }
 );
 
+// 为上传API也添加请求拦截器
+uploadApi.interceptors.request.use(
+  config => {
+    // 优先从sessionStorage读取token（当前标签页专用）
+    let token = sessionStorage.getItem('token');
+    if (!token) {
+      token = localStorage.getItem('token'); // 兼容旧版本
+    }
+    if (token) {
+      config.headers.Authorization = `Bearer ${token}`;
+    }
+    
+    // 添加CSRF Token
+    const csrfToken = localStorage.getItem('csrfToken');
+    if (csrfToken) {
+      config.headers['X-CSRF-TOKEN'] = csrfToken;
+    }
+    
+    console.log('上传请求:', config.method, config.url);
+    return config;
+  },
+  error => {
+    console.error('上传请求错误:', error);
+    return Promise.reject(error);
+  }
+);
+
+// 为上传API添加响应拦截器，获取CSRF Token
+uploadApi.interceptors.response.use(
+  response => {
+    // 从响应头获取CSRF Token并保存
+    const csrfToken = response.headers['x-csrf-token'];
+    if (csrfToken) {
+      localStorage.setItem('csrfToken', csrfToken);
+    }
+    
+    const responseData = response.data;
+    
+    // 检查响应数据中的code字段，如果不是200，抛出错误
+    if (responseData && typeof responseData === 'object' && responseData.code !== undefined) {
+      if (responseData.code !== 200) {
+        console.error('上传响应错误:', response.config.url, responseData);
+        const error = new Error(responseData.message || '上传失败');
+        error.response = response;
+        error.code = responseData.code;
+        return Promise.reject(error);
+      }
+    }
+    
+    console.log('上传响应成功:', response.config.url, responseData);
+    return responseData;
+  },
+  error => {
+    console.error('上传响应错误:', error.config?.url, error.message, error.response?.data);
+    return Promise.reject(error);
+  }
+);
+
 // 响应拦截器 - 添加故障转移和CSRF Token处理
 api.interceptors.response.use(
   response => {
@@ -72,6 +134,13 @@ api.interceptors.response.use(
     const csrfToken = response.headers['x-csrf-token'];
     if (csrfToken) {
       localStorage.setItem('csrfToken', csrfToken);
+    }
+    
+    // 对于 blob 响应，直接返回 response，不要返回 response.data
+    // 因为 axios 已经将 blob 数据放在 response.data 中了
+    if (response.config.responseType === 'blob') {
+      console.log('Blob响应成功:', response.config.url, '大小:', response.data?.size || 0, 'bytes');
+      return response; // 返回完整的 response 对象，包含 data 和 headers
     }
     
     console.log('响应成功:', response.config.url, response.data);
@@ -86,6 +155,9 @@ api.interceptors.response.use(
     }
 
     if (error.response?.status === 401) {
+      // 清除token和用户信息（同时清除sessionStorage和localStorage）
+      sessionStorage.removeItem('token');
+      sessionStorage.removeItem('user');
       localStorage.removeItem('token');
       localStorage.removeItem('user');
       window.location.href = '/';
@@ -226,6 +298,11 @@ export const childEnglishApi = {
   // 获取文件下载信息
   async getDownloadInfo(fileName) {
     const response = await api.get(`/file/download/info/${fileName}`);
+    console.log('getDownloadInfo 响应:', response);
+    // 确保返回 data 字段
+    if (response && response.data) {
+      return response.data;
+    }
     return response;
   },
 
@@ -477,6 +554,28 @@ export const childEnglishApi = {
       console.error('组件测试失败:', error);
       throw error;
     }
+  },
+
+  // 内容审核相关API
+  async getPendingReviewItems(params = {}) {
+    const response = await api.get('/admin/review/pending', { params });
+    return response;
+  },
+
+  async approveContent(data) {
+    const response = await api.post('/admin/review/approve', data);
+    return response;
+  },
+
+  async rejectContent(data) {
+    const response = await api.post('/admin/review/reject', data);
+    return response;
+  },
+
+  // 数据监控相关API
+  async getMonitorData() {
+    const response = await api.get('/admin/monitor/data');
+    return response;
   }
 };
 

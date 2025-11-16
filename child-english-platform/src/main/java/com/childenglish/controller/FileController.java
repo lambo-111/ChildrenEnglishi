@@ -3,6 +3,8 @@ package com.childenglish.controller;
 import com.childenglish.service.FileStorageService;
 import com.childenglish.service.FileChunkService;
 import com.childenglish.utils.R;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.core.io.ByteArrayResource;
 import org.springframework.core.io.Resource;
@@ -12,12 +14,18 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.multipart.MultipartFile;
 
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.Paths;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 
 @RestController
 @RequestMapping("/file")
 public class FileController {
+
+    private static final Logger logger = LoggerFactory.getLogger(FileController.class);
 
     @Autowired
     private FileStorageService fileStorageService;
@@ -31,7 +39,13 @@ public class FileController {
     @PostMapping("/upload")
     public R uploadFile(@RequestParam("file") MultipartFile file) {
         try {
+            logger.info("收到文件上传请求: fileName={}, size={} bytes, contentType={}", 
+                    file != null ? file.getOriginalFilename() : "null",
+                    file != null ? file.getSize() : 0,
+                    file != null ? file.getContentType() : "null");
+            
             if (file == null || file.isEmpty()) {
+                logger.warn("文件上传失败: 文件为空");
                 return R.error("文件不能为空");
             }
 
@@ -44,10 +58,14 @@ public class FileController {
             result.put("contentType", file.getContentType());
             result.put("uploadTime", System.currentTimeMillis());
 
+            logger.info("文件上传成功: originalName={}, savedFileName={}, size={} bytes", 
+                    file.getOriginalFilename(), fileName, file.getSize());
+            
             return R.ok("文件上传成功").data(result);
 
         } catch (Exception e) {
-            return R.error("文件上传失败: " + e.getMessage());
+            logger.error("文件上传失败", e);
+            return R.error("文件上传失败: " + (e.getMessage() != null ? e.getMessage() : e.getClass().getSimpleName()));
         }
     }
 
@@ -83,10 +101,14 @@ public class FileController {
             @RequestParam Long fileSize,
             @RequestParam("chunk") MultipartFile chunk) {
         try {
+            logger.info("收到分片上传请求: fileMd5={}, fileName={}, chunk={}/{}, chunkSize={} bytes",
+                    fileMd5, fileName, chunkNumber, totalChunks, chunk.getSize());
             Map<String, Object> result = fileChunkService.uploadChunk(
                     fileMd5, fileName, chunkNumber, totalChunks, chunkSize, fileSize, chunk);
+            logger.info("分片上传完成: fileMd5={}, chunk={}", fileMd5, chunkNumber);
             return R.ok("分片上传成功").data(result);
         } catch (Exception e) {
+            logger.error("分片上传失败: fileMd5={}, chunk={}", fileMd5, chunkNumber, e);
             return R.error("分片上传失败: " + e.getMessage());
         }
     }
@@ -98,11 +120,17 @@ public class FileController {
     public R mergeChunks(
             @RequestParam String fileMd5,
             @RequestParam String fileName,
-            @RequestParam Integer totalChunks) {
+            @RequestParam Integer totalChunks,
+            @RequestParam(required = false) String uploadUser,
+            @RequestParam(required = false) String fileType) {
         try {
-            Map<String, Object> result = fileChunkService.mergeChunks(fileMd5, fileName, totalChunks);
+            logger.info("收到文件合并请求: fileMd5={}, fileName={}, totalChunks={}, uploadUser={}, fileType={}", 
+                fileMd5, fileName, totalChunks, uploadUser, fileType);
+            Map<String, Object> result = fileChunkService.mergeChunks(fileMd5, fileName, totalChunks, uploadUser, fileType);
+            logger.info("文件合并完成: fileMd5={}, result={}", fileMd5, result);
             return R.ok("文件合并成功").data(result);
         } catch (Exception e) {
+            logger.error("文件合并失败: fileMd5={}, fileName={}", fileMd5, fileName, e);
             return R.error("文件合并失败: " + e.getMessage());
         }
     }
@@ -121,11 +149,25 @@ public class FileController {
             }
 
             // 普通下载
+            logger.info("开始下载文件: {}", fileName);
             byte[] fileData = fileStorageService.loadFile(fileName);
+            
+            if (fileData == null || fileData.length == 0) {
+                logger.error("文件数据为空: {}", fileName);
+                return ResponseEntity.status(404).build();
+            }
+            
+            logger.info("文件下载准备完成: {}, 大小: {} bytes", fileName, fileData.length);
+            
             ByteArrayResource resource = new ByteArrayResource(fileData);
+            
+            // 获取原始文件名用于下载
+            String originalName = fileStorageService.getOriginalFileName(fileName);
+            String downloadFileName = originalName != null && !originalName.equals(fileName) ? originalName : fileName;
 
             HttpHeaders headers = new HttpHeaders();
-            headers.add(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=\"" + fileName + "\"");
+            headers.add(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=\"" + 
+                    java.net.URLEncoder.encode(downloadFileName, "UTF-8") + "\"");
             headers.add(HttpHeaders.CACHE_CONTROL, "no-cache, no-store, must-revalidate");
             headers.add(HttpHeaders.PRAGMA, "no-cache");
             headers.add(HttpHeaders.EXPIRES, "0");
@@ -169,6 +211,62 @@ public class FileController {
     }
 
     /**
+     * 文件预览
+     */
+    @GetMapping("/preview/{fileName:.+}")
+    public ResponseEntity<Resource> previewFile(@PathVariable String fileName) {
+        try {
+            logger.info("文件预览请求: {}", fileName);
+            
+            byte[] fileData = fileStorageService.loadFile(fileName);
+            
+            if (fileData == null || fileData.length == 0) {
+                logger.error("预览文件数据为空: {}", fileName);
+                return ResponseEntity.notFound().build();
+            }
+            
+            ByteArrayResource resource = new ByteArrayResource(fileData);
+            
+            // 获取文件MIME类型
+            String contentType = "application/octet-stream";
+            try {
+                Path filePath = Paths.get(fileStorageService.getUploadDir()).resolve(fileName);
+                if (Files.exists(filePath)) {
+                    String detectedType = Files.probeContentType(filePath);
+                    if (detectedType != null) {
+                        contentType = detectedType;
+                    }
+                }
+            } catch (Exception e) {
+                logger.warn("无法检测文件类型: {}", fileName, e);
+            }
+            
+            // 获取原始文件名用于Content-Disposition
+            String originalName = fileStorageService.getOriginalFileName(fileName);
+            String displayName = originalName != null && !originalName.equals(fileName) ? originalName : fileName;
+
+            HttpHeaders headers = new HttpHeaders();
+            // 使用 inline 而不是 attachment，这样浏览器会尝试预览而不是下载
+            headers.add(HttpHeaders.CONTENT_DISPOSITION, "inline; filename=\"" + 
+                    java.net.URLEncoder.encode(displayName, "UTF-8") + "\"");
+            headers.add(HttpHeaders.CONTENT_TYPE, contentType);
+            headers.add(HttpHeaders.CACHE_CONTROL, "public, max-age=3600");
+
+            logger.info("文件预览准备完成: {}, 大小: {} bytes, contentType: {}", 
+                    fileName, fileData.length, contentType);
+
+            return ResponseEntity.ok()
+                    .headers(headers)
+                    .contentLength(fileData.length)
+                    .body(resource);
+
+        } catch (Exception e) {
+            logger.error("文件预览失败: {}", fileName, e);
+            return ResponseEntity.notFound().build();
+        }
+    }
+
+    /**
      * 删除文件
      */
     @DeleteMapping("/delete/{fileName:.+}")
@@ -199,6 +297,25 @@ public class FileController {
             }
         } catch (Exception e) {
             return R.error("临时文件清理失败: " + e.getMessage());
+        }
+    }
+
+    /**
+     * 获取文件列表
+     */
+    @GetMapping("/list")
+    public R getFileList(@RequestParam(required = false) String type) {
+        try {
+            logger.info("获取文件列表请求，类型筛选: {}", type);
+            List<Map<String, Object>> fileList = fileStorageService.getFileList(type);
+            logger.info("文件列表查询完成，找到 {} 个文件", fileList.size());
+            if (fileList.size() > 0) {
+                logger.debug("文件列表详情: {}", fileList);
+            }
+            return R.ok("获取文件列表成功").data(fileList);
+        } catch (Exception e) {
+            logger.error("获取文件列表失败", e);
+            return R.error("获取文件列表失败: " + e.getMessage());
         }
     }
 

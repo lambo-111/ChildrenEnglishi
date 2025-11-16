@@ -213,6 +213,15 @@
       @register-success="handleRegisterSuccess"
       @show-login="showLoginModal"
     />
+
+    <!-- 成功提示消息 -->
+    <div v-if="showSuccessMessage" class="success-message" :class="messageType">
+      <div class="success-content">
+        <span class="success-icon">{{ messageIcon }}</span>
+        <span>{{ successMessage }}</span>
+        <button class="close-success" @click="showSuccessMessage = false">×</button>
+      </div>
+    </div>
   </div>
 </template>
 
@@ -239,7 +248,11 @@ export default {
       showLogin: false,
       showRegister: false,
       showComponentTest: false,
-      userPermissions: [] // 存储用户权限列表
+      userPermissions: [], // 存储用户权限列表
+      // 成功提示消息相关
+      showSuccessMessage: false,
+      successMessage: '',
+      messageType: 'success'
     };
   },
   computed: {
@@ -256,6 +269,14 @@ export default {
   async mounted() {
     this.loadAppInfo();
     this.checkLoginStatus();
+    
+    // 监听localStorage变化，防止其他标签页覆盖当前用户信息
+    window.addEventListener('storage', this.handleStorageChange);
+  },
+  
+  beforeUnmount() {
+    // 移除事件监听
+    window.removeEventListener('storage', this.handleStorageChange);
   },
   methods: {
     async loadAppInfo() {
@@ -281,6 +302,16 @@ export default {
       console.log('从localStorage获取的用户数据:', userData);
 
       if (userData) {
+        // 检查当前页面期望的角色（如果有的话）
+        const currentPath = this.$route.path;
+        const expectedRole = this.getExpectedRoleForPath(currentPath);
+        
+        // 如果当前路径需要特定角色，但用户角色不匹配，提示用户
+        if (expectedRole && userData.role !== expectedRole) {
+          console.warn(`当前路径需要${expectedRole}角色，但用户是${userData.role}角色`);
+          // 不清除用户信息，但提示用户可能需要切换账号
+        }
+        
         this.user = userData;
         console.log('当前用户角色:', userData.role);
 
@@ -290,6 +321,36 @@ export default {
         this.user = null;
         this.userPermissions = [];
       }
+    },
+
+    // 处理localStorage变化事件（其他标签页修改了localStorage）
+    // 注意：由于现在使用sessionStorage，这个事件主要用于兼容性
+    handleStorageChange(event) {
+      if (event.key === 'user') {
+        console.log('检测到localStorage中的用户信息被其他标签页修改');
+        // 由于现在优先使用sessionStorage，其他标签页的localStorage变化不会影响当前标签页
+        // 但如果当前标签页的sessionStorage没有用户信息，则从localStorage同步
+        if (!sessionStorage.getItem('user') && event.newValue) {
+          const newUserData = JSON.parse(event.newValue);
+          sessionStorage.setItem('user', event.newValue);
+          this.user = newUserData;
+          this.loadUserPermissions();
+        }
+      }
+    },
+
+    // 根据路径获取期望的角色
+    getExpectedRoleForPath(path) {
+      if (path.includes('/admin') || path.includes('/management')) {
+        return 'admin';
+      } else if (path.includes('/teacher')) {
+        return 'teacher';
+      } else if (path.includes('/parent')) {
+        return 'parent';
+      } else if (path.includes('/child')) {
+        return 'child';
+      }
+      return null;
     },
 
     async loadUserPermissions() {
@@ -374,7 +435,7 @@ export default {
       await this.loadUserPermissions();
 
       console.log('最终用户权限:', this.userPermissions);
-      alert('注册成功！欢迎使用少儿英语学习平台');
+      this.showSuccess('注册成功！欢迎使用少儿英语学习平台', 'success');
     },
 
     // 显示登录模态框
@@ -388,7 +449,18 @@ export default {
       this.user = null;
       this.userPermissions = [];
       this.showComponentTest = false;
-      alert('已退出登录');
+      this.showSuccess('已退出登录', 'success');
+    },
+
+    // 显示成功提示消息
+    showSuccess(message, type = 'success') {
+      this.successMessage = message;
+      this.messageType = type;
+      this.showSuccessMessage = true;
+
+      setTimeout(() => {
+        this.showSuccessMessage = false;
+      }, 3000);
     },
 
     getRoleName(role) {
@@ -411,25 +483,28 @@ export default {
 
     // 幼儿功能
     startLearning(type) {
-      const typeMap = {
-        'listening': '磨耳朵听力',
-        'reading': '绘本阅读',
-        'game': '单词游戏'
+      const routeMap = {
+        'listening': '/child/listening',
+        'reading': '/child/reading',
+        'game': '/child/game'
       };
-      alert(`开始${typeMap[type] || type}学习`);
+      const route = routeMap[type];
+      if (route) {
+        this.$router.push(route);
+      }
     },
 
     // 家长功能
     viewChildProgress() {
-      alert('查看孩子学习进度');
+      this.$router.push('/parent/progress');
     },
 
     setStudyPlan() {
-      alert('设置学习计划');
+      this.$router.push('/parent/plan');
     },
 
     contactTeacher() {
-      alert('联系老师');
+      this.$router.push('/parent/contact');
     },
 
     // 老师功能
@@ -827,6 +902,108 @@ export default {
   .test-btn, .logout-btn, .login-btn, .register-btn {
     width: 100%;
     margin: 2px 0;
+  }
+}
+
+/* 成功提示消息样式 - 与对话框统一风格 */
+.success-message {
+  position: fixed;
+  top: 24px;
+  right: 24px;
+  padding: 0;
+  border-radius: 16px;
+  box-shadow: 0 8px 32px rgba(0, 0, 0, 0.15), 0 0 0 1px rgba(255, 255, 255, 0.1);
+  z-index: 5000;
+  animation: slideInRight 0.35s cubic-bezier(0.4, 0, 0.2, 1);
+  min-width: 320px;
+  max-width: 480px;
+  overflow: hidden;
+  backdrop-filter: blur(10px);
+}
+
+.success-message.success {
+  background: linear-gradient(135deg, #d4edda 0%, #c3e6cb 100%);
+  border: 1px solid rgba(40, 167, 69, 0.2);
+  color: #155724;
+}
+
+.success-message.error {
+  background: linear-gradient(135deg, #f8d7da 0%, #f5c6cb 100%);
+  border: 1px solid rgba(220, 53, 69, 0.2);
+  color: #721c24;
+}
+
+.success-message.info {
+  background: linear-gradient(135deg, #d1ecf1 0%, #bee5eb 100%);
+  border: 1px solid rgba(23, 162, 184, 0.2);
+  color: #0c5460;
+}
+
+.success-message.warning {
+  background: linear-gradient(135deg, #fff3cd 0%, #ffeaa7 100%);
+  border: 1px solid rgba(255, 193, 7, 0.2);
+  color: #856404;
+}
+
+.success-content {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 18px 22px;
+  position: relative;
+}
+
+.success-icon {
+  font-size: 22px;
+  flex-shrink: 0;
+  width: 32px;
+  height: 32px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(255, 255, 255, 0.3);
+  border-radius: 8px;
+  backdrop-filter: blur(10px);
+}
+
+.close-success {
+  background: rgba(0, 0, 0, 0.08);
+  border: none;
+  font-size: 20px;
+  cursor: pointer;
+  margin-left: auto;
+  width: 28px;
+  height: 28px;
+  border-radius: 8px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transition: all 0.25s cubic-bezier(0.4, 0, 0.2, 1);
+  color: inherit;
+  opacity: 0.7;
+  flex-shrink: 0;
+  font-weight: 300;
+  line-height: 1;
+}
+
+.close-success:hover {
+  opacity: 1;
+  background: rgba(0, 0, 0, 0.15);
+  transform: scale(1.1) rotate(90deg);
+}
+
+.close-success:active {
+  transform: scale(0.95) rotate(90deg);
+}
+
+@keyframes slideInRight {
+  from {
+    transform: translateX(400px);
+    opacity: 0;
+  }
+  to {
+    transform: translateX(0);
+    opacity: 1;
   }
 }
 </style>

@@ -19,6 +19,7 @@ import org.springframework.web.bind.annotation.*;
 import javax.servlet.http.HttpServletRequest;
 import java.time.LocalDateTime;
 import java.util.*;
+import java.util.Date;
 import java.util.stream.Collectors;
 
 @RestController
@@ -33,6 +34,18 @@ public class AdminController {
 
     @Autowired
     private SysRoleMapper sysRoleMapper;
+
+    @Autowired
+    private com.childenglish.service.FileStorageService fileStorageService;
+
+    @Autowired
+    private com.childenglish.service.OnlineUserService onlineUserService;
+
+    @Autowired
+    private com.childenglish.service.NotificationService notificationService;
+
+    @Autowired
+    private com.childenglish.mapper.FileInfoMapper fileInfoMapper;
 
     // 权限映射表 - 与你的数据库权限数据保持一致
     private static final Map<String, String> PERMISSION_NAME_MAP = new HashMap<>();
@@ -741,5 +754,450 @@ public class AdminController {
             return phone.substring(0, 3) + "****" + phone.substring(7);
         }
         return "****";
+    }
+
+    /**
+     * 获取待审核内容列表（只显示待审核状态的文件）
+     */
+    @GetMapping("/review/pending")
+    public R getPendingReviewItems(@RequestParam(required = false) String type) {
+        try {
+            List<Map<String, Object>> items = new ArrayList<>();
+            
+            System.out.println("=== 获取待审核内容 ===");
+            System.out.println("请求类型: " + type);
+            
+            // 先尝试同步文件系统中的文件到数据库
+            syncFilesToDatabase(type);
+            
+            // 修复现有记录的file_type和review_status
+            fixExistingFileRecords();
+            
+            // 从数据库查询待审核的文件（reviewStatus=0或null）
+            List<com.childenglish.entity.FileInfo> pendingFiles = fileInfoMapper.selectByReviewStatus(0, type);
+            
+            System.out.println("查询到待审核文件数量: " + (pendingFiles != null ? pendingFiles.size() : 0));
+            
+            for (com.childenglish.entity.FileInfo fileInfo : pendingFiles) {
+                System.out.println("文件信息: fileName=" + fileInfo.getFileName() + 
+                    ", fileType=" + fileInfo.getFileType() + 
+                    ", reviewStatus=" + fileInfo.getReviewStatus());
+                Map<String, Object> file = new HashMap<>();
+                file.put("id", fileInfo.getId());
+                file.put("fileName", fileInfo.getFileName());
+                file.put("originalName", fileInfo.getOriginalName());
+                file.put("displayName", fileInfo.getOriginalName() != null ? 
+                    fileInfo.getOriginalName() : fileInfo.getFileName());
+                file.put("size", fileInfo.getFileSize());
+                file.put("uploadTime", fileInfo.getUploadTime() != null ? fileInfo.getUploadTime().getTime() : System.currentTimeMillis());
+                file.put("type", fileInfo.getFileType());
+                file.put("uploadUser", fileInfo.getUploadUser() != null ? fileInfo.getUploadUser() : "未知");
+                file.put("reviewStatus", fileInfo.getReviewStatus() != null ? fileInfo.getReviewStatus() : 0);
+                items.add(file);
+            }
+            
+            Map<String, Object> data = new HashMap<>();
+            data.put("items", items);
+            return R.ok("获取待审核内容成功").data(data);
+        } catch (Exception e) {
+            System.err.println("获取待审核内容失败: " + e.getMessage());
+            e.printStackTrace();
+            return R.error("获取待审核内容失败: " + e.getMessage());
+        }
+    }
+
+    /**
+     * 修复现有记录的file_type和review_status
+     */
+    private void fixExistingFileRecords() {
+        try {
+            // 查询所有文件
+            List<com.childenglish.entity.FileInfo> allFiles = fileInfoMapper.selectAll(null);
+            
+            for (com.childenglish.entity.FileInfo fileInfo : allFiles) {
+                boolean needUpdate = false;
+                String newFileType = fileInfo.getFileType();
+                Integer newReviewStatus = fileInfo.getReviewStatus();
+                
+                // 如果file_type是"document"或为空，尝试修复
+                if (fileInfo.getFileType() == null || fileInfo.getFileType().isEmpty() || "document".equals(fileInfo.getFileType())) {
+                    String originalName = fileInfo.getOriginalName();
+                    String fileName = fileInfo.getFileName();
+                    String nameToCheck = originalName != null ? originalName : fileName;
+                    
+                    if (nameToCheck != null && nameToCheck.contains(".")) {
+                        String extension = nameToCheck.substring(nameToCheck.lastIndexOf('.') + 1).toLowerCase();
+                        if (Arrays.asList("pdf", "ppt", "pptx", "doc", "docx", "txt").contains(extension)) {
+                            newFileType = "courseware";
+                            needUpdate = true;
+                        } else if (Arrays.asList("jpg", "jpeg", "png", "gif").contains(extension)) {
+                            newFileType = "picturebook";
+                            needUpdate = true;
+                        } else {
+                            // 无法判断，默认设为courseware
+                            newFileType = "courseware";
+                            needUpdate = true;
+                        }
+                    } else {
+                        // 无法判断扩展名，默认设为courseware
+                        newFileType = "courseware";
+                        needUpdate = true;
+                    }
+                }
+                
+                // 如果review_status为NULL，设置为0（待审核）
+                if (fileInfo.getReviewStatus() == null) {
+                    newReviewStatus = 0;
+                    needUpdate = true;
+                }
+                
+                // 如果需要更新，执行更新
+                if (needUpdate) {
+                    fileInfoMapper.updateFileTypeAndReviewStatus(fileInfo.getFileName(), newFileType, newReviewStatus);
+                    System.out.println("修复文件记录: fileName=" + fileInfo.getFileName() + 
+                        ", fileType=" + newFileType + ", reviewStatus=" + newReviewStatus);
+                }
+            }
+        } catch (Exception e) {
+            System.err.println("修复现有文件记录失败: " + e.getMessage());
+            e.printStackTrace();
+        }
+    }
+
+    /**
+     * 同步文件系统中的文件到数据库
+     */
+    private void syncFilesToDatabase(String type) {
+        try {
+            // 从文件系统获取文件列表
+            List<Map<String, Object>> fileSystemFiles = fileStorageService.getFileListFromFileSystem(type);
+            
+            for (Map<String, Object> fileMap : fileSystemFiles) {
+                String fileName = (String) fileMap.get("fileName");
+                
+                // 检查数据库中是否已存在该文件
+                com.childenglish.entity.FileInfo existingFile = fileInfoMapper.selectByFileName(fileName);
+                
+                if (existingFile == null) {
+                    // 文件不存在于数据库，创建新记录
+                    com.childenglish.entity.FileInfo fileInfo = new com.childenglish.entity.FileInfo();
+                    fileInfo.setFileName(fileName);
+                    fileInfo.setOriginalName((String) fileMap.get("originalName"));
+                    fileInfo.setFileSize((Long) fileMap.get("size"));
+                    fileInfo.setFileType((String) fileMap.get("type"));
+                    fileInfo.setMimeType((String) fileMap.get("mimeType"));
+                    fileInfo.setStatus(2); // 合并完成
+                    fileInfo.setReviewStatus(0); // 待审核
+                    fileInfo.setChunked(0);
+                    
+                    // 设置上传时间
+                    Long uploadTime = (Long) fileMap.get("uploadTime");
+                    if (uploadTime != null) {
+                        fileInfo.setUploadTime(new Date(uploadTime));
+                        fileInfo.setCompleteTime(new Date(uploadTime));
+                    } else {
+                        fileInfo.setUploadTime(new Date());
+                        fileInfo.setCompleteTime(new Date());
+                    }
+                    
+                    // 尝试从文件名推断文件类型
+                    if (fileInfo.getFileType() == null || fileInfo.getFileType().isEmpty() || "document".equals(fileInfo.getFileType())) {
+                        String originalName = fileInfo.getOriginalName();
+                        String nameToCheck = originalName != null ? originalName : fileName;
+                        
+                        if (nameToCheck != null && nameToCheck.contains(".")) {
+                            String extension = nameToCheck.substring(nameToCheck.lastIndexOf('.') + 1).toLowerCase();
+                            if (Arrays.asList("pdf", "ppt", "pptx", "doc", "docx", "txt").contains(extension)) {
+                                fileInfo.setFileType("courseware");
+                            } else if (Arrays.asList("jpg", "jpeg", "png", "gif").contains(extension)) {
+                                fileInfo.setFileType("picturebook");
+                            } else if ("document".equals(fileInfo.getFileType())) {
+                                // 如果fileType是"document"，默认改为"courseware"
+                                fileInfo.setFileType("courseware");
+                            }
+                        } else if ("document".equals(fileInfo.getFileType())) {
+                            // 如果fileType是"document"但无法判断扩展名，默认改为"courseware"
+                            fileInfo.setFileType("courseware");
+                        }
+                    }
+                    
+                    fileInfoMapper.insert(fileInfo);
+                    System.out.println("同步文件到数据库: " + fileName);
+                }
+            }
+        } catch (Exception e) {
+            System.err.println("同步文件到数据库失败: " + e.getMessage());
+            // 同步失败不影响查询结果
+        }
+    }
+
+    /**
+     * 审核通过
+     */
+    @PostMapping("/review/approve")
+    public R approveContent(@RequestBody Map<String, Object> request, HttpServletRequest httpRequest) {
+        try {
+            String fileName = (String) request.get("fileName");
+            String type = (String) request.get("type");
+            
+            if (fileName == null || fileName.isEmpty()) {
+                return R.error("文件名不能为空");
+            }
+            
+            // 获取当前登录的管理员用户名
+            String reviewer = getCurrentUsername(httpRequest);
+            
+            // 更新文件的审核状态为已通过(1)
+            Date reviewTime = new Date();
+            System.out.println("=== 审核通过操作 ===");
+            System.out.println("fileName: " + fileName);
+            System.out.println("reviewStatus: 1 (已通过)");
+            System.out.println("reviewer: " + reviewer);
+            
+            int updateCount = fileInfoMapper.updateReviewStatus(fileName, 1, null, reviewer, reviewTime);
+            
+            System.out.println("更新记录数: " + updateCount);
+            
+            if (updateCount == 0) {
+                return R.error("文件不存在或更新失败");
+            }
+            
+            // 验证更新是否成功
+            com.childenglish.entity.FileInfo updatedFile = fileInfoMapper.selectByFileName(fileName);
+            if (updatedFile != null) {
+                System.out.println("更新后验证: fileName=" + updatedFile.getFileName() + 
+                    ", reviewStatus=" + updatedFile.getReviewStatus() + 
+                    ", reviewer=" + updatedFile.getReviewer());
+            }
+            
+            // 获取文件信息，查找上传用户
+            com.childenglish.entity.FileInfo fileInfo = fileInfoMapper.selectByFileName(fileName);
+            if (fileInfo != null && fileInfo.getUploadUser() != null) {
+                // 查找上传用户的ID
+                try {
+                    SysUser uploadUser = sysUserMapper.findByUsername(fileInfo.getUploadUser());
+                    if (uploadUser != null) {
+                        // 发送审核通过通知
+                        notificationService.sendReviewApprovedNotification(
+                            uploadUser.getId(), 
+                            fileInfo.getOriginalName() != null ? fileInfo.getOriginalName() : fileName,
+                            fileInfo.getFileType() != null ? fileInfo.getFileType() : type
+                        );
+                    }
+                } catch (Exception e) {
+                    System.err.println("发送通知失败: " + e.getMessage());
+                    // 通知发送失败不影响审核结果
+                }
+            }
+            
+            Map<String, Object> data = new HashMap<>();
+            data.put("fileName", fileName);
+            data.put("type", type);
+            data.put("status", "approved");
+            data.put("reviewer", reviewer);
+            data.put("reviewTime", reviewTime);
+            
+            return R.ok("审核通过成功").data(data);
+        } catch (Exception e) {
+            System.err.println("审核失败: " + e.getMessage());
+            e.printStackTrace();
+            return R.error("审核失败: " + e.getMessage());
+        }
+    }
+
+    /**
+     * 审核拒绝
+     */
+    @PostMapping("/review/reject")
+    public R rejectContent(@RequestBody Map<String, Object> request, HttpServletRequest httpRequest) {
+        try {
+            String fileName = (String) request.get("fileName");
+            String type = (String) request.get("type");
+            String reason = (String) request.get("reason");
+            
+            if (fileName == null || fileName.isEmpty()) {
+                return R.error("文件名不能为空");
+            }
+            
+            // 获取当前登录的管理员用户名
+            String reviewer = getCurrentUsername(httpRequest);
+            
+            // 更新文件的审核状态为已拒绝(2)
+            Date reviewTime = new Date();
+            int updateCount = fileInfoMapper.updateReviewStatus(fileName, 2, reason, reviewer, reviewTime);
+            
+            if (updateCount == 0) {
+                return R.error("文件不存在或更新失败");
+            }
+            
+            // 获取文件信息，查找上传用户
+            com.childenglish.entity.FileInfo fileInfo = fileInfoMapper.selectByFileName(fileName);
+            if (fileInfo != null && fileInfo.getUploadUser() != null) {
+                // 查找上传用户的ID
+                try {
+                    SysUser uploadUser = sysUserMapper.findByUsername(fileInfo.getUploadUser());
+                    if (uploadUser != null) {
+                        // 发送审核拒绝通知
+                        notificationService.sendReviewRejectedNotification(
+                            uploadUser.getId(), 
+                            fileInfo.getOriginalName() != null ? fileInfo.getOriginalName() : fileName,
+                            fileInfo.getFileType() != null ? fileInfo.getFileType() : type,
+                            reason
+                        );
+                    }
+                } catch (Exception e) {
+                    System.err.println("发送通知失败: " + e.getMessage());
+                    // 通知发送失败不影响审核结果
+                }
+            }
+            
+            Map<String, Object> data = new HashMap<>();
+            data.put("fileName", fileName);
+            data.put("type", type);
+            data.put("status", "rejected");
+            data.put("reason", reason);
+            data.put("reviewer", reviewer);
+            data.put("reviewTime", reviewTime);
+            
+            return R.ok("已拒绝该内容").data(data);
+        } catch (Exception e) {
+            System.err.println("操作失败: " + e.getMessage());
+            e.printStackTrace();
+            return R.error("操作失败: " + e.getMessage());
+        }
+    }
+
+    /**
+     * 获取当前登录用户名
+     */
+    private String getCurrentUsername(HttpServletRequest request) {
+        try {
+            // 从请求头或session中获取用户名
+            String token = request.getHeader("Authorization");
+            if (token != null && token.startsWith("Bearer ")) {
+                token = token.substring(7);
+                // 这里应该解析JWT token获取用户名
+                // 暂时返回"管理员"
+            }
+            return "管理员";
+        } catch (Exception e) {
+            return "管理员";
+        }
+    }
+
+    /**
+     * 获取数据监控信息
+     */
+    @GetMapping("/monitor/data")
+    public R getMonitorData() {
+        try {
+            Map<String, Object> data = new HashMap<>();
+            
+            // 用户统计
+            List<SysUser> allUsers = sysUserMapper.findAll();
+            data.put("totalUsers", allUsers.size());
+            
+            // 在线用户数
+            data.put("onlineUsers", onlineUserService.getOnlineUserCount());
+            
+            // 文件统计
+            List<Map<String, Object>> coursewares = fileStorageService.getFileList("courseware");
+            List<Map<String, Object>> picturebooks = fileStorageService.getFileList("picturebook");
+            
+            data.put("totalCoursewares", coursewares.size());
+            data.put("totalPicturebooks", picturebooks.size());
+            
+            // 审核统计 - 直接从数据库查询，确保与审核界面一致
+            int approvedCount = 0;
+            int pendingCount = 0;
+            int rejectedCount = 0;
+            
+            try {
+                // 查询所有文件（不限制审核状态）
+                List<com.childenglish.entity.FileInfo> allFiles = fileInfoMapper.selectAll(null);
+                
+                System.out.println("=== 统计审核数据 ===");
+                System.out.println("查询到文件总数: " + (allFiles != null ? allFiles.size() : 0));
+                
+                for (com.childenglish.entity.FileInfo fileInfo : allFiles) {
+                    Integer reviewStatus = fileInfo.getReviewStatus();
+                    System.out.println("文件: " + fileInfo.getFileName() + 
+                        ", fileType: " + fileInfo.getFileType() + 
+                        ", reviewStatus: " + reviewStatus);
+                    
+                    if (reviewStatus == null || reviewStatus == 0) {
+                        pendingCount++;
+                    } else if (reviewStatus == 1) {
+                        approvedCount++;
+                    } else if (reviewStatus == 2) {
+                        rejectedCount++;
+                    }
+                }
+                
+                System.out.println("统计结果: 待审核=" + pendingCount + 
+                    ", 已通过=" + approvedCount + 
+                    ", 已拒绝=" + rejectedCount);
+            } catch (Exception e) {
+                System.err.println("统计审核数据失败: " + e.getMessage());
+                // 如果数据库查询失败，回退到文件列表统计
+                List<Map<String, Object>> allFiles = new ArrayList<>();
+                allFiles.addAll(coursewares);
+                allFiles.addAll(picturebooks);
+                
+                for (Map<String, Object> file : allFiles) {
+                    Integer reviewStatus = (Integer) file.get("reviewStatus");
+                    if (reviewStatus == null || reviewStatus == 0) {
+                        pendingCount++;
+                    } else if (reviewStatus == 1) {
+                        approvedCount++;
+                    } else if (reviewStatus == 2) {
+                        rejectedCount++;
+                    }
+                }
+            }
+            
+            data.put("approvedContent", approvedCount);
+            data.put("pendingReview", pendingCount);
+            data.put("rejectedContent", rejectedCount);
+            
+            System.out.println("=== 返回给前端的数据 ===");
+            System.out.println("approvedContent: " + approvedCount);
+            System.out.println("pendingReview: " + pendingCount);
+            System.out.println("rejectedContent: " + rejectedCount);
+            System.out.println("完整data对象: " + data);
+            
+            // 用户角色分布
+            Map<String, Integer> roleCountMap = new HashMap<>();
+            for (SysUser user : allUsers) {
+                String role = user.getRole();
+                roleCountMap.put(role, roleCountMap.getOrDefault(role, 0) + 1);
+            }
+            
+            List<Map<String, Object>> roleDistribution = new ArrayList<>();
+            Map<String, String> roleNameMap = new HashMap<>();
+            roleNameMap.put("admin", "管理员");
+            roleNameMap.put("teacher", "教师");
+            roleNameMap.put("parent", "家长");
+            roleNameMap.put("child", "学生");
+            
+            int totalUsersForDistribution = allUsers.size();
+            for (Map.Entry<String, Integer> entry : roleCountMap.entrySet()) {
+                Map<String, Object> roleStat = new HashMap<>();
+                roleStat.put("role", entry.getKey());
+                roleStat.put("roleName", roleNameMap.getOrDefault(entry.getKey(), entry.getKey()));
+                roleStat.put("count", entry.getValue());
+                roleStat.put("percentage", totalUsersForDistribution > 0 ? 
+                    Math.round((entry.getValue() * 100.0 / totalUsersForDistribution)) : 0);
+                roleDistribution.add(roleStat);
+            }
+            
+            data.put("roleDistribution", roleDistribution);
+            
+            return R.ok("获取监控数据成功").data(data);
+        } catch (Exception e) {
+            System.err.println("获取监控数据失败: " + e.getMessage());
+            e.printStackTrace();
+            return R.error("获取监控数据失败: " + e.getMessage());
+        }
     }
 }

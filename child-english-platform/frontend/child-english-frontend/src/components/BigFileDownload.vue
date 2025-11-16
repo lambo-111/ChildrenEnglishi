@@ -188,7 +188,7 @@
 
 <script>
 import { fileService } from '@/services/fileService';
-import { downloadManager } from '@/utils/downloadManager';
+import { chunkManager } from '@/router/chunkManager';
 
 export default {
   name: 'BigFileDownload',
@@ -295,7 +295,7 @@ export default {
           this.downloadList.push(file);
         }
 
-        const downloadItem = await downloadManager.downloadFile(
+        const downloadItem = await chunkManager.downloadFile(
           file.name,
           file.url || `/file/download/${file.name}`,
           {
@@ -322,21 +322,21 @@ export default {
     pauseDownload(file) {
       file.downloading = false;
       file.paused = true;
-      downloadManager.pauseDownload(file.downloadId);
+      chunkManager.pauseDownload(file.downloadId);
     },
 
     // 继续下载
     resumeDownload(file) {
       file.downloading = true;
       file.paused = false
-      downloadManager.resumeDownload(file.downloadId);
+      chunkManager.resumeDownload(file.downloadId);
     },
 
         cancelDownload(file) {
           file.downloading = false;
           file.paused = false;
           file.progress = 0;
-          downloadManager.cancelDownload(file.downloadId);
+          chunkManager.cancelDownload(file.downloadId);
 
           // 从下载列表移除
           const index = this.downloadList.findIndex(d => d.id === file.id);

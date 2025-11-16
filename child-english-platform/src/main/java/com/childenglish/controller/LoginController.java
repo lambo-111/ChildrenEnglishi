@@ -5,6 +5,7 @@ import com.childenglish.entity.SysRolePermission;
 import com.childenglish.mapper.SysUserMapper;
 import com.childenglish.mapper.SysRolePermissionMapper;
 import com.childenglish.controller.CaptchaController;
+import com.childenglish.service.OnlineUserService;
 import com.childenglish.utils.DataEncryptionUtils;
 import com.childenglish.utils.JwtUtil;
 import com.childenglish.utils.PasswordEncoderUtil;
@@ -39,6 +40,9 @@ public class LoginController {
 
     @Autowired
     private CaptchaController captchaController;
+
+    @Autowired
+    private OnlineUserService onlineUserService;
 
     /**
      * 处理GET请求到/login端点（用于直接访问时提供提示）
@@ -110,13 +114,23 @@ public class LoginController {
                 // 生成JWT Token
                 String token = jwtUtil.generateToken(user.getId(), user.getUsername(), user.getRole());
                 
+                // 记录用户在线状态（支持多人同时登录）
+                String sessionId = session.getId();
+                onlineUserService.recordUserLogin(user.getId(), user.getUsername(), 
+                    user.getRole(), sessionId, ipAddress, userAgent);
+                
                 // 登录成功，返回用户信息和token（邮箱和手机号脱敏处理）
                 Map<String, Object> userInfo = convertUserToSafeMap(user);
                 Map<String, Object> data = new HashMap<>();
                 data.put("user", userInfo);
                 data.put("token", token);
+                
+                // 添加用户会话数量信息
+                int sessionCount = onlineUserService.getUserSessionCount(user.getId());
+                data.put("sessionCount", sessionCount);
 
-                System.out.println("登录成功: " + user.getUsername() + " - 角色: " + user.getRole());
+                System.out.println("登录成功: " + user.getUsername() + " - 角色: " + user.getRole() + 
+                    " - 当前会话数: " + sessionCount);
                 
                 // 记录登录成功日志
                 SecurityAuditLogger.logLogin(user.getUsername(), true, ipAddress, userAgent);
@@ -225,6 +239,73 @@ public class LoginController {
             return phone.substring(0, 3) + "****" + phone.substring(7);
         }
         return "****";
+    }
+
+    /**
+     * 用户登出
+     */
+    @PostMapping("/logout")
+    public R logout(HttpServletRequest httpRequest, HttpSession session) {
+        try {
+            String sessionId = session.getId();
+            onlineUserService.recordUserLogout(sessionId);
+            session.invalidate();
+            return R.ok("登出成功");
+        } catch (Exception e) {
+            System.err.println("登出失败: " + e.getMessage());
+            return R.error("登出失败: " + e.getMessage());
+        }
+    }
+
+    /**
+     * 获取所有在线用户列表（管理员功能）
+     */
+    @GetMapping("/admin/online-users")
+    public R getOnlineUsers() {
+        try {
+            List<Map<String, Object>> onlineUsers = onlineUserService.getAllOnlineUsers();
+            Map<String, Object> data = new HashMap<>();
+            data.put("onlineUsers", onlineUsers);
+            data.put("totalCount", onlineUsers.size());
+            return R.ok("获取在线用户列表成功").data(data);
+        } catch (Exception e) {
+            System.err.println("获取在线用户列表失败: " + e.getMessage());
+            return R.error("获取在线用户列表失败: " + e.getMessage());
+        }
+    }
+
+    /**
+     * 获取在线用户总数
+     */
+    @GetMapping("/admin/online-users/count")
+    public R getOnlineUserCount() {
+        try {
+            int count = onlineUserService.getOnlineUserCount();
+            Map<String, Object> data = new HashMap<>();
+            data.put("count", count);
+            return R.ok("获取在线用户总数成功").data(data);
+        } catch (Exception e) {
+            System.err.println("获取在线用户总数失败: " + e.getMessage());
+            return R.error("获取在线用户总数失败: " + e.getMessage());
+        }
+    }
+
+    /**
+     * 获取指定用户的所有会话信息
+     */
+    @GetMapping("/admin/user/{userId}/sessions")
+    public R getUserSessions(@PathVariable Long userId) {
+        try {
+            List<Map<String, Object>> sessions = onlineUserService.getUserSessions(userId);
+            Map<String, Object> data = new HashMap<>();
+            data.put("userId", userId);
+            data.put("sessions", sessions);
+            data.put("sessionCount", sessions.size());
+            return R.ok("获取用户会话信息成功").data(data);
+        } catch (Exception e) {
+            System.err.println("获取用户会话信息失败: " + e.getMessage());
+            return R.error("获取用户会话信息失败: " + e.getMessage());
+        }
     }
 
     /**

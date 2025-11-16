@@ -1,4 +1,4 @@
-import { childEnglishApi } from './childEnglishApi';
+import { childEnglishApi } from '@/api/childEnglishApi';
 
 /**
  * 分片管理器 - 管理大文件的分片上传和下载
@@ -195,12 +195,31 @@ class ChunkManager {
   /**
    * 合并分片
    */
-  async mergeChunks(uploadTask) {
+  async mergeChunks(uploadTask, options = {}) {
     try {
+      // 获取当前用户信息
+      const userData = localStorage.getItem('user');
+      const user = userData ? JSON.parse(userData) : null;
+      const uploadUser = user ? user.username : null;
+
+      // 根据文件扩展名判断文件类型
+      const fileName = uploadTask.file.name;
+      const extension = fileName.substring(fileName.lastIndexOf('.') + 1).toLowerCase();
+      let fileType = options.fileType || null;
+      if (!fileType) {
+        if (['pdf', 'ppt', 'pptx', 'doc', 'docx', 'txt'].includes(extension)) {
+          fileType = 'courseware';
+        } else if (['jpg', 'jpeg', 'png', 'gif', 'pdf'].includes(extension)) {
+          fileType = 'picturebook';
+        }
+      }
+
       const response = await childEnglishApi.mergeChunks({
         fileMd5: uploadTask.fileMd5,
         fileName: uploadTask.file.name,
-        totalChunks: uploadTask.totalChunks
+        totalChunks: uploadTask.totalChunks,
+        uploadUser: uploadUser,
+        fileType: fileType
       });
 
       return response.data;

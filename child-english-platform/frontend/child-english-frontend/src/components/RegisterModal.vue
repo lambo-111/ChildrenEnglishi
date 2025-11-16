@@ -901,7 +901,10 @@ export default {
               }
             }
 
-            localStorage.setItem('user', JSON.stringify(user))
+            // 同时保存到sessionStorage和localStorage
+            const userData = JSON.stringify(user);
+            sessionStorage.setItem('user', userData); // 当前标签页专用
+            localStorage.setItem('user', userData);    // 全局备份
             this.$emit('register-success', user)
 
             setTimeout(() => this.closeModal(), 3000)
@@ -944,7 +947,10 @@ export default {
               phone: this.formData.phone
             }
 
-            localStorage.setItem('user', JSON.stringify(user))
+            // 同时保存到sessionStorage和localStorage
+            const userData = JSON.stringify(user);
+            sessionStorage.setItem('user', userData); // 当前标签页专用
+            localStorage.setItem('user', userData);    // 全局备份
             this.$emit('register-success', user)
 
             setTimeout(() => this.closeModal(), 3000)

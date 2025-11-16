@@ -427,12 +427,273 @@
       </div>
     </div>
 
+    <!-- 内容审核 -->
+    <div v-if="activeTab === 'review'" class="tab-content">
+      <div class="section-header">
+        <h3>📋 内容审核</h3>
+        <div class="review-filters">
+          <button 
+            :class="['filter-btn', { active: reviewType === 'courseware' }]"
+            @click="reviewType = 'courseware'"
+          >
+            📄 课件审核
+          </button>
+          <button 
+            :class="['filter-btn', { active: reviewType === 'picturebook' }]"
+            @click="reviewType = 'picturebook'"
+          >
+            📚 绘本审核
+          </button>
+        </div>
+      </div>
+
+      <div class="review-content">
+        <div v-if="reviewType === 'courseware'" class="content-list">
+          <div class="content-card" v-for="item in pendingReviewItems" :key="item.id">
+            <div class="content-header">
+              <h3>{{ item.displayName || item.name || item.originalName || item.fileName }}</h3>
+              <span class="content-meta">
+                大小: {{ formatFileSize(item.size) }} | 上传时间: {{ formatDate(item.uploadTime) }} | 
+                上传者: {{ item.uploader || '未知' }}
+              </span>
+            </div>
+            <div class="content-actions">
+              <button class="btn-secondary" @click="previewItem(item)">👁️ 预览</button>
+              <button class="btn-success" @click="approveItem(item)">✅ 通过</button>
+              <button class="btn-danger" @click="rejectItem(item)">❌ 拒绝</button>
+            </div>
+          </div>
+          <div v-if="pendingReviewItems.length === 0 && !loadingReview" class="empty-state">
+            <p>暂无待审核内容</p>
+          </div>
+        </div>
+
+        <div v-if="reviewType === 'picturebook'" class="content-list">
+          <div class="content-card" v-for="item in pendingReviewItems" :key="item.id">
+            <div class="content-header">
+              <h3>{{ item.displayName || item.name || item.originalName || item.fileName }}</h3>
+              <span class="content-meta">
+                大小: {{ formatFileSize(item.size) }} | 上传时间: {{ formatDate(item.uploadTime) }} | 
+                上传者: {{ item.uploader || '未知' }}
+              </span>
+            </div>
+            <div class="content-actions">
+              <button class="btn-secondary" @click="previewItem(item)">👁️ 预览</button>
+              <button class="btn-success" @click="approveItem(item)">✅ 通过</button>
+              <button class="btn-danger" @click="rejectItem(item)">❌ 拒绝</button>
+            </div>
+          </div>
+          <div v-if="pendingReviewItems.length === 0 && !loadingReview" class="empty-state">
+            <p>暂无待审核内容</p>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- 数据监控 -->
+    <div v-if="activeTab === 'monitor'" class="tab-content">
+      <div class="section-header">
+        <h3>📊 数据监控</h3>
+        <button class="btn-primary" @click="refreshMonitorData">🔄 刷新数据</button>
+      </div>
+
+      <div class="monitor-grid">
+        <div class="stat-card">
+          <div class="stat-icon">👥</div>
+          <div class="stat-info">
+            <h4>用户总数</h4>
+            <p class="stat-value">{{ monitorData.totalUsers || 0 }}</p>
+          </div>
+        </div>
+        <div class="stat-card clickable" @click="viewFiles('courseware')" title="点击查看课件列表">
+          <div class="stat-icon">📄</div>
+          <div class="stat-info">
+            <h4>课件总数</h4>
+            <p class="stat-value">{{ monitorData.totalCoursewares || 0 }}</p>
+          </div>
+        </div>
+        <div class="stat-card clickable" @click="viewFiles('picturebook')" title="点击查看绘本列表">
+          <div class="stat-icon">📚</div>
+          <div class="stat-info">
+            <h4>绘本总数</h4>
+            <p class="stat-value">{{ monitorData.totalPicturebooks || 0 }}</p>
+          </div>
+        </div>
+        <div class="stat-card">
+          <div class="stat-icon">✅</div>
+          <div class="stat-info">
+            <h4>已审核内容</h4>
+            <p class="stat-value">{{ monitorData.approvedContent || 0 }}</p>
+          </div>
+        </div>
+        <div class="stat-card">
+          <div class="stat-icon">⏳</div>
+          <div class="stat-info">
+            <h4>待审核内容</h4>
+            <p class="stat-value">{{ monitorData.pendingReview || 0 }}</p>
+          </div>
+        </div>
+        <div class="stat-card">
+          <div class="stat-icon">🌐</div>
+          <div class="stat-info">
+            <h4>在线用户</h4>
+            <p class="stat-value">{{ monitorData.onlineUsers || 0 }}</p>
+          </div>
+        </div>
+      </div>
+
+      <div class="monitor-charts">
+        <div class="chart-card">
+          <h4>用户角色分布</h4>
+          <div class="role-distribution">
+            <div v-for="role in monitorData.roleDistribution" :key="role.role" class="role-stat">
+              <span class="role-name">{{ role.roleName }}</span>
+              <div class="progress-bar">
+                <div class="progress-fill" :style="{ width: role.percentage + '%' }"></div>
+              </div>
+              <span class="role-count">{{ role.count }}</span>
+            </div>
+          </div>
+        </div>
+
+        <div class="chart-card">
+          <h4>内容审核统计</h4>
+          <div class="review-stats">
+            <div class="review-stat-item">
+              <span class="stat-label">待审核:</span>
+              <span class="stat-number">{{ monitorData.pendingReview || 0 }}</span>
+            </div>
+            <div class="review-stat-item">
+              <span class="stat-label">已通过:</span>
+              <span class="stat-number success">{{ monitorData.approvedContent || 0 }}</span>
+            </div>
+            <div class="review-stat-item">
+              <span class="stat-label">已拒绝:</span>
+              <span class="stat-number danger">{{ monitorData.rejectedContent || 0 }}</span>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
     <!-- 成功提示 -->
     <div v-if="showSuccessMessage" class="success-message" :class="messageType">
       <div class="success-content">
         <span class="success-icon">{{ messageIcon }}</span>
         <span>{{ successMessage }}</span>
         <button class="close-success" @click="showSuccessMessage = false">×</button>
+      </div>
+    </div>
+
+    <!-- 自定义确认对话框 -->
+    <div v-if="showConfirmDialog" class="custom-dialog-overlay confirm-dialog-overlay" @click="closeConfirmDialog">
+      <div class="custom-dialog confirm-dialog" @click.stop>
+        <div class="dialog-header">
+          <div class="dialog-icon" :class="confirmDialogConfig.type">
+            <span v-if="confirmDialogConfig.type === 'info'">ℹ️</span>
+            <span v-else-if="confirmDialogConfig.type === 'warning'">⚠️</span>
+            <span v-else-if="confirmDialogConfig.type === 'danger'">⚠️</span>
+            <span v-else>ℹ️</span>
+          </div>
+          <h3 class="dialog-title">{{ confirmDialogConfig.title }}</h3>
+        </div>
+        <div class="dialog-body">
+          <p class="dialog-message">{{ confirmDialogConfig.message }}</p>
+        </div>
+        <div class="dialog-footer">
+          <button class="dialog-btn dialog-btn-cancel" @click="closeConfirmDialog">
+            {{ confirmDialogConfig.cancelText }}
+          </button>
+          <button 
+            class="dialog-btn dialog-btn-confirm" 
+            :class="confirmDialogConfig.type"
+            @click="handleConfirm"
+          >
+            {{ confirmDialogConfig.confirmText }}
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <!-- 文件列表对话框 -->
+    <div v-if="showFileListDialog" class="custom-dialog-overlay file-list-overlay" @click="closeFileListDialog">
+      <div class="custom-dialog file-list-dialog" @click.stop>
+        <div class="dialog-header">
+          <div class="dialog-icon info">
+            <span>{{ currentFileType === 'courseware' ? '📄' : '📚' }}</span>
+          </div>
+          <h3 class="dialog-title">{{ currentFileType === 'courseware' ? '课件列表' : '绘本列表' }}</h3>
+          <button class="dialog-close" @click="closeFileListDialog">×</button>
+        </div>
+        <div class="dialog-body file-list-body">
+          <div v-if="loadingFiles" class="loading-state">
+            <p>加载中...</p>
+          </div>
+          <div v-else-if="fileList.length === 0" class="empty-state">
+            <p>暂无{{ currentFileType === 'courseware' ? '课件' : '绘本' }}</p>
+          </div>
+          <div v-else class="file-list">
+            <div v-for="file in fileList" :key="file.fileName || file.id" class="file-item" @click.stop>
+              <div class="file-info">
+                <h4 class="file-name">{{ file.displayName || file.originalName || file.fileName }}</h4>
+                <div class="file-meta">
+                  <span>大小: {{ formatFileSize(file.size) }}</span>
+                  <span>上传时间: {{ formatDate(file.uploadTime) }}</span>
+                  <span v-if="file.uploadUser">上传用户: {{ file.uploadUser }}</span>
+                  <span class="review-status" :class="getReviewStatusClass(file.reviewStatus)">
+                    {{ getReviewStatusText(file.reviewStatus) }}
+                  </span>
+                </div>
+              </div>
+              <div class="file-actions">
+                <button class="btn-secondary" @click.stop="previewFile(file)">
+                  👁️ 预览
+                </button>
+                <button class="btn-secondary" @click.stop="downloadFile(file)">
+                  ⬇️ 下载
+                </button>
+                <button class="btn-danger" @click.stop="deleteFile(file)">
+                  🗑️ 删除
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- 自定义输入对话框 -->
+    <div v-if="showInputDialog" class="custom-dialog-overlay" @click="closeInputDialog">
+      <div class="custom-dialog custom-input-dialog" @click.stop>
+        <div class="dialog-header">
+          <div class="dialog-icon info">
+            <span>✏️</span>
+          </div>
+          <h3 class="dialog-title">{{ inputDialogConfig.title }}</h3>
+        </div>
+        <div class="dialog-body">
+          <p class="dialog-message" v-if="inputDialogConfig.message">{{ inputDialogConfig.message }}</p>
+          <input
+            v-model="inputDialogConfig.value"
+            type="text"
+            class="dialog-input"
+            :placeholder="inputDialogConfig.placeholder"
+            @keyup.enter="handleInputConfirm"
+            @keyup.esc="closeInputDialog"
+            ref="inputDialogInput"
+          >
+        </div>
+        <div class="dialog-footer">
+          <button class="dialog-btn dialog-btn-cancel" @click="closeInputDialog">
+            {{ inputDialogConfig.cancelText }}
+          </button>
+          <button 
+            class="dialog-btn dialog-btn-confirm info"
+            @click="handleInputConfirm"
+          >
+            {{ inputDialogConfig.confirmText }}
+          </button>
+        </div>
       </div>
     </div>
   </div>
@@ -451,7 +712,9 @@ export default {
       tabs: [
         { id: 'users', name: '用户管理' },
         { id: 'roles', name: '角色权限' },
-        { id: 'assign', name: '角色分配' }
+        { id: 'assign', name: '角色分配' },
+        { id: 'review', name: '内容审核' },
+        { id: 'monitor', name: '数据监控' }
       ],
       users: [],
       usersByRole: {
@@ -513,8 +776,60 @@ export default {
       messageType: 'success',
       testResult: '',
       rolePermissions: {},
-      showDebug: true
+      showDebug: true,
+      // 内容审核相关
+      reviewType: 'courseware',
+      pendingReviewItems: [],
+      loadingReview: false,
+      // 数据监控相关
+      monitorData: {
+        totalUsers: 0,
+        totalCoursewares: 0,
+        totalPicturebooks: 0,
+        approvedContent: 0,
+        pendingReview: 0,
+        rejectedContent: 0,
+        onlineUsers: 0,
+        roleDistribution: []
+      },
+      // 自定义对话框相关
+      showConfirmDialog: false,
+      confirmDialogConfig: {
+        title: '',
+        message: '',
+        confirmText: '确定',
+        cancelText: '取消',
+        confirmCallback: null,
+        type: 'info' // info, warning, danger
+      },
+      showInputDialog: false,
+      inputDialogConfig: {
+        title: '',
+        message: '',
+        placeholder: '',
+        confirmText: '确定',
+        cancelText: '取消',
+        confirmCallback: null,
+        value: ''
+      },
+      // 文件列表对话框相关
+      showFileListDialog: false,
+      currentFileType: 'courseware', // 'courseware' 或 'picturebook'
+      fileList: [],
+      loadingFiles: false
     };
+  },
+  watch: {
+    activeTab(newTab) {
+      if (newTab === 'review') {
+        this.loadPendingReviewItems();
+      } else if (newTab === 'monitor') {
+        this.loadMonitorData();
+      }
+    },
+    reviewType() {
+      this.loadPendingReviewItems();
+    }
   },
   computed: {
     permissionCategories() {
@@ -528,7 +843,18 @@ export default {
       return this.saveStatus.includes('成功') ? 'success' : 'error';
     },
     messageIcon() {
-      return this.messageType === 'success' ? '✅' : '❌';
+      switch (this.messageType) {
+        case 'success':
+          return '✅';
+        case 'error':
+          return '❌';
+        case 'warning':
+          return '⚠️';
+        case 'info':
+          return 'ℹ️';
+        default:
+          return '✅';
+      }
     },
     isUserFormValid() {
       if (this.editingUser) {
@@ -561,6 +887,10 @@ export default {
   async mounted() {
     await this.loadAdminData();
     await this.loadAllUsers();
+    // 如果当前在监控页面，加载监控数据
+    if (this.activeTab === 'monitor') {
+      await this.loadMonitorData();
+    }
   },
   methods: {
     async loadAdminData() {
@@ -1045,7 +1375,15 @@ export default {
     },
 
     async deleteUser(user) {
-      if (!confirm(`确定要删除用户 ${user.nickname || user.username} 吗？此操作不可恢复！`)) {
+      const confirmed = await this.showConfirm({
+        title: '删除用户',
+        message: `确定要删除用户 "${user.nickname || user.username}" 吗？此操作不可恢复！`,
+        confirmText: '删除',
+        cancelText: '取消',
+        type: 'danger'
+      });
+      
+      if (!confirmed) {
         return;
       }
 
@@ -1215,6 +1553,375 @@ export default {
     handlePermissionChange(permissionCode, checked) {
       console.log(`权限变更: ${permissionCode} -> ${checked}`);
       console.log('当前选中权限:', this.selectedPermissions);
+    },
+
+    // 内容审核相关方法
+    async loadPendingReviewItems() {
+      this.loadingReview = true;
+      try {
+        const response = await childEnglishApi.getPendingReviewItems({ type: this.reviewType });
+        if (response.code === 200) {
+          this.pendingReviewItems = response.data.items || [];
+        } else {
+          this.showSuccess('加载待审核内容失败: ' + response.message, 'error');
+        }
+      } catch (error) {
+        console.error('加载待审核内容失败:', error);
+        this.showSuccess('加载待审核内容失败: ' + error.message, 'error');
+        // 使用模拟数据
+        this.pendingReviewItems = [];
+      } finally {
+        this.loadingReview = false;
+      }
+    },
+
+    async previewItem(item) {
+      const fileName = item.fileName || item.name;
+      if (!fileName) {
+        this.showSuccess('文件名不存在', 'error');
+        return;
+      }
+      const previewUrl = `/file/preview/${encodeURIComponent(fileName)}`;
+      window.open(previewUrl, '_blank');
+    },
+
+    async approveItem(item) {
+      const confirmed = await this.showConfirm({
+        title: '审核通过',
+        message: `确定要通过审核 "${item.displayName || item.fileName}" 吗？`,
+        confirmText: '通过',
+        cancelText: '取消',
+        type: 'info'
+      });
+      
+      if (!confirmed) {
+        return;
+      }
+      
+      try {
+        const response = await childEnglishApi.approveContent({
+          id: item.id,
+          fileName: item.fileName,
+          type: this.reviewType
+        });
+        if (response.code === 200) {
+          this.showSuccess('审核通过成功');
+          await this.loadPendingReviewItems();
+          await this.loadMonitorData();
+        } else {
+          this.showSuccess('审核失败: ' + response.message, 'error');
+        }
+      } catch (error) {
+        console.error('审核失败:', error);
+        this.showSuccess('审核失败: ' + error.message, 'error');
+      }
+    },
+
+    async rejectItem(item) {
+      const reason = await this.showInput({
+        title: '拒绝审核',
+        message: '请输入拒绝原因（可选）:',
+        placeholder: '请输入拒绝原因...',
+        confirmText: '确认拒绝',
+        cancelText: '取消'
+      });
+      
+      if (reason === null) {
+        return; // 用户取消了
+      }
+      
+      try {
+        const response = await childEnglishApi.rejectContent({
+          id: item.id,
+          fileName: item.fileName,
+          type: this.reviewType,
+          reason: reason || '未提供原因'
+        });
+        if (response.code === 200) {
+          this.showSuccess('已拒绝该内容');
+          await this.loadPendingReviewItems();
+          await this.loadMonitorData();
+        } else {
+          this.showSuccess('操作失败: ' + response.message, 'error');
+        }
+      } catch (error) {
+        console.error('操作失败:', error);
+        this.showSuccess('操作失败: ' + error.message, 'error');
+      }
+    },
+
+    // 数据监控相关方法
+    async loadMonitorData() {
+      try {
+        const response = await childEnglishApi.getMonitorData();
+        console.log('=== 获取监控数据响应 ===');
+        console.log('response:', response);
+        console.log('response.data:', response.data);
+        console.log('response.data.approvedContent:', response.data?.approvedContent);
+        
+        if (response.code === 200) {
+          // response.data 是 R 对象的 data 字段，包含所有监控数据
+          if (response.data) {
+            // 合并数据，确保所有字段都被更新
+            this.monitorData = {
+              ...this.monitorData,
+              ...response.data
+            };
+            console.log('更新后的monitorData:', this.monitorData);
+            console.log('monitorData.approvedContent:', this.monitorData.approvedContent);
+            console.log('monitorData.pendingReview:', this.monitorData.pendingReview);
+            console.log('monitorData.rejectedContent:', this.monitorData.rejectedContent);
+          } else {
+            console.warn('响应数据为空');
+          }
+        } else {
+          console.error('加载监控数据失败:', response.message);
+        }
+      } catch (error) {
+        console.error('加载监控数据失败:', error);
+        // 使用模拟数据
+        this.loadMockMonitorData();
+      }
+    },
+
+    async refreshMonitorData() {
+      await this.loadMonitorData();
+      this.showSuccess('数据已刷新');
+    },
+
+    // 查看文件列表
+    async viewFiles(type) {
+      this.currentFileType = type;
+      this.showFileListDialog = true;
+      await this.loadFileList(type);
+    },
+
+    // 加载文件列表
+    async loadFileList(type) {
+      this.loadingFiles = true;
+      try {
+        const response = await childEnglishApi.getFileList({ type });
+        console.log('获取文件列表响应:', response);
+        
+        if (response.code === 200 && response.data) {
+          // 确保fileList是数组
+          if (Array.isArray(response.data)) {
+            this.fileList = response.data;
+          } else if (response.data.files && Array.isArray(response.data.files)) {
+            this.fileList = response.data.files;
+          } else if (response.data.list && Array.isArray(response.data.list)) {
+            this.fileList = response.data.list;
+          } else {
+            this.fileList = [];
+          }
+        } else {
+          this.fileList = [];
+        }
+      } catch (error) {
+        console.error('加载文件列表失败:', error);
+        this.fileList = [];
+        this.showSuccess('加载文件列表失败: ' + error.message, 'error');
+      } finally {
+        this.loadingFiles = false;
+      }
+    },
+
+    // 关闭文件列表对话框
+    closeFileListDialog() {
+      this.showFileListDialog = false;
+      this.fileList = [];
+    },
+
+    // 预览文件
+    previewFile(file) {
+      const fileName = file.fileName || file.name;
+      const previewUrl = `/file/preview/${encodeURIComponent(fileName)}`;
+      window.open(previewUrl, '_blank');
+    },
+
+    // 下载文件
+    downloadFile(file) {
+      const fileName = file.fileName || file.name;
+      const downloadUrl = `/file/download/${encodeURIComponent(fileName)}`;
+      window.open(downloadUrl, '_blank');
+    },
+
+    // 删除文件
+    async deleteFile(file) {
+      console.log('删除文件被调用:', file);
+      const fileName = file.fileName || file.name;
+      const displayName = file.displayName || file.originalName || fileName;
+      
+      console.log('准备显示确认对话框');
+      const confirmed = await this.showConfirm({
+        title: '删除文件',
+        message: `确定要删除文件 "${displayName}" 吗？此操作不可恢复！`,
+        confirmText: '删除',
+        cancelText: '取消',
+        type: 'danger'
+      });
+      
+      console.log('确认对话框返回:', confirmed);
+      
+      if (!confirmed) {
+        console.log('用户取消了删除');
+        return;
+      }
+      
+      console.log('开始删除文件:', fileName);
+      try {
+        const response = await childEnglishApi.deleteFile(fileName);
+        console.log('删除文件响应:', response);
+        if (response.code === 200) {
+          this.showSuccess('文件删除成功');
+          // 重新加载文件列表
+          await this.loadFileList(this.currentFileType);
+          // 刷新监控数据
+          await this.loadMonitorData();
+        } else {
+          this.showSuccess('删除失败: ' + (response.message || '未知错误'), 'error');
+        }
+      } catch (error) {
+        console.error('删除文件失败:', error);
+        this.showSuccess('删除文件失败: ' + error.message, 'error');
+      }
+    },
+
+    // 获取审核状态文本
+    getReviewStatusText(reviewStatus) {
+      if (reviewStatus === null || reviewStatus === undefined) {
+        return '待审核';
+      }
+      switch (reviewStatus) {
+        case 0:
+          return '待审核';
+        case 1:
+          return '已通过';
+        case 2:
+          return '已拒绝';
+        default:
+          return '未知';
+      }
+    },
+
+    // 获取审核状态样式类
+    getReviewStatusClass(reviewStatus) {
+      if (reviewStatus === null || reviewStatus === undefined) {
+        return 'status-pending';
+      }
+      switch (reviewStatus) {
+        case 0:
+          return 'status-pending';
+        case 1:
+          return 'status-approved';
+        case 2:
+          return 'status-rejected';
+        default:
+          return '';
+      }
+    },
+
+    loadMockMonitorData() {
+      // 模拟数据
+      this.monitorData = {
+        totalUsers: this.users.length,
+        totalCoursewares: 0,
+        totalPicturebooks: 0,
+        approvedContent: 0,
+        pendingReview: this.pendingReviewItems.length,
+        rejectedContent: 0,
+        onlineUsers: 0,
+        roleDistribution: [
+          { role: 'admin', roleName: '管理员', count: this.getUsersByRole('admin').length, percentage: 0 },
+          { role: 'teacher', roleName: '教师', count: this.getUsersByRole('teacher').length, percentage: 0 },
+          { role: 'parent', roleName: '家长', count: this.getUsersByRole('parent').length, percentage: 0 },
+          { role: 'child', roleName: '学生', count: this.getUsersByRole('child').length, percentage: 0 }
+        ]
+      };
+      
+      // 计算百分比
+      const total = this.monitorData.roleDistribution.reduce((sum, r) => sum + r.count, 0);
+      if (total > 0) {
+        this.monitorData.roleDistribution.forEach(r => {
+          r.percentage = Math.round((r.count / total) * 100);
+        });
+      }
+    },
+
+    formatFileSize(bytes) {
+      if (!bytes || bytes === 0) return '0 B';
+      const k = 1024;
+      const sizes = ['B', 'KB', 'MB', 'GB'];
+      const i = Math.floor(Math.log(bytes) / Math.log(k));
+      return parseFloat((bytes / Math.pow(k, i)).toFixed(2)) + ' ' + sizes[i];
+    },
+
+    // 自定义对话框方法
+    showConfirm(config) {
+      return new Promise((resolve) => {
+        console.log('showConfirm 被调用，配置:', config);
+        this.confirmDialogConfig = {
+          title: config.title || '确认',
+          message: config.message || '',
+          confirmText: config.confirmText || '确定',
+          cancelText: config.cancelText || '取消',
+          type: config.type || 'info',
+          confirmCallback: resolve
+        };
+        this.showConfirmDialog = true;
+        console.log('showConfirmDialog 设置为:', this.showConfirmDialog);
+        console.log('confirmDialogConfig:', this.confirmDialogConfig);
+      });
+    },
+
+    handleConfirm() {
+      this.showConfirmDialog = false;
+      if (this.confirmDialogConfig.confirmCallback) {
+        this.confirmDialogConfig.confirmCallback(true);
+      }
+    },
+
+    closeConfirmDialog() {
+      this.showConfirmDialog = false;
+      if (this.confirmDialogConfig.confirmCallback) {
+        this.confirmDialogConfig.confirmCallback(false);
+      }
+    },
+
+    showInput(config) {
+      return new Promise((resolve) => {
+        this.inputDialogConfig = {
+          title: config.title || '输入',
+          message: config.message || '',
+          placeholder: config.placeholder || '请输入...',
+          confirmText: config.confirmText || '确定',
+          cancelText: config.cancelText || '取消',
+          value: config.value || '',
+          confirmCallback: resolve
+        };
+        this.showInputDialog = true;
+        // 等待DOM更新后聚焦输入框
+        this.$nextTick(() => {
+          if (this.$refs.inputDialogInput) {
+            this.$refs.inputDialogInput.focus();
+          }
+        });
+      });
+    },
+
+    handleInputConfirm() {
+      const value = this.inputDialogConfig.value;
+      this.showInputDialog = false;
+      if (this.inputDialogConfig.confirmCallback) {
+        this.inputDialogConfig.confirmCallback(value);
+      }
+    },
+
+    closeInputDialog() {
+      this.showInputDialog = false;
+      if (this.inputDialogConfig.confirmCallback) {
+        this.inputDialogConfig.confirmCallback(null);
+      }
     }
   }
 };
@@ -1288,48 +1995,97 @@ export default {
 
 .success-message {
   position: fixed;
-  top: 20px;
-  right: 20px;
-  padding: 15px 20px;
-  border-radius: 8px;
-  box-shadow: 0 4px 12px rgba(0,0,0,0.1);
-  z-index: 1000;
-  animation: slideIn 0.3s ease;
+  top: 24px;
+  right: 24px;
+  padding: 0;
+  border-radius: 16px;
+  box-shadow: 0 8px 32px rgba(0, 0, 0, 0.15), 0 0 0 1px rgba(255, 255, 255, 0.1);
+  z-index: 5000;
+  animation: slideInRight 0.35s cubic-bezier(0.4, 0, 0.2, 1);
+  min-width: 320px;
+  max-width: 480px;
+  overflow: hidden;
+  backdrop-filter: blur(10px);
 }
 
 .success-message.success {
-  background: #d4edda;
-  border: 1px solid #c3e6cb;
+  background: linear-gradient(135deg, #d4edda 0%, #c3e6cb 100%);
+  border: 1px solid rgba(40, 167, 69, 0.2);
   color: #155724;
 }
 
 .success-message.error {
-  background: #f8d7da;
-  border: 1px solid #f5c6cb;
+  background: linear-gradient(135deg, #f8d7da 0%, #f5c6cb 100%);
+  border: 1px solid rgba(220, 53, 69, 0.2);
   color: #721c24;
+}
+
+.success-message.info {
+  background: linear-gradient(135deg, #d1ecf1 0%, #bee5eb 100%);
+  border: 1px solid rgba(23, 162, 184, 0.2);
+  color: #0c5460;
+}
+
+.success-message.warning {
+  background: linear-gradient(135deg, #fff3cd 0%, #ffeaa7 100%);
+  border: 1px solid rgba(255, 193, 7, 0.2);
+  color: #856404;
 }
 
 .success-content {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 14px;
+  padding: 18px 22px;
+  position: relative;
 }
 
 .success-icon {
-  font-size: 18px;
+  font-size: 22px;
+  flex-shrink: 0;
+  width: 32px;
+  height: 32px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(255, 255, 255, 0.3);
+  border-radius: 8px;
+  backdrop-filter: blur(10px);
 }
 
 .close-success {
-  background: none;
+  background: rgba(0, 0, 0, 0.08);
   border: none;
-  font-size: 18px;
+  font-size: 20px;
   cursor: pointer;
   margin-left: auto;
+  width: 28px;
+  height: 28px;
+  border-radius: 8px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transition: all 0.25s cubic-bezier(0.4, 0, 0.2, 1);
+  color: inherit;
+  opacity: 0.7;
+  flex-shrink: 0;
+  font-weight: 300;
+  line-height: 1;
 }
 
-@keyframes slideIn {
+.close-success:hover {
+  opacity: 1;
+  background: rgba(0, 0, 0, 0.15);
+  transform: scale(1.1) rotate(90deg);
+}
+
+.close-success:active {
+  transform: scale(0.95) rotate(90deg);
+}
+
+@keyframes slideInRight {
   from {
-    transform: translateX(100%);
+    transform: translateX(400px);
     opacity: 0;
   }
   to {
@@ -1337,6 +2093,7 @@ export default {
     opacity: 1;
   }
 }
+
 
 /* 其他原有样式保持不变 */
 .admin-management {
@@ -2277,5 +3034,689 @@ h2 {
     padding: 20px;
     max-width: 95%;
   }
+}
+
+/* 内容审核样式 */
+.review-filters {
+  display: flex;
+  gap: 10px;
+}
+
+.filter-btn {
+  padding: 10px 20px;
+  border: 2px solid #e0e0e0;
+  border-radius: 8px;
+  background: white;
+  cursor: pointer;
+  font-size: 14px;
+  transition: all 0.3s ease;
+}
+
+.filter-btn:hover {
+  border-color: #667eea;
+}
+
+.filter-btn.active {
+  background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+  color: white;
+  border-color: transparent;
+}
+
+.review-content {
+  margin-top: 20px;
+}
+
+.content-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(350px, 1fr));
+  gap: 20px;
+}
+
+.content-card {
+  border: 2px solid #e0e0e0;
+  border-radius: 12px;
+  padding: 20px;
+  background: white;
+  transition: all 0.3s ease;
+}
+
+.content-card:hover {
+  border-color: #667eea;
+  box-shadow: 0 4px 15px rgba(102, 126, 234, 0.2);
+}
+
+.content-header h3 {
+  margin: 0 0 10px 0;
+  color: #2c3e50;
+}
+
+.content-meta {
+  color: #7f8c8d;
+  font-size: 14px;
+  display: block;
+  margin-bottom: 15px;
+}
+
+.content-actions {
+  display: flex;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.btn-success {
+  padding: 8px 16px;
+  background: #27ae60;
+  color: white;
+  border: none;
+  border-radius: 6px;
+  cursor: pointer;
+  font-size: 14px;
+  transition: all 0.3s ease;
+}
+
+.btn-success:hover {
+  background: #229954;
+  transform: translateY(-1px);
+}
+
+/* 数据监控样式 */
+.monitor-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  gap: 20px;
+  margin-bottom: 30px;
+}
+
+.stat-card {
+  background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+  border-radius: 12px;
+  padding: 20px;
+  color: white;
+  display: flex;
+  align-items: center;
+  gap: 15px;
+  box-shadow: 0 4px 15px rgba(102, 126, 234, 0.3);
+  transition: all 0.3s ease;
+}
+
+.stat-card.clickable {
+  cursor: pointer;
+}
+
+.stat-card:hover {
+  transform: translateY(-5px);
+  box-shadow: 0 8px 25px rgba(102, 126, 234, 0.4);
+}
+
+.stat-icon {
+  font-size: 36px;
+  opacity: 0.9;
+}
+
+.stat-info h4 {
+  margin: 0 0 5px 0;
+  font-size: 14px;
+  opacity: 0.9;
+}
+
+.stat-value {
+  font-size: 28px;
+  font-weight: bold;
+  margin: 0;
+}
+
+.monitor-charts {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(400px, 1fr));
+  gap: 20px;
+}
+
+.chart-card {
+  background: white;
+  border-radius: 12px;
+  padding: 25px;
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.1);
+}
+
+.chart-card h4 {
+  margin: 0 0 20px 0;
+  color: #2c3e50;
+  font-size: 18px;
+}
+
+.role-distribution {
+  display: flex;
+  flex-direction: column;
+  gap: 15px;
+}
+
+.role-stat {
+  display: flex;
+  align-items: center;
+  gap: 15px;
+}
+
+.role-name {
+  min-width: 80px;
+  font-weight: bold;
+  color: #2c3e50;
+}
+
+.progress-bar {
+  flex: 1;
+  height: 20px;
+  background: #ecf0f1;
+  border-radius: 10px;
+  overflow: hidden;
+}
+
+.progress-fill {
+  height: 100%;
+  background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+  transition: width 0.3s ease;
+}
+
+.role-count {
+  min-width: 40px;
+  text-align: right;
+  font-weight: bold;
+  color: #2c3e50;
+}
+
+.review-stats {
+  display: flex;
+  flex-direction: column;
+  gap: 15px;
+}
+
+.review-stat-item {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 15px;
+  background: #f8f9fa;
+  border-radius: 8px;
+}
+
+.stat-label {
+  font-weight: bold;
+  color: #2c3e50;
+}
+
+.stat-number {
+  font-size: 24px;
+  font-weight: bold;
+  color: #667eea;
+}
+
+.stat-number.success {
+  color: #27ae60;
+}
+
+.stat-number.danger {
+  color: #e74c3c;
+}
+
+/* 自定义对话框样式 - 统一美化 */
+.custom-dialog-overlay {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  background: rgba(0, 0, 0, 0.55);
+  backdrop-filter: blur(4px);
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  z-index: 3000;
+  animation: fadeIn 0.25s cubic-bezier(0.4, 0, 0.2, 1);
+}
+
+/* 文件列表对话框的 overlay */
+.file-list-overlay {
+  z-index: 3000;
+}
+
+/* 确认对话框的 overlay 需要更高的 z-index，确保在文件列表对话框之上 */
+.confirm-dialog-overlay {
+  z-index: 4000 !important;
+  background: rgba(0, 0, 0, 0.65);
+  backdrop-filter: blur(6px);
+}
+
+.custom-dialog {
+  background: white;
+  border-radius: 20px;
+  box-shadow: 0 20px 60px rgba(0, 0, 0, 0.3), 0 0 0 1px rgba(255, 255, 255, 0.1);
+  min-width: 420px;
+  max-width: 520px;
+  overflow: hidden;
+  animation: slideUpScale 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+  transform-origin: center;
+}
+
+.custom-input-dialog {
+  min-width: 480px;
+  max-width: 580px;
+}
+
+.confirm-dialog {
+  min-width: 420px;
+  max-width: 500px;
+}
+
+@keyframes fadeIn {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes slideUpScale {
+  from {
+    transform: translateY(30px) scale(0.95);
+    opacity: 0;
+  }
+  to {
+    transform: translateY(0) scale(1);
+    opacity: 1;
+  }
+}
+
+.dialog-header {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding: 28px 30px 24px;
+  background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+  color: white;
+  position: relative;
+  box-shadow: 0 4px 12px rgba(102, 126, 234, 0.2);
+}
+
+.dialog-icon {
+  width: 48px;
+  height: 48px;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.25);
+  backdrop-filter: blur(10px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 24px;
+  flex-shrink: 0;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.1);
+  transition: all 0.3s ease;
+}
+
+.dialog-icon:hover {
+  transform: scale(1.05);
+  background: rgba(255, 255, 255, 0.3);
+}
+
+.dialog-icon.info {
+  background: rgba(52, 152, 219, 0.35);
+}
+
+.dialog-icon.warning {
+  background: rgba(241, 196, 15, 0.35);
+}
+
+.dialog-icon.danger {
+  background: rgba(231, 76, 60, 0.35);
+}
+
+.dialog-title {
+  margin: 0;
+  font-size: 22px;
+  font-weight: 600;
+  flex: 1;
+  letter-spacing: -0.5px;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.1);
+}
+
+.dialog-close {
+  position: absolute;
+  top: 24px;
+  right: 24px;
+  background: rgba(255, 255, 255, 0.15);
+  backdrop-filter: blur(10px);
+  border: none;
+  font-size: 28px;
+  color: white;
+  cursor: pointer;
+  padding: 0;
+  width: 36px;
+  height: 36px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 10px;
+  transition: all 0.25s cubic-bezier(0.4, 0, 0.2, 1);
+  line-height: 1;
+  opacity: 0.85;
+  font-weight: 300;
+}
+
+.dialog-close:hover {
+  opacity: 1;
+  transform: scale(1.1) rotate(90deg);
+  background: rgba(255, 255, 255, 0.25);
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.15);
+}
+
+.dialog-close:active {
+  transform: scale(0.95) rotate(90deg);
+}
+
+.dialog-body {
+  padding: 28px 30px;
+  background: #ffffff;
+}
+
+.dialog-message {
+  margin: 0;
+  color: #34495e;
+  font-size: 16px;
+  line-height: 1.7;
+  font-weight: 400;
+  letter-spacing: 0.2px;
+}
+
+.dialog-input {
+  width: 100%;
+  padding: 14px 18px;
+  border: 2px solid #e1e8ed;
+  border-radius: 10px;
+  font-size: 16px;
+  transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+  box-sizing: border-box;
+  background: #f8f9fa;
+  color: #2c3e50;
+  font-weight: 400;
+}
+
+.dialog-input::placeholder {
+  color: #95a5a6;
+}
+
+.dialog-input:focus {
+  outline: none;
+  border-color: #667eea;
+  background: white;
+  box-shadow: 0 0 0 4px rgba(102, 126, 234, 0.12), 0 2px 8px rgba(102, 126, 234, 0.1);
+  transform: translateY(-1px);
+}
+
+.dialog-footer {
+  display: flex;
+  gap: 12px;
+  padding: 24px 30px 28px;
+  justify-content: flex-end;
+  background: linear-gradient(to bottom, #f8f9fa 0%, #ffffff 100%);
+  border-top: 1px solid #e9ecef;
+}
+
+.dialog-btn {
+  padding: 12px 28px;
+  border: none;
+  border-radius: 10px;
+  font-size: 15px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.25s cubic-bezier(0.4, 0, 0.2, 1);
+  min-width: 110px;
+  letter-spacing: 0.3px;
+  position: relative;
+  overflow: hidden;
+}
+
+.dialog-btn::before {
+  content: '';
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 0;
+  height: 0;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.3);
+  transform: translate(-50%, -50%);
+  transition: width 0.4s, height 0.4s;
+}
+
+.dialog-btn:hover::before {
+  width: 300px;
+  height: 300px;
+}
+
+.dialog-btn-cancel {
+  background: white;
+  color: #6c757d;
+  border: 2px solid #dee2e6;
+  box-shadow: 0 2px 4px rgba(0, 0, 0, 0.05);
+}
+
+.dialog-btn-cancel:hover {
+  background: #f8f9fa;
+  border-color: #adb5bd;
+  color: #495057;
+  transform: translateY(-2px);
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.1);
+}
+
+.dialog-btn-cancel:active {
+  transform: translateY(0);
+}
+
+.dialog-btn-confirm {
+  background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+  color: white;
+  box-shadow: 0 4px 16px rgba(102, 126, 234, 0.35);
+  position: relative;
+  z-index: 1;
+}
+
+.dialog-btn-confirm:hover {
+  transform: translateY(-2px);
+  box-shadow: 0 6px 24px rgba(102, 126, 234, 0.45);
+  background: linear-gradient(135deg, #7280f0 0%, #8255b8 100%);
+}
+
+.dialog-btn-confirm:active {
+  transform: translateY(0);
+  box-shadow: 0 2px 8px rgba(102, 126, 234, 0.3);
+}
+
+.dialog-btn-confirm.info {
+  background: linear-gradient(135deg, #3498db 0%, #2980b9 100%);
+  box-shadow: 0 4px 16px rgba(52, 152, 219, 0.35);
+}
+
+.dialog-btn-confirm.info:hover {
+  box-shadow: 0 6px 24px rgba(52, 152, 219, 0.45);
+  background: linear-gradient(135deg, #3ea5e8 0%, #2e8cc7 100%);
+}
+
+.dialog-btn-confirm.warning {
+  background: linear-gradient(135deg, #f39c12 0%, #e67e22 100%);
+  box-shadow: 0 4px 16px rgba(243, 156, 18, 0.35);
+}
+
+.dialog-btn-confirm.warning:hover {
+  box-shadow: 0 6px 24px rgba(243, 156, 18, 0.45);
+  background: linear-gradient(135deg, #f5a623 0%, #ea8a2a 100%);
+}
+
+.dialog-btn-confirm.danger {
+  background: linear-gradient(135deg, #e74c3c 0%, #c0392b 100%);
+  box-shadow: 0 4px 16px rgba(231, 76, 60, 0.35);
+}
+
+.dialog-btn-confirm.danger:hover {
+  box-shadow: 0 6px 24px rgba(231, 76, 60, 0.45);
+  background: linear-gradient(135deg, #f05a4a 0%, #d43f2f 100%);
+}
+
+/* 文件列表对话框样式 */
+.file-list-dialog {
+  max-width: 900px;
+  max-height: 80vh;
+  display: flex;
+  flex-direction: column;
+}
+
+.file-list-body {
+  flex: 1;
+  overflow-y: auto;
+  padding: 25px;
+  min-height: 200px;
+  max-height: 60vh;
+  background: #f8f9fa;
+}
+
+.file-list {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.file-item {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  padding: 20px;
+  background: white;
+  border-radius: 12px;
+  border: 1px solid #e9ecef;
+  transition: all 0.3s ease;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.05);
+}
+
+.file-item:hover {
+  background: #f8f9fa;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.1);
+  transform: translateY(-2px);
+}
+
+.file-info {
+  flex: 1;
+  min-width: 0;
+  padding-right: 20px;
+}
+
+.file-name {
+  margin: 0 0 12px 0;
+  font-size: 18px;
+  font-weight: 600;
+  color: #2c3e50;
+  word-break: break-word;
+  line-height: 1.4;
+}
+
+.file-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 20px;
+  font-size: 14px;
+  color: #7f8c8d;
+  align-items: center;
+}
+
+.file-meta span {
+  white-space: nowrap;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.file-meta span:not(:last-child)::after {
+  content: '';
+  width: 1px;
+  height: 12px;
+  background: #dee2e6;
+  margin-left: 10px;
+}
+
+.file-actions {
+  display: flex;
+  gap: 8px;
+  flex-shrink: 0;
+  align-items: center;
+}
+
+.file-actions .btn-secondary,
+.file-actions .btn-danger {
+  padding: 10px 20px;
+  font-size: 14px;
+  white-space: nowrap;
+  border-radius: 6px;
+  font-weight: 500;
+  transition: all 0.3s ease;
+}
+
+.file-actions .btn-secondary {
+  background: #f8f9fa;
+  color: #495057;
+  border: 1px solid #dee2e6;
+}
+
+.file-actions .btn-secondary:hover {
+  background: #e9ecef;
+  border-color: #adb5bd;
+  transform: translateY(-1px);
+}
+
+.file-actions .btn-danger {
+  background: #fff;
+  color: #dc3545;
+  border: 1px solid #dc3545;
+  position: relative;
+  z-index: 10;
+}
+
+.file-actions .btn-danger:hover {
+  background: #dc3545;
+  color: #fff;
+  transform: translateY(-1px);
+}
+
+.file-actions .btn-danger:active {
+  transform: translateY(0);
+}
+
+.review-status {
+  padding: 6px 12px;
+  border-radius: 6px;
+  font-size: 13px;
+  font-weight: 500;
+  display: inline-flex;
+  align-items: center;
+  white-space: nowrap;
+}
+
+.review-status.status-pending {
+  background: #fff3cd;
+  color: #856404;
+}
+
+.review-status.status-approved {
+  background: #d4edda;
+  color: #155724;
+}
+
+.review-status.status-rejected {
+  background: #f8d7da;
+  color: #721c24;
+}
+
+.loading-state,
+.empty-state {
+  text-align: center;
+  padding: 40px;
+  color: #7f8c8d;
+  font-size: 16px;
 }
 </style>

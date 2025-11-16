@@ -33,7 +33,7 @@ public class CSRFFilter implements Filter {
         "/api/csrf-token", // CSRF Token获取端点，不需要验证
         "/csrf-token", // CSRF Token获取端点（备选），不需要验证
         "/api/encryption/info", // 加密信息查询，GET请求不需要验证
-        "/file/health"
+        "/file/" // 所有文件相关API都不需要CSRF验证（包括上传、下载、列表等）
     };
 
     @Override

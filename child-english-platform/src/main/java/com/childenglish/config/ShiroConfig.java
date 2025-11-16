@@ -57,6 +57,7 @@ public class ShiroConfig {
         /* ===== 匿名放行 ===== */
         filterMap.put("/", "anon");
         filterMap.put("/login", "anon");
+        filterMap.put("/logout", "anon"); // 登出接口，允许匿名访问
         filterMap.put("/user/info", "anon");
         filterMap.put("/user/permissions", "anon");
         filterMap.put("/unauthorized", "anon");
@@ -77,6 +78,7 @@ public class ShiroConfig {
         filterMap.put("/csrf-token", "anon"); // CSRF Token获取端点（备选）
         filterMap.put("/api/encryption/**", "anon"); // 数据加密演示端点
         filterMap.put("/api/forgot-password/**", "anon"); // 找回密码端点
+        filterMap.put("/file/**", "anon"); // 文件上传下载API，允许匿名访问（可根据需要改为authc）
 
         /* ===== 静态资源 ===== */
         filterMap.put("/static/**", "anon");

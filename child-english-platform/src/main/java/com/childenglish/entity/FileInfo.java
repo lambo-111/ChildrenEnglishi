@@ -19,6 +19,10 @@ public class FileInfo {
     private Integer status; // 0:上传中, 1:上传完成, 2:合并完成, 3:上传失败
     private String uploadUser;
     private String description;
+    private Integer reviewStatus; // 审核状态: 0=待审核, 1=已通过, 2=已拒绝
+    private String reviewReason; // 审核原因（拒绝时填写）
+    private String reviewer; // 审核人
+    private Date reviewTime; // 审核时间
 
     // 构造函数
     public FileInfo() {}
@@ -84,6 +88,18 @@ public class FileInfo {
 
     public String getDescription() { return description; }
     public void setDescription(String description) { this.description = description; }
+
+    public Integer getReviewStatus() { return reviewStatus; }
+    public void setReviewStatus(Integer reviewStatus) { this.reviewStatus = reviewStatus; }
+
+    public String getReviewReason() { return reviewReason; }
+    public void setReviewReason(String reviewReason) { this.reviewReason = reviewReason; }
+
+    public String getReviewer() { return reviewer; }
+    public void setReviewer(String reviewer) { this.reviewer = reviewer; }
+
+    public Date getReviewTime() { return reviewTime; }
+    public void setReviewTime(Date reviewTime) { this.reviewTime = reviewTime; }
 
     @Override
     public String toString() {
