@@ -73,6 +73,10 @@ public class ShiroConfig {
         filterMap.put("/api/validate-email", "anon"); // 邮箱验证
         filterMap.put("/api/validate-phone", "anon"); // 手机号验证
         filterMap.put("/api/classes", "anon");
+        filterMap.put("/api/classes/**", "anon"); // 班级相关接口（包括创建、更新、删除）
+        filterMap.put("/api/students", "anon"); // 学生列表接口
+        filterMap.put("/api/students/**", "anon"); // 学生相关接口（包括详情接口）
+        filterMap.put("/api/students/debug", "anon"); // 学生调试接口
         filterMap.put("/api/captcha", "anon"); // 验证码获取端点
         filterMap.put("/api/csrf-token", "anon"); // CSRF Token获取端点
         filterMap.put("/csrf-token", "anon"); // CSRF Token获取端点（备选）

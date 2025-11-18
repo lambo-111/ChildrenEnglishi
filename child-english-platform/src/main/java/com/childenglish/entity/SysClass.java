@@ -5,6 +5,7 @@ import java.time.LocalDateTime;
 public class SysClass {
     private Long classId;
     private String className;
+    private String classCategory; // 班级类别（提高、进阶、基础、启蒙）
     private String gradeLevel;
     private String ageRange;
     private Integer maxStudents;
@@ -34,6 +35,14 @@ public class SysClass {
 
     public void setClassName(String className) {
         this.className = className;
+    }
+
+    public String getClassCategory() {
+        return classCategory;
+    }
+
+    public void setClassCategory(String classCategory) {
+        this.classCategory = classCategory;
     }
 
     public String getGradeLevel() {
@@ -113,6 +122,7 @@ public class SysClass {
         return "SysClass{" +
                 "classId=" + classId +
                 ", className='" + className + '\'' +
+                ", classCategory='" + classCategory + '\'' +
                 ", gradeLevel='" + gradeLevel + '\'' +
                 ", ageRange='" + ageRange + '\'' +
                 ", maxStudents=" + maxStudents +

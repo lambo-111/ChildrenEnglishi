@@ -37,6 +37,8 @@ import com.childenglish.validation.EncryptedEmail;
 import com.childenglish.validation.EncryptedPattern;
 import java.time.LocalDateTime;
 import java.util.*;
+import org.apache.shiro.SecurityUtils;
+import org.apache.shiro.subject.Subject;
 
 @RestController
 @RequestMapping("/api")
@@ -390,17 +392,532 @@ public class RegisterController {
 
     /**
      * 获取班级列表
+     * 如果是老师，只返回该老师所教的班级
+     * 如果是管理员或其他角色，返回所有班级
      */
     @GetMapping("/classes")
     public R getClasses() {
         try {
-            Map<String, Object> classes = new HashMap<>();
-            classes.put("classes", new String[]{
-                    "启蒙班（3-4岁）", "基础班（5-6岁）", "进阶班（7-8岁）", "提高班（9-10岁）"
-            });
-            return R.ok("获取班级列表成功").data(classes);
+            List<SysClass> classList;
+            
+            // 获取当前登录用户
+            Subject subject = SecurityUtils.getSubject();
+            if (subject.isAuthenticated()) {
+                SysUser currentUser = (SysUser) subject.getPrincipal();
+                
+                // 如果是老师（userType='03'），只返回该老师所教的班级
+                if (currentUser != null && "03".equals(currentUser.getUserType())) {
+                    Long teacherId = currentUser.getId();
+                    classList = sysClassMapper.findByTeacherId(teacherId);
+                    System.out.println("老师 " + currentUser.getUsername() + " (ID: " + teacherId + ") 查询班级，返回 " + classList.size() + " 个班级");
+                } else {
+                    // 管理员或其他角色，返回所有班级
+                    classList = sysClassMapper.findAllActive();
+                    System.out.println("管理员或其他角色查询班级，返回所有 " + classList.size() + " 个班级");
+                }
+            } else {
+                // 未登录用户，返回所有班级（保持向后兼容）
+                classList = sysClassMapper.findAllActive();
+                System.out.println("未登录用户查询班级，返回所有 " + classList.size() + " 个班级");
+            }
+            
+            // 转换为前端需要的格式
+            List<Map<String, Object>> classes = new ArrayList<>();
+            for (SysClass sysClass : classList) {
+                // 实时计算当前学生数（从学生班级关联表统计）
+                int actualStudentCount = sysStudentClassMapper.countByClassId(sysClass.getClassId());
+                
+                Map<String, Object> classData = new HashMap<>();
+                classData.put("id", sysClass.getClassId());
+                classData.put("name", sysClass.getClassName());
+                classData.put("classCategory", sysClass.getClassCategory());
+                classData.put("ageRange", sysClass.getAgeRange());
+                classData.put("studentCount", actualStudentCount); // 使用实时计算的学生数
+                classData.put("maxStudents", sysClass.getMaxStudents() != null ? sysClass.getMaxStudents() : 0);
+                classData.put("gradeLevel", sysClass.getGradeLevel());
+                classData.put("teacherId", sysClass.getTeacherId());
+                classData.put("description", sysClass.getClassDescription());
+                classes.add(classData);
+            }
+            
+            Map<String, Object> result = new HashMap<>();
+            result.put("classes", classes);
+            return R.ok("获取班级列表成功").data(result);
         } catch (Exception e) {
+            e.printStackTrace();
             return R.error("获取班级列表失败: " + e.getMessage());
+        }
+    }
+
+    /**
+     * 创建班级
+     */
+    @PostMapping("/classes")
+    public R createClass(@RequestBody Map<String, Object> classData) {
+        try {
+            SysClass sysClass = new SysClass();
+            sysClass.setClassName((String) classData.get("name"));
+            sysClass.setClassCategory((String) classData.get("classCategory"));
+            sysClass.setGradeLevel((String) classData.get("gradeLevel"));
+            sysClass.setAgeRange((String) classData.get("ageRange"));
+            sysClass.setMaxStudents(classData.get("maxStudents") != null ? 
+                Integer.parseInt(classData.get("maxStudents").toString()) : 30);
+            sysClass.setCurrentStudents(0);
+            sysClass.setTeacherId(classData.get("teacherId") != null ? 
+                Long.parseLong(classData.get("teacherId").toString()) : null);
+            sysClass.setClassDescription((String) classData.get("description"));
+            sysClass.setStatus("0");
+            sysClass.setCreateTime(LocalDateTime.now());
+            sysClass.setUpdateTime(LocalDateTime.now());
+            
+            int result = sysClassMapper.insert(sysClass);
+            if (result > 0) {
+                return R.ok("创建班级成功").data(sysClass);
+            } else {
+                return R.error("创建班级失败");
+            }
+        } catch (Exception e) {
+            e.printStackTrace();
+            return R.error("创建班级失败: " + e.getMessage());
+        }
+    }
+
+    /**
+     * 更新班级信息
+     */
+    @PutMapping("/classes/{classId}")
+    public R updateClass(@PathVariable Long classId, @RequestBody Map<String, Object> classData) {
+        try {
+            SysClass existingClass = sysClassMapper.findById(classId);
+            if (existingClass == null) {
+                return R.error("班级不存在");
+            }
+            
+            existingClass.setClassName((String) classData.get("name"));
+            existingClass.setClassCategory((String) classData.get("classCategory"));
+            existingClass.setGradeLevel((String) classData.get("gradeLevel"));
+            existingClass.setAgeRange((String) classData.get("ageRange"));
+            existingClass.setMaxStudents(classData.get("maxStudents") != null ? 
+                Integer.parseInt(classData.get("maxStudents").toString()) : existingClass.getMaxStudents());
+            // 正确处理 teacherId，允许为 null
+            if (classData.get("teacherId") != null && !classData.get("teacherId").toString().trim().isEmpty()) {
+                existingClass.setTeacherId(Long.parseLong(classData.get("teacherId").toString()));
+            } else {
+                // 如果前端没有传递 teacherId，保持原有值（可能为 null）
+                existingClass.setTeacherId(existingClass.getTeacherId());
+            }
+            existingClass.setClassDescription((String) classData.get("description"));
+            existingClass.setUpdateTime(LocalDateTime.now());
+            
+            int result = sysClassMapper.update(existingClass);
+            if (result > 0) {
+                return R.ok("更新班级成功").data(existingClass);
+            } else {
+                return R.error("更新班级失败");
+            }
+        } catch (Exception e) {
+            e.printStackTrace();
+            return R.error("更新班级失败: " + e.getMessage());
+        }
+    }
+
+    /**
+     * 删除班级（软删除）
+     */
+    @DeleteMapping("/classes/{classId}")
+    public R deleteClass(@PathVariable Long classId) {
+        try {
+            SysClass existingClass = sysClassMapper.findById(classId);
+            if (existingClass == null) {
+                return R.error("班级不存在");
+            }
+            
+            // 检查班级中是否有学生
+            int studentCount = sysStudentClassMapper.countByClassId(classId);
+            if (studentCount > 0) {
+                return R.error("该班级中还有 " + studentCount + " 名学生，无法删除。请先将学生转班后再删除。");
+            }
+            
+            // 软删除：将状态设置为停用
+            int result = sysClassMapper.deleteById(classId);
+            if (result > 0) {
+                return R.ok("删除班级成功");
+            } else {
+                return R.error("删除班级失败");
+            }
+        } catch (Exception e) {
+            e.printStackTrace();
+            return R.error("删除班级失败: " + e.getMessage());
+        }
+    }
+
+    /**
+     * 测试接口：检查数据库中的学生数据
+     */
+    @GetMapping("/students/debug")
+    public R debugStudents() {
+        try {
+            Map<String, Object> debugInfo = new HashMap<>();
+            
+            // 1. 检查所有用户
+            List<SysUser> allUsers = sysUserMapper.findAll();
+            debugInfo.put("totalUsers", allUsers != null ? allUsers.size() : 0);
+            
+            // 2. 检查学生用户（user_type='02'）
+            List<SysUser> studentsByType = new ArrayList<>();
+            if (allUsers != null) {
+                for (SysUser user : allUsers) {
+                    if (user != null && "02".equals(user.getUserType())) {
+                        studentsByType.add(user);
+                    }
+                }
+            }
+            debugInfo.put("studentsByType", studentsByType.size());
+            debugInfo.put("studentsByTypeList", studentsByType.stream()
+                .map(u -> u.getUsername() + "(" + u.getNickname() + ")")
+                .collect(java.util.stream.Collectors.toList()));
+            
+            // 3. 检查通过角色查询的学生
+            List<SysUser> studentsByRole = sysUserMapper.findByRole("child");
+            debugInfo.put("studentsByRole", studentsByRole != null ? studentsByRole.size() : 0);
+            
+            // 4. 检查学生班级关联
+            int totalStudentClassRelations = 0;
+            Map<String, Integer> classStudentCount = new HashMap<>();
+            if (studentsByType != null && !studentsByType.isEmpty()) {
+                for (SysUser student : studentsByType) {
+                    List<SysStudentClass> relations = sysStudentClassMapper.findByStudentId(student.getId());
+                    if (relations != null && !relations.isEmpty()) {
+                        totalStudentClassRelations += relations.size();
+                        for (SysStudentClass sc : relations) {
+                            if (sc != null && sc.getClassId() != null) {
+                                SysClass classInfo = sysClassMapper.findById(sc.getClassId());
+                                if (classInfo != null) {
+                                    String className = classInfo.getClassName();
+                                    classStudentCount.put(className, 
+                                        classStudentCount.getOrDefault(className, 0) + 1);
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            debugInfo.put("totalStudentClassRelations", totalStudentClassRelations);
+            debugInfo.put("classStudentCount", classStudentCount);
+            
+            // 5. 检查每个班级的学生数
+            List<SysClass> allClasses = sysClassMapper.findAllActive();
+            Map<String, Object> classInfo = new HashMap<>();
+            for (SysClass c : allClasses) {
+                int count = sysStudentClassMapper.countByClassId(c.getClassId());
+                classInfo.put(c.getClassName(), count);
+            }
+            debugInfo.put("classStudentCountByAPI", classInfo);
+            
+            return R.ok("调试信息").data(debugInfo);
+        } catch (Exception e) {
+            e.printStackTrace();
+            return R.error("调试失败: " + e.getMessage());
+        }
+    }
+
+    /**
+     * 获取学生列表（包含班级信息）
+     * 如果是老师，只返回该老师所教班级的学生
+     */
+    @GetMapping("/students")
+    public R getStudents(@RequestParam(required = false) Long classId) {
+        try {
+            // 获取当前登录用户，判断是否是老师
+            Set<Long> allowedClassIds = null; // null 表示可以查看所有班级
+            Subject subject = SecurityUtils.getSubject();
+            if (subject.isAuthenticated()) {
+                SysUser currentUser = (SysUser) subject.getPrincipal();
+                
+                // 如果是老师（userType='03'），只返回该老师所教班级的学生
+                if (currentUser != null && "03".equals(currentUser.getUserType())) {
+                    Long teacherId = currentUser.getId();
+                    List<SysClass> teacherClasses = sysClassMapper.findByTeacherId(teacherId);
+                    allowedClassIds = new HashSet<>();
+                    for (SysClass cls : teacherClasses) {
+                        allowedClassIds.add(cls.getClassId());
+                    }
+                    System.out.println("老师 " + currentUser.getUsername() + " (ID: " + teacherId + ") 查询学生，可访问的班级ID: " + allowedClassIds);
+                    
+                    // 如果指定了班级ID，验证该班级是否属于该老师
+                    if (classId != null && !allowedClassIds.contains(classId)) {
+                        return R.error("您无权访问该班级的学生信息");
+                    }
+                }
+            }
+            
+            // 首先尝试通过user_type查询所有学生（更可靠）
+            List<SysUser> allUsers = sysUserMapper.findAll();
+            List<SysUser> allStudents = new ArrayList<>();
+            for (SysUser user : allUsers) {
+                if (user != null && "02".equals(user.getUserType())) {
+                    allStudents.add(user);
+                }
+            }
+            
+            // 如果通过user_type查不到，再尝试通过角色查询
+            if (allStudents.isEmpty()) {
+                allStudents = sysUserMapper.findByRole("child");
+            }
+            
+            System.out.println("========== 获取学生列表 ==========");
+            System.out.println("查询到的学生数量: " + (allStudents != null ? allStudents.size() : 0));
+            if (allStudents != null && !allStudents.isEmpty()) {
+                System.out.println("所有学生用户名: " + allStudents.stream()
+                    .map(s -> s.getUsername() + "(" + s.getNickname() + ", type=" + s.getUserType() + ")")
+                    .collect(java.util.stream.Collectors.joining(", ")));
+            } else {
+                System.out.println("警告：没有查询到任何学生！");
+                System.out.println("所有用户数量: " + (allUsers != null ? allUsers.size() : 0));
+                if (allUsers != null && !allUsers.isEmpty()) {
+                    System.out.println("所有用户的user_type: " + allUsers.stream()
+                        .map(u -> u.getUsername() + "=" + u.getUserType())
+                        .collect(java.util.stream.Collectors.joining(", ")));
+                }
+            }
+            
+            List<Map<String, Object>> students = new ArrayList<>();
+            
+            if (allStudents != null && !allStudents.isEmpty()) {
+                for (SysUser student : allStudents) {
+                    if (student == null || student.getId() == null) {
+                        continue;
+                    }
+                    
+                    // 查询学生所在的班级
+                    List<SysStudentClass> studentClasses = sysStudentClassMapper.findByStudentId(student.getId());
+                    
+                    String className = "未分班";
+                    Long studentClassId = null;
+                    if (studentClasses != null && !studentClasses.isEmpty()) {
+                        // 找到状态为'0'（在读）的班级关联
+                        SysStudentClass studentClass = null;
+                        for (SysStudentClass sc : studentClasses) {
+                            if (sc != null && "0".equals(sc.getStatus())) {
+                                studentClass = sc;
+                                break;
+                            }
+                        }
+                        // 如果没找到状态为'0'的，就用第一个
+                        if (studentClass == null) {
+                            studentClass = studentClasses.get(0);
+                        }
+                        
+                        if (studentClass != null && studentClass.getClassId() != null) {
+                            SysClass classInfo = sysClassMapper.findById(studentClass.getClassId());
+                            if (classInfo != null) {
+                                className = classInfo.getClassName();
+                                studentClassId = classInfo.getClassId();
+                            }
+                        }
+                    } else {
+                        System.out.println("学生 " + student.getUsername() + " 没有分配到班级");
+                    }
+                    
+                    // 如果指定了班级ID，只返回该班级的学生
+                    if (classId != null && !classId.equals(studentClassId)) {
+                        continue;
+                    }
+                    
+                    // 如果是老师，只返回该老师所教班级的学生
+                    if (allowedClassIds != null) {
+                        if (studentClassId == null || !allowedClassIds.contains(studentClassId)) {
+                            continue;
+                        }
+                    }
+                    
+                    // 从年龄范围推断年龄（简单处理：取范围中间值）
+                    Integer age = null;
+                    if (studentClassId != null) {
+                        SysClass classInfo = sysClassMapper.findById(studentClassId);
+                        if (classInfo != null && classInfo.getAgeRange() != null) {
+                            String ageRange = classInfo.getAgeRange();
+                            // 解析年龄范围，如 "3-4岁" -> 取3和4的平均值
+                            try {
+                                String[] parts = ageRange.replace("岁", "").split("-");
+                                if (parts.length == 2) {
+                                    int minAge = Integer.parseInt(parts[0].trim());
+                                    int maxAge = Integer.parseInt(parts[1].trim());
+                                    age = (minAge + maxAge) / 2;
+                                }
+                            } catch (Exception e) {
+                                // 解析失败，使用默认值
+                            }
+                        }
+                    }
+                    
+                    // 学习进度（暂时使用随机值，后续可以从学习记录表获取）
+                    int progress = (int)(Math.random() * 100);
+                    
+                    Map<String, Object> studentData = new HashMap<>();
+                    studentData.put("id", student.getId());
+                    studentData.put("username", student.getUsername() != null ? student.getUsername() : "");
+                    studentData.put("nickname", student.getNickname() != null ? student.getNickname() : "");
+                    studentData.put("email", student.getEmail() != null ? student.getEmail() : "");
+                    studentData.put("phone", student.getPhone() != null ? student.getPhone() : "");
+                    studentData.put("className", className);
+                    studentData.put("classId", studentClassId);
+                    studentData.put("age", age);
+                    studentData.put("progress", progress);
+                    students.add(studentData);
+                }
+            }
+            
+            System.out.println("处理后的学生数量: " + students.size());
+            if (!students.isEmpty()) {
+                System.out.println("前3个学生信息: " + students.stream()
+                    .limit(3)
+                    .map(s -> s.get("username") + "->" + s.get("className"))
+                    .collect(java.util.stream.Collectors.joining(", ")));
+            }
+            System.out.println("===================================");
+            
+            Map<String, Object> result = new HashMap<>();
+            result.put("students", students);
+            result.put("total", students.size());
+            return R.ok("获取学生列表成功").data(result);
+        } catch (Exception e) {
+            e.printStackTrace();
+            System.err.println("获取学生列表异常: " + e.getMessage());
+            // 即使出错也返回空列表，而不是错误
+            Map<String, Object> result = new HashMap<>();
+            result.put("students", new ArrayList<>());
+            result.put("total", 0);
+            return R.ok("获取学生列表成功（暂无数据）").data(result);
+        }
+    }
+
+    /**
+     * 获取学生详情（包含基本信息及家长信息）
+     */
+    @GetMapping("/students/{studentId}")
+    public R getStudentDetail(@PathVariable Long studentId) {
+        try {
+            // 获取学生基本信息
+            SysUser student = sysUserMapper.findById(studentId);
+            if (student == null || !"02".equals(student.getUserType())) {
+                return R.error("学生不存在");
+            }
+            
+            // 获取学生所在班级信息
+            List<SysStudentClass> studentClasses = sysStudentClassMapper.findByStudentId(studentId);
+            String className = null;
+            Long classId = null;
+            if (studentClasses != null && !studentClasses.isEmpty()) {
+                SysStudentClass studentClass = studentClasses.get(0);
+                classId = studentClass.getClassId();
+                SysClass classInfo = sysClassMapper.findById(classId);
+                if (classInfo != null) {
+                    className = classInfo.getClassName();
+                }
+            }
+            
+            // 获取学生年龄（从班级年龄范围推断）
+            Integer age = null;
+            if (classId != null) {
+                SysClass classInfo = sysClassMapper.findById(classId);
+                if (classInfo != null && classInfo.getAgeRange() != null) {
+                    String ageRange = classInfo.getAgeRange();
+                    // 解析年龄范围，如 "3-4岁" -> 取3和4的平均值
+                    try {
+                        String[] parts = ageRange.replace("岁", "").split("-");
+                        if (parts.length == 2) {
+                            int minAge = Integer.parseInt(parts[0].trim());
+                            int maxAge = Integer.parseInt(parts[1].trim());
+                            age = (minAge + maxAge) / 2;
+                        }
+                    } catch (Exception e) {
+                        // 解析失败，使用默认值
+                    }
+                }
+            }
+            
+            // 获取学习进度（这里简化处理，实际应该从学习记录中计算）
+            int progress = (int)(Math.random() * 100); // 暂时使用随机值，后续可以从学习记录表获取
+            
+            // 获取家长信息
+            List<Map<String, Object>> parents = new ArrayList<>();
+            List<ParentChildRelation> relations = parentChildRelationMapper.findByChildId(studentId);
+            if (relations != null && !relations.isEmpty()) {
+                for (ParentChildRelation relation : relations) {
+                    // 兼容旧数据：如果 status 为 null 或 "0"，都认为是有效关联
+                    String status = relation.getStatus();
+                    if (status == null || "0".equals(status)) {
+                        SysUser parent = sysUserMapper.findById(relation.getParentId());
+                        if (parent != null) {
+                            Map<String, Object> parentInfo = new HashMap<>();
+                            parentInfo.put("id", parent.getId());
+                            parentInfo.put("username", parent.getUsername());
+                            parentInfo.put("nickname", parent.getNickname());
+                            parentInfo.put("email", parent.getEmail());
+                            parentInfo.put("phone", parent.getPhone());
+                            parentInfo.put("relationType", relation.getRelationType() != null ? relation.getRelationType() : "parent");
+                            parents.add(parentInfo);
+                        }
+                    }
+                }
+            }
+            
+            // 构建返回数据
+            Map<String, Object> studentDetail = new HashMap<>();
+            studentDetail.put("id", student.getId());
+            studentDetail.put("username", student.getUsername());
+            studentDetail.put("nickname", student.getNickname());
+            studentDetail.put("email", student.getEmail());
+            studentDetail.put("phone", student.getPhone());
+            studentDetail.put("age", age);
+            studentDetail.put("className", className);
+            studentDetail.put("classId", classId);
+            studentDetail.put("progress", progress);
+            studentDetail.put("status", "0"); // 默认状态为正常
+            studentDetail.put("createTime", student.getCreatedTime());
+            studentDetail.put("parents", parents);
+            
+            return R.ok("获取学生详情成功").data(studentDetail);
+        } catch (Exception e) {
+            e.printStackTrace();
+            return R.error("获取学生详情失败: " + e.getMessage());
+        }
+    }
+
+    /**
+     * 更新学生信息
+     */
+    @PutMapping("/students/{studentId}")
+    public R updateStudent(@PathVariable Long studentId, @RequestBody Map<String, Object> studentData) {
+        try {
+            // 获取学生信息
+            SysUser student = sysUserMapper.findById(studentId);
+            if (student == null || !"02".equals(student.getUserType())) {
+                return R.error("学生不存在");
+            }
+            
+            // 更新学生基本信息
+            if (studentData.get("nickname") != null) {
+                student.setNickname((String) studentData.get("nickname"));
+            }
+            if (studentData.get("email") != null) {
+                student.setEmail((String) studentData.get("email"));
+            }
+            if (studentData.get("phone") != null) {
+                student.setPhone((String) studentData.get("phone"));
+            }
+            
+            // 更新用户信息
+            int result = sysUserMapper.updateUser(student);
+            if (result > 0) {
+                return R.ok("更新学生信息成功").data(student);
+            } else {
+                return R.error("更新学生信息失败");
+            }
+        } catch (Exception e) {
+            e.printStackTrace();
+            return R.error("更新学生信息失败: " + e.getMessage());
         }
     }
 

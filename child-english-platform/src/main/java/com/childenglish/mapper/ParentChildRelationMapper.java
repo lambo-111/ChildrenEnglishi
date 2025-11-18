@@ -39,4 +39,19 @@ public interface ParentChildRelationMapper {
             @Result(property = "updateTime", column = "update_time")
     })
     ParentChildRelation findById(@Param("id") Long id);
+
+    /**
+     * 根据学生ID查询所有家长关系
+     */
+    @Select("SELECT * FROM parent_child_relation WHERE child_id = #{childId}")
+    @Results({
+            @Result(property = "id", column = "id"),
+            @Result(property = "parentId", column = "parent_id"),
+            @Result(property = "childId", column = "child_id"),
+            @Result(property = "relationType", column = "relation_type"),
+            @Result(property = "status", column = "status"),
+            @Result(property = "createTime", column = "create_time"),
+            @Result(property = "updateTime", column = "update_time")
+    })
+    List<ParentChildRelation> findByChildId(@Param("childId") Long childId);
 }

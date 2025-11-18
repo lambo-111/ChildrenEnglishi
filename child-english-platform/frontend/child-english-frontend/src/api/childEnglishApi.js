@@ -379,6 +379,44 @@ export const childEnglishApi = {
     return response;
   },
 
+  async createClass(classData) {
+    const response = await api.post('/api/classes', classData);
+    return response;
+  },
+
+  async updateClass(classId, classData) {
+    const response = await api.put(`/api/classes/${classId}`, classData);
+    return response;
+  },
+
+  async deleteClass(classId) {
+    const response = await api.delete(`/api/classes/${classId}`);
+    return response;
+  },
+
+  async getStudents(classId = null) {
+    try {
+      const params = classId ? { classId } : {};
+      console.log('调用getStudents API, params:', params);
+      const response = await api.get('/api/students', { params });
+      console.log('getStudents API原始响应:', response);
+      return response;
+    } catch (error) {
+      console.error('getStudents API调用失败:', error);
+      throw error;
+    }
+  },
+
+  async getStudentDetail(studentId) {
+    const response = await api.get(`/api/students/${studentId}`);
+    return response;
+  },
+
+  async updateStudent(studentId, studentData) {
+    const response = await api.put(`/api/students/${studentId}`, studentData);
+    return response;
+  },
+
   async getAppInfo() {
     const response = await api.get('/');
     return response;
