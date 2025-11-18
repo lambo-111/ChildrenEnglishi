@@ -209,11 +209,60 @@
             <button class="toolbar-btn" @click="formatText('italic')">I</button>
             <button class="toolbar-btn" @click="formatText('underline')">U</button>
           </div>
+          
+          <!-- 录音对话框 -->
+          <AudioRecorder 
+            :show="showAudioRecorder" 
+            @close="showAudioRecorder = false"
+            @insert="handleInsertAudio"
+          />
+          
+          <!-- 课件上传对话框 -->
+          <CoursewareUploadDialog 
+            :show="showCoursewareUpload" 
+            @close="showCoursewareUpload = false"
+            @insert="handleInsertCourseware"
+          />
+          
+          <!-- 预览对话框 -->
+          <div v-if="showPreviewModal" class="preview-modal-overlay" @click.self="showPreviewModal = false">
+            <div class="preview-modal" @click.stop>
+              <div class="preview-header">
+                <h3>预览指导内容 - {{ selectedStudent?.name }}</h3>
+                <button class="close-btn" @click="showPreviewModal = false">×</button>
+              </div>
+              <div class="preview-toolbar">
+                <label class="checkbox-label">
+                  <input 
+                    type="checkbox" 
+                    :checked="selectedPreviewItems.length === previewItems.length && previewItems.length > 0"
+                    @change="toggleSelectAll"
+                  />
+                  全选
+                </label>
+                <button 
+                  class="btn-danger" 
+                  :disabled="selectedPreviewItems.length === 0"
+                  @click="deleteSelectedItems"
+                >
+                  🗑️ 删除选中项 ({{ selectedPreviewItems.length }})
+                </button>
+              </div>
+              <div class="preview-content-wrapper">
+                <div class="preview-content" v-html="previewContent"></div>
+              </div>
+              <div class="preview-footer">
+                <button class="btn-secondary" @click="showPreviewModal = false">关闭</button>
+              </div>
+            </div>
+          </div>
+          
           <div
             class="rich-editor"
             contenteditable="true"
             v-html="editorContent"
             @input="updateEditorContent"
+            @click="handleEditorClick"
             placeholder="在此输入指导内容..."
           ></div>
           <div class="editor-footer">
@@ -334,8 +383,16 @@
 </template>
 
 <script>
+import AudioRecorder from '@/components/AudioRecorder.vue';
+import CoursewareUploadDialog from '@/components/CoursewareUploadDialog.vue';
+import { childEnglishApi } from '@/api/childEnglishApi';
+
 export default {
   name: 'LearningReport',
+  components: {
+    AudioRecorder,
+    CoursewareUploadDialog
+  },
   data() {
     return {
       activeTab: 'dashboard',
@@ -348,6 +405,12 @@ export default {
       selectedStudent: null,
       editorContent: '',
       analysisResult: '',
+      showAudioRecorder: false,
+      showCoursewareUpload: false,
+      showPreviewModal: false,
+      previewContent: '',
+      previewItems: [], // 预览中的可删除项（音频和文件）
+      selectedPreviewItems: [], // 选中的预览项
       classes: [
         { id: 1, name: '幼儿英语启蒙班' },
         { id: 2, name: '少儿英语基础班' },
@@ -383,7 +446,31 @@ export default {
       ]
     };
   },
+  mounted() {
+    // 确保编辑器中的删除按钮可以正常工作
+    this.$nextTick(() => {
+      this.setupEditorEventListeners();
+    });
+  },
+  watch: {
+    editorContent() {
+      // 当编辑器内容更新时，重新设置事件监听器
+      this.$nextTick(() => {
+        this.setupEditorEventListeners();
+      });
+    }
+  },
   methods: {
+    setupEditorEventListeners() {
+      // 为编辑器中的删除按钮设置事件监听器
+      const editor = this.$refs.richEditor || document.querySelector('.rich-editor');
+      if (editor) {
+        // 移除旧的事件监听器（如果存在）
+        const newHandler = (e) => this.handleEditorClick(e);
+        editor._deleteHandler = newHandler;
+        editor.addEventListener('click', newHandler);
+      }
+    },
     goBack() {
       this.$router.push('/');
     },
@@ -392,22 +479,143 @@ export default {
     },
     selectStudent(student) {
       this.selectedStudent = student;
-      this.editorContent = `为 ${student.name} 撰写的学习指导...`;
+      // 保留原有的编辑器内容，或者初始化新内容
+      if (!this.editorContent || this.editorContent.trim() === '' || this.editorContent.includes('撰写的学习指导...')) {
+        this.editorContent = `为 ${student.name} 撰写的学习指导...`;
+      }
     },
     updateEditorContent(event) {
       this.editorContent = event.target.innerHTML;
     },
+    handleEditorClick(event) {
+      // 处理删除按钮点击
+      if (event.target.classList.contains('delete-btn')) {
+        event.preventDefault();
+        event.stopPropagation();
+        const item = event.target.closest('.editable-item');
+        if (item) {
+          // 确认删除
+          if (confirm('确定要删除这个' + (item.classList.contains('audio-embed') ? '语音' : '文件') + '吗？')) {
+            item.remove();
+            // 更新编辑器内容
+            if (this.$refs.richEditor) {
+              this.updateEditorContent({ target: this.$refs.richEditor });
+            }
+          }
+        }
+      }
+    },
     formatText(type) {
-      document.execCommand(type, false, null);
+      const editor = document.querySelector('.rich-editor');
+      if (editor) {
+        editor.focus();
+        document.execCommand(type, false, null);
+      }
     },
     insertVoice() {
-      alert('插入语音功能待实现');
+      if (!this.selectedStudent) {
+        alert('请先选择学生');
+        return;
+      }
+      this.showAudioRecorder = true;
     },
     insertLink() {
-      const link = prompt('请输入课件链接：');
-      if (link) {
-        document.execCommand('insertHTML', false, `<a href="${link}">课件链接</a>`);
+      if (!this.selectedStudent) {
+        alert('请先选择学生');
+        return;
       }
+      this.showCoursewareUpload = true;
+    },
+    handleInsertAudio(audioData) {
+      // 插入音频到编辑器
+      const editor = document.querySelector('.rich-editor');
+      if (editor) {
+        editor.focus();
+        // 确保URL是完整的
+        let audioUrl = audioData.url;
+        if (audioUrl && !audioUrl.startsWith('http')) {
+          // 如果是相对路径，添加服务器地址
+          const baseUrl = childEnglishApi.getCurrentServer();
+          if (audioUrl.startsWith('/')) {
+            audioUrl = baseUrl + audioUrl;
+          } else {
+            audioUrl = baseUrl + '/' + audioUrl;
+          }
+        }
+        const audioId = 'audio_' + Date.now();
+        const audioHtml = `
+          <div class="audio-embed editable-item" data-audio-id="${audioId}" data-audio-url="${audioUrl}" data-audio-duration="${audioData.duration}">
+            <div class="audio-content">
+              <div class="audio-icon">🎤</div>
+              <div class="audio-info">
+                <audio controls src="${audioUrl}"></audio>
+                <div class="audio-meta">语音指导 (时长: ${this.formatTime(audioData.duration)})</div>
+              </div>
+            </div>
+            <button class="delete-btn" data-action="delete-audio" title="删除语音">×</button>
+          </div>
+        `;
+        document.execCommand('insertHTML', false, audioHtml);
+        this.updateEditorContent({ target: editor });
+      }
+    },
+    handleInsertCourseware(fileData) {
+      // 插入课件链接到编辑器
+      const editor = document.querySelector('.rich-editor');
+      if (editor) {
+        editor.focus();
+        // 确保URL是完整的
+        let fileUrl = fileData.url;
+        if (fileUrl && !fileUrl.startsWith('http')) {
+          // 如果是相对路径，添加服务器地址
+          const baseUrl = childEnglishApi.getCurrentServer();
+          if (fileUrl.startsWith('/')) {
+            fileUrl = baseUrl + fileUrl;
+          } else {
+            fileUrl = baseUrl + '/' + fileUrl;
+          }
+        }
+        const fileIcon = this.getFileIcon(fileData.fileType);
+        const fileId = 'file_' + Date.now();
+        const fileHtml = `
+          <div class="courseware-link editable-item" data-file-id="${fileId}" data-file-url="${fileUrl}">
+            <a href="${fileUrl}" target="_blank" class="file-content">
+              <span class="file-icon">${fileIcon}</span>
+              <div class="file-info">
+                <div class="file-name">${fileData.fileName}</div>
+                <div class="file-meta">${this.formatFileSize(fileData.fileSize)}</div>
+              </div>
+            </a>
+            <button class="delete-btn" data-action="delete-file" title="删除文件">×</button>
+          </div>
+        `;
+        document.execCommand('insertHTML', false, fileHtml);
+        this.updateEditorContent({ target: editor });
+      }
+    },
+    getFileIcon(fileType) {
+      if (!fileType) return '📄';
+      if (fileType.includes('pdf')) return '📕';
+      if (fileType.includes('powerpoint') || fileType.includes('presentation')) return '📊';
+      if (fileType.includes('word') || fileType.includes('document')) return '📝';
+      if (fileType.includes('excel') || fileType.includes('spreadsheet')) return '📈';
+      if (fileType.includes('image')) return '🖼️';
+      if (fileType.includes('video')) return '🎬';
+      if (fileType.includes('audio')) return '🎵';
+      if (fileType.includes('zip') || fileType.includes('rar')) return '📦';
+      return '📄';
+    },
+    formatTime(seconds) {
+      const mins = Math.floor(seconds / 60);
+      const secs = seconds % 60;
+      return `${mins.toString().padStart(2, '0')}:${secs.toString().padStart(2, '0')}`;
+    },
+    formatFileSize(bytes) {
+      if (bytes === 0) return '0 B';
+      const k = 1024;
+      const sizes = ['B', 'KB', 'MB', 'GB'];
+      const i = Math.floor(Math.log(bytes) / Math.log(k));
+      return Math.round(bytes / Math.pow(k, i) * 100) / 100 + ' ' + sizes[i];
     },
     saveGuidance() {
       if (!this.selectedStudent) {
@@ -421,7 +629,243 @@ export default {
         alert('请先选择学生');
         return;
       }
-      alert('预览功能待实现');
+      // 重置选中项
+      this.selectedPreviewItems = [];
+      this.previewItems = [];
+      // 处理预览内容，确保音频和文件链接正确，并添加复选框
+      this.previewContent = this.processPreviewContent(this.editorContent);
+      // 显示预览对话框
+      this.showPreviewModal = true;
+      // 等待DOM更新后设置事件监听器
+      this.$nextTick(() => {
+        this.setupPreviewCheckboxes();
+      });
+    },
+    processPreviewContent(content) {
+      // 处理预览内容，确保所有相对URL都转换为绝对URL，并为每个可删除项添加复选框
+      if (!content) return '';
+      
+      let processedContent = content;
+      const baseUrl = childEnglishApi.getCurrentServer();
+      this.previewItems = [];
+      
+      // 创建一个临时DOM元素来解析HTML
+      const tempDiv = document.createElement('div');
+      tempDiv.innerHTML = content;
+      
+      // 处理音频项
+      const audioEmbeds = tempDiv.querySelectorAll('.audio-embed');
+      audioEmbeds.forEach((audioEmbed) => {
+        const audioId = audioEmbed.getAttribute('data-audio-id') || 'audio_' + Date.now() + '_' + Math.random().toString(36).substr(2, 9);
+        let audioUrl = audioEmbed.getAttribute('data-audio-url') || '';
+        const duration = audioEmbed.getAttribute('data-audio-duration') || '0';
+        
+        // 确保audioId存在
+        if (!audioEmbed.getAttribute('data-audio-id')) {
+          audioEmbed.setAttribute('data-audio-id', audioId);
+        }
+        
+        // 转换URL为绝对URL
+        if (audioUrl && !audioUrl.startsWith('http')) {
+          if (audioUrl.startsWith('/')) {
+            audioUrl = baseUrl + audioUrl;
+          } else {
+            audioUrl = baseUrl + '/' + audioUrl;
+          }
+          audioEmbed.setAttribute('data-audio-url', audioUrl);
+        }
+        
+        // 更新audio标签的src
+        const audioTag = audioEmbed.querySelector('audio');
+        if (audioTag && audioUrl) {
+          audioTag.src = audioUrl;
+        }
+        
+        // 添加到预览项列表
+        this.previewItems.push({
+          id: audioId,
+          type: 'audio',
+          url: audioUrl,
+          originalUrl: audioEmbed.getAttribute('data-audio-url'),
+          duration: duration
+        });
+        
+        // 包装音频项，添加复选框（复选框在右边）
+        // 检查是否已经被包装
+        if (audioEmbed.parentNode && audioEmbed.parentNode.classList.contains('preview-item-wrapper')) {
+          // 已经包装过了，只更新复选框
+          const existingWrapper = audioEmbed.parentNode;
+          const existingCheckbox = existingWrapper.querySelector('.preview-item-checkbox');
+          if (existingCheckbox) {
+            existingCheckbox.setAttribute('data-item-id', audioId);
+          }
+        } else {
+          // 创建新的包装器
+          const wrapper = document.createElement('div');
+          wrapper.className = 'preview-item-wrapper';
+          // 先将音频项添加到包装器
+          if (audioEmbed.parentNode) {
+            audioEmbed.parentNode.insertBefore(wrapper, audioEmbed);
+          }
+          wrapper.appendChild(audioEmbed);
+          // 然后在右边添加复选框
+          const checkboxLabel = document.createElement('label');
+          checkboxLabel.className = 'preview-checkbox-label';
+          const checkbox = document.createElement('input');
+          checkbox.type = 'checkbox';
+          checkbox.className = 'preview-item-checkbox';
+          checkbox.setAttribute('data-item-id', audioId);
+          checkboxLabel.appendChild(checkbox);
+          wrapper.appendChild(checkboxLabel);
+        }
+      });
+      
+      // 处理文件项
+      const coursewareLinks = tempDiv.querySelectorAll('.courseware-link');
+      coursewareLinks.forEach((coursewareLink) => {
+        const fileId = coursewareLink.getAttribute('data-file-id') || 'file_' + Date.now() + '_' + Math.random().toString(36).substr(2, 9);
+        let fileUrl = coursewareLink.getAttribute('data-file-url') || '';
+        
+        // 确保fileId存在
+        if (!coursewareLink.getAttribute('data-file-id')) {
+          coursewareLink.setAttribute('data-file-id', fileId);
+        }
+        
+        // 转换URL为绝对URL
+        if (fileUrl && !fileUrl.startsWith('http') && !fileUrl.startsWith('#')) {
+          if (fileUrl.startsWith('/')) {
+            fileUrl = baseUrl + fileUrl;
+          } else {
+            fileUrl = baseUrl + '/' + fileUrl;
+          }
+          coursewareLink.setAttribute('data-file-url', fileUrl);
+        }
+        
+        // 更新链接的href
+        const linkTag = coursewareLink.querySelector('a.file-content');
+        if (linkTag && fileUrl) {
+          linkTag.href = fileUrl;
+        }
+        
+        // 提取文件名
+        const fileNameEl = coursewareLink.querySelector('.file-name');
+        const fileName = fileNameEl ? fileNameEl.textContent : '未知文件';
+        
+        // 添加到预览项列表
+        this.previewItems.push({
+          id: fileId,
+          type: 'file',
+          url: fileUrl,
+          originalUrl: coursewareLink.getAttribute('data-file-url'),
+          fileName: fileName
+        });
+        
+        // 包装文件项，添加复选框（复选框在右边）
+        // 检查是否已经被包装
+        if (coursewareLink.parentNode && coursewareLink.parentNode.classList.contains('preview-item-wrapper')) {
+          // 已经包装过了，只更新复选框
+          const existingWrapper = coursewareLink.parentNode;
+          const existingCheckbox = existingWrapper.querySelector('.preview-item-checkbox');
+          if (existingCheckbox) {
+            existingCheckbox.setAttribute('data-item-id', fileId);
+          }
+        } else {
+          // 创建新的包装器
+          const wrapper = document.createElement('div');
+          wrapper.className = 'preview-item-wrapper';
+          // 先将文件项添加到包装器
+          if (coursewareLink.parentNode) {
+            coursewareLink.parentNode.insertBefore(wrapper, coursewareLink);
+          }
+          wrapper.appendChild(coursewareLink);
+          // 然后在右边添加复选框
+          const checkboxLabel = document.createElement('label');
+          checkboxLabel.className = 'preview-checkbox-label';
+          const checkbox = document.createElement('input');
+          checkbox.type = 'checkbox';
+          checkbox.className = 'preview-item-checkbox';
+          checkbox.setAttribute('data-item-id', fileId);
+          checkboxLabel.appendChild(checkbox);
+          wrapper.appendChild(checkboxLabel);
+        }
+      });
+      
+      return tempDiv.innerHTML;
+    },
+    setupPreviewCheckboxes() {
+      // 为预览对话框中的复选框设置事件监听器
+      const checkboxes = document.querySelectorAll('.preview-item-checkbox');
+      checkboxes.forEach(checkbox => {
+        checkbox.addEventListener('change', (e) => {
+          const itemId = e.target.getAttribute('data-item-id');
+          if (e.target.checked) {
+            if (!this.selectedPreviewItems.includes(itemId)) {
+              this.selectedPreviewItems.push(itemId);
+            }
+          } else {
+            const index = this.selectedPreviewItems.indexOf(itemId);
+            if (index > -1) {
+              this.selectedPreviewItems.splice(index, 1);
+            }
+          }
+        });
+      });
+    },
+    toggleSelectAll(event) {
+      if (event.target.checked) {
+        // 全选
+        this.selectedPreviewItems = this.previewItems.map(item => item.id);
+        const checkboxes = document.querySelectorAll('.preview-item-checkbox');
+        checkboxes.forEach(checkbox => {
+          checkbox.checked = true;
+        });
+      } else {
+        // 取消全选
+        this.selectedPreviewItems = [];
+        const checkboxes = document.querySelectorAll('.preview-item-checkbox');
+        checkboxes.forEach(checkbox => {
+          checkbox.checked = false;
+        });
+      }
+    },
+    deleteSelectedItems() {
+      if (this.selectedPreviewItems.length === 0) {
+        alert('请先选择要删除的项');
+        return;
+      }
+      
+      if (!confirm(`确定要删除选中的 ${this.selectedPreviewItems.length} 项吗？`)) {
+        return;
+      }
+      
+      // 从编辑器中删除选中的项
+      const editor = this.$refs.richEditor || document.querySelector('.rich-editor');
+      if (editor) {
+        this.selectedPreviewItems.forEach(itemId => {
+          // 在编辑器中查找对应的项并删除
+          const item = editor.querySelector(`[data-audio-id="${itemId}"], [data-file-id="${itemId}"]`);
+          if (item) {
+            item.remove();
+          }
+        });
+        
+        // 更新编辑器内容
+        this.updateEditorContent({ target: editor });
+      }
+      
+      // 从预览项列表中移除
+      this.previewItems = this.previewItems.filter(item => !this.selectedPreviewItems.includes(item.id));
+      this.selectedPreviewItems = [];
+      
+      // 重新处理预览内容
+      this.previewContent = this.processPreviewContent(this.editorContent);
+      
+      // 重新设置复选框事件监听器
+      this.$nextTick(() => {
+        this.setupPreviewCheckboxes();
+      });
+      
+      alert('删除成功');
     },
     sendGuidance() {
       if (!this.selectedStudent) {
@@ -851,6 +1295,42 @@ th {
   border-radius: 8px;
   overflow-y: auto;
   outline: none;
+  line-height: 1.6;
+}
+
+/* 确保编辑器中的内容整齐排列 */
+.rich-editor > * {
+  margin: 12px 0;
+}
+
+.rich-editor > *:first-child {
+  margin-top: 0;
+}
+
+.rich-editor > *:last-child {
+  margin-bottom: 0;
+}
+
+/* 编辑器中的文本段落样式 */
+.rich-editor p {
+  margin: 8px 0;
+  line-height: 1.8;
+}
+
+.rich-editor p:first-child {
+  margin-top: 0;
+}
+
+.rich-editor p:last-child {
+  margin-bottom: 0;
+}
+
+/* 确保音频和文件项目之间有清晰的间距 */
+.rich-editor .audio-embed + .audio-embed,
+.rich-editor .courseware-link + .courseware-link,
+.rich-editor .audio-embed + .courseware-link,
+.rich-editor .courseware-link + .audio-embed {
+  margin-top: 16px;
 }
 
 .rich-editor:empty:before {
@@ -1018,6 +1498,423 @@ th {
   border-radius: 8px;
   margin-bottom: 15px;
   color: #2c3e50;
+}
+
+/* 预览对话框样式 */
+.preview-modal-overlay {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  background: rgba(0, 0, 0, 0.5);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 2000;
+}
+
+.preview-modal {
+  background: white;
+  border-radius: 12px;
+  width: 90%;
+  max-width: 800px;
+  max-height: 90vh;
+  box-shadow: 0 4px 20px rgba(0, 0, 0, 0.3);
+  display: flex;
+  flex-direction: column;
+}
+
+.preview-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 20px;
+  border-bottom: 1px solid #e0e0e0;
+}
+
+.preview-header h3 {
+  margin: 0;
+  color: #2c3e50;
+}
+
+.preview-header .close-btn {
+  background: none;
+  border: none;
+  font-size: 28px;
+  color: #7f8c8d;
+  cursor: pointer;
+  padding: 0;
+  width: 30px;
+  height: 30px;
+  line-height: 30px;
+  transition: color 0.3s;
+}
+
+.preview-header .close-btn:hover {
+  color: #e74c3c;
+}
+
+.preview-toolbar {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 15px 20px;
+  border-bottom: 1px solid #e0e0e0;
+  background: #f8f9fa;
+}
+
+.preview-toolbar .checkbox-label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  cursor: pointer;
+  font-size: 14px;
+  font-weight: 500;
+  color: #2c3e50;
+}
+
+.preview-toolbar .checkbox-label input[type="checkbox"] {
+  width: 18px;
+  height: 18px;
+  cursor: pointer;
+}
+
+.preview-toolbar .btn-danger {
+  padding: 8px 16px;
+  background: #e74c3c;
+  color: white;
+  border: none;
+  border-radius: 6px;
+  cursor: pointer;
+  font-size: 14px;
+  font-weight: 500;
+  transition: all 0.3s;
+}
+
+.preview-toolbar .btn-danger:hover:not(:disabled) {
+  background: #c0392b;
+  transform: translateY(-1px);
+  box-shadow: 0 2px 8px rgba(231, 76, 60, 0.3);
+}
+
+.preview-toolbar .btn-danger:disabled {
+  background: #bdc3c7;
+  cursor: not-allowed;
+  opacity: 0.6;
+}
+
+.preview-content-wrapper {
+  flex: 1;
+  overflow-y: auto;
+}
+
+.preview-content {
+  padding: 20px;
+  color: #2c3e50;
+  line-height: 1.6;
+}
+
+.preview-item-wrapper {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin: 15px 0;
+  width: 100%;
+}
+
+.preview-checkbox-label {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  flex-shrink: 0;
+  width: 24px;
+  height: 24px;
+  margin: 0;
+  padding: 0;
+}
+
+.preview-checkbox-label input[type="checkbox"] {
+  width: 18px;
+  height: 18px;
+  cursor: pointer;
+  margin: 0;
+  padding: 0;
+  flex-shrink: 0;
+}
+
+.preview-content .audio-embed,
+.preview-content .courseware-link {
+  flex: 1;
+  margin: 0;
+  min-width: 0;
+}
+
+.preview-content .audio-embed {
+  margin: 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 12px 15px;
+  background: #f8f9fa;
+  border-radius: 8px;
+  border-left: 4px solid #3498db;
+  gap: 15px;
+  min-height: 80px;
+}
+
+.preview-content .audio-embed .audio-content {
+  display: flex;
+  align-items: center;
+  gap: 15px;
+  flex: 1;
+}
+
+.preview-content .audio-embed .audio-icon {
+  font-size: 28px;
+  width: 40px;
+  height: 40px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: #e8f4fe;
+  border-radius: 8px;
+}
+
+.preview-content .audio-embed audio {
+  width: 100%;
+  max-width: 500px;
+  height: 40px;
+}
+
+.preview-content .audio-embed .audio-meta {
+  margin-top: 8px;
+  font-size: 12px;
+  color: #7f8c8d;
+}
+
+.preview-content .courseware-link {
+  margin: 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 12px 15px;
+  background: #f8f9fa;
+  border-radius: 8px;
+  border-left: 4px solid #2ecc71;
+  gap: 15px;
+  min-height: 70px;
+}
+
+.preview-content .courseware-link .file-content {
+  display: flex;
+  align-items: center;
+  gap: 15px;
+  flex: 1;
+  text-decoration: none;
+  color: #2c3e50;
+}
+
+.preview-content .courseware-link .file-icon {
+  font-size: 32px;
+  width: 48px;
+  height: 48px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: #e8f8f0;
+  border-radius: 8px;
+}
+
+.preview-content .courseware-link .file-name {
+  font-weight: bold;
+  font-size: 14px;
+  color: #2c3e50;
+  word-break: break-all;
+  margin-bottom: 4px;
+}
+
+.preview-content .courseware-link .file-meta {
+  font-size: 12px;
+  color: #7f8c8d;
+}
+
+.preview-content .delete-btn {
+  display: flex !important; /* 预览模式下显示删除按钮 */
+  visibility: visible !important;
+}
+
+.preview-footer {
+  padding: 20px;
+  border-top: 1px solid #e0e0e0;
+  display: flex;
+  justify-content: flex-end;
+}
+
+/* 音频嵌入样式 */
+.rich-editor .audio-embed {
+  display: flex !important;
+  align-items: center !important;
+  justify-content: space-between !important;
+  margin: 12px 0 !important;
+  padding: 12px 15px !important;
+  background: #f8f9fa !important;
+  border-radius: 8px !important;
+  border-left: 4px solid #3498db !important;
+  gap: 15px !important;
+  min-height: 80px !important;
+  box-shadow: 0 2px 4px rgba(0, 0, 0, 0.05) !important;
+  transition: all 0.3s !important;
+  position: relative !important;
+}
+
+.rich-editor .audio-embed:hover {
+  box-shadow: 0 4px 8px rgba(0, 0, 0, 0.1);
+  background: #f0f4f8;
+}
+
+.rich-editor .audio-embed .audio-content {
+  display: flex;
+  align-items: center;
+  gap: 15px;
+  flex: 1;
+  min-width: 0;
+}
+
+.rich-editor .audio-embed .audio-icon {
+  font-size: 28px;
+  flex-shrink: 0;
+  width: 40px;
+  height: 40px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: #e8f4fe;
+  border-radius: 8px;
+}
+
+.rich-editor .audio-embed .audio-info {
+  flex: 1;
+  min-width: 0;
+}
+
+.rich-editor .audio-embed audio {
+  width: 100%;
+  max-width: 500px;
+  height: 40px;
+}
+
+.rich-editor .audio-embed .audio-meta {
+  margin-top: 8px;
+  font-size: 12px;
+  color: #7f8c8d;
+}
+
+/* 课件链接样式 */
+.rich-editor .courseware-link {
+  display: flex !important;
+  align-items: center !important;
+  justify-content: space-between !important;
+  margin: 12px 0 !important;
+  padding: 12px 15px !important;
+  background: #f8f9fa !important;
+  border-radius: 8px !important;
+  border-left: 4px solid #2ecc71 !important;
+  gap: 15px !important;
+  min-height: 70px !important;
+  box-shadow: 0 2px 4px rgba(0, 0, 0, 0.05) !important;
+  transition: all 0.3s !important;
+  position: relative !important;
+}
+
+.rich-editor .courseware-link:hover {
+  box-shadow: 0 4px 8px rgba(0, 0, 0, 0.1);
+  background: #f0f8f4;
+}
+
+.rich-editor .courseware-link .file-content {
+  display: flex;
+  align-items: center;
+  gap: 15px;
+  flex: 1;
+  min-width: 0;
+  text-decoration: none;
+  color: #2c3e50;
+}
+
+.rich-editor .courseware-link .file-icon {
+  font-size: 32px;
+  flex-shrink: 0;
+  width: 48px;
+  height: 48px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: #e8f8f0;
+  border-radius: 8px;
+}
+
+.rich-editor .courseware-link .file-info {
+  flex: 1;
+  min-width: 0;
+}
+
+.rich-editor .courseware-link .file-name {
+  font-weight: bold;
+  font-size: 14px;
+  color: #2c3e50;
+  word-break: break-all;
+  margin-bottom: 4px;
+}
+
+.rich-editor .courseware-link .file-meta {
+  font-size: 12px;
+  color: #7f8c8d;
+}
+
+/* 删除按钮样式 */
+.rich-editor .delete-btn {
+  background: #e74c3c !important;
+  color: white !important;
+  border: none !important;
+  border-radius: 6px !important;
+  width: 32px !important;
+  height: 32px !important;
+  min-width: 32px !important;
+  min-height: 32px !important;
+  cursor: pointer !important;
+  font-size: 18px !important;
+  line-height: 1 !important;
+  flex-shrink: 0 !important;
+  transition: all 0.3s !important;
+  opacity: 0.9 !important;
+  display: flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+  font-weight: bold !important;
+  padding: 0 !important;
+  margin: 0 !important;
+  position: relative !important;
+  z-index: 10 !important;
+}
+
+.rich-editor .delete-btn:hover {
+  background: #c0392b !important;
+  transform: scale(1.15) !important;
+  opacity: 1 !important;
+  box-shadow: 0 2px 8px rgba(231, 76, 60, 0.5) !important;
+}
+
+.rich-editor .editable-item:hover .delete-btn {
+  opacity: 1 !important;
+}
+
+/* 确保删除按钮始终可见 */
+.rich-editor .audio-embed .delete-btn,
+.rich-editor .courseware-link .delete-btn {
+  visibility: visible !important;
+  display: flex !important;
 }
 </style>
 

@@ -83,6 +83,7 @@ public class ShiroConfig {
         filterMap.put("/api/encryption/**", "anon"); // 数据加密演示端点
         filterMap.put("/api/forgot-password/**", "anon"); // 找回密码端点
         filterMap.put("/file/**", "anon"); // 文件上传下载API，允许匿名访问（可根据需要改为authc）
+        filterMap.put("/api/guidance/**", "anon"); // 指导相关接口（暂时允许匿名，实际项目中应改为authc）
 
         /* ===== 静态资源 ===== */
         filterMap.put("/static/**", "anon");
@@ -111,6 +112,8 @@ public class ShiroConfig {
 
         /* ===== 允许的前端 dev 地址 ===== */
         config.addAllowedOrigin("http://localhost:5173"); // Vite 默认
+        config.addAllowedOrigin("http://localhost:5174"); // Vite 其他端口
+        config.addAllowedOrigin("http://localhost:5175"); // Vite 其他端口
         config.addAllowedOrigin("http://localhost:3000"); // React 常用
         config.addAllowedOrigin("http://localhost:8080"); // 自身
         config.addAllowedOrigin("http://localhost:8081"); // 集群节点
@@ -120,6 +123,8 @@ public class ShiroConfig {
         config.addAllowedOrigin("http://localhost:8000"); // Python HTTP服务器（测试页面）
         config.addAllowedOrigin("http://127.0.0.1:8000"); // Python HTTP服务器
         config.addAllowedOrigin("http://127.0.0.1:5173");
+        config.addAllowedOrigin("http://127.0.0.1:5174"); // Vite 其他端口
+        config.addAllowedOrigin("http://127.0.0.1:5175"); // Vite 其他端口
         config.addAllowedOrigin("http://127.0.0.1:8080");
         
         // 允许暴露自定义响应头（重要：用于CSRF Token）

@@ -66,13 +66,15 @@ public class FileStorageService {
             "mp3", "wav", "ogg", "webm", "mp4", "avi", "mov", "m4a"
     );
 
-    // 允许的MIME类型
+    // 允许的MIME类型（支持带参数的MIME类型，如 audio/webm; codecs=opus）
     private static final List<String> ALLOWED_MIME_TYPES = Arrays.asList(
             "image/jpeg", "image/png", "image/gif", "image/webp",
             "application/pdf", "application/msword",
             "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
-            "text/plain", "audio/mpeg", "audio/wav", "audio/ogg", "audio/webm",
-            "video/mp4", "video/avi", "video/quicktime", "audio/x-m4a"
+            "text/plain", 
+            "audio/mpeg", "audio/mp3", "audio/wav", "audio/ogg", "audio/webm",
+            "audio/webm;codecs=opus", "audio/ogg;codecs=opus", "audio/x-m4a",
+            "audio/mp4", "video/mp4", "video/webm", "video/avi", "video/quicktime"
     );
 
     /**
@@ -335,10 +337,24 @@ public class FileStorageService {
             throw new IOException("不支持的文件类型: " + fileExtension);
         }
 
-        // 检查MIME类型
+        // 检查MIME类型（支持带参数的MIME类型，如 audio/webm; codecs=opus）
         String contentType = file.getContentType();
-        if (contentType == null || !ALLOWED_MIME_TYPES.contains(contentType)) {
-            throw new IOException("不支持的文件格式: " + contentType);
+        if (contentType != null) {
+            // 提取基础MIME类型（去掉参数部分）
+            String baseContentType = contentType.split(";")[0].trim().toLowerCase();
+            // 检查是否在允许的MIME类型列表中（支持完整匹配和基础类型匹配）
+            boolean isAllowed = ALLOWED_MIME_TYPES.stream()
+                    .anyMatch(allowed -> {
+                        String baseAllowed = allowed.split(";")[0].trim().toLowerCase();
+                        return baseAllowed.equals(baseContentType) || allowed.equalsIgnoreCase(contentType);
+                    });
+            
+            if (!isAllowed) {
+                throw new IOException("不支持的文件格式: " + contentType);
+            }
+        } else {
+            // 如果contentType为null，只检查文件扩展名
+            logger.warn("文件contentType为null，仅通过扩展名验证: {}", originalFileName);
         }
 
         // 多层安全检查（使用字节数组创建临时MultipartFile进行验证）
