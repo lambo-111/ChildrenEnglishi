@@ -189,6 +189,7 @@
 <script>
 import { fileService } from '@/services/fileService';
 import { chunkManager } from '@/router/chunkManager';
+import { usePreviewStore } from '@/stores/previewStore';
 
 export default {
   name: 'BigFileDownload',
@@ -385,10 +386,16 @@ export default {
 
         // 预览文件
         previewFile(file) {
-          if (this.isPreviewable(file.type)) {
-            const previewUrl = `/file/preview/${file.name}`;
-            window.open(previewUrl, '_blank');
+          if (!this.isPreviewable(file.type)) {
+            this.$message?.warning('该文件暂不支持在线预览');
+            return;
           }
+          const previewStore = usePreviewStore();
+          previewStore.openPreview({
+            fileName: file.name,
+            displayName: file.displayName || file.name,
+            fileType: this.getFileCategory(file.type) === 'audio' ? 'audio' : undefined
+          });
         },
 
         // 显示文件详情
@@ -446,7 +453,10 @@ export default {
         // 检查文件是否可预览
         isPreviewable(fileType) {
           const type = fileType?.toLowerCase() || '';
-          return type.includes('image') || type.includes('pdf') || type.includes('text');
+          return type.includes('image') ||
+                 type.includes('pdf') ||
+                 type.includes('text') ||
+                 type.includes('audio');
         },
 
         // 格式化文件大小

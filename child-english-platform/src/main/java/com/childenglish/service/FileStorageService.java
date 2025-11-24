@@ -23,6 +23,7 @@ import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.stream.Stream;
+import java.util.Date;
 import com.fasterxml.jackson.databind.ObjectMapper;
 
 @Service
@@ -51,6 +52,10 @@ public class FileStorageService {
 
     @Autowired
     private com.childenglish.mapper.FileInfoMapper fileInfoMapper;
+    
+    @Autowired(required = false)
+    @org.springframework.context.annotation.Lazy
+    private FileChunkService fileChunkService;
 
     // 文件名映射缓存（UUID文件名 -> 原始文件名）
     private final Map<String, String> fileNameMapping = new ConcurrentHashMap<>();
@@ -78,9 +83,16 @@ public class FileStorageService {
     );
 
     /**
-     * 存储文件
+     * 存储文件（重载方法，兼容旧代码）
      */
     public String storeFile(MultipartFile file) throws IOException {
+        return storeFile(file, null);
+    }
+
+    /**
+     * 存储文件并保存到数据库
+     */
+    public String storeFile(MultipartFile file, String fileType) throws IOException {
         // 先读取文件内容到字节数组，避免多次读取InputStream导致的问题
         byte[] fileBytes;
         try {
@@ -142,14 +154,71 @@ public class FileStorageService {
 
         logger.info("文件保存成功: {} -> {}, 大小: {} bytes, 保存后验证: {} bytes", 
                 originalFileName, fileName, fileBytes.length, savedFileSize);
+        
+        // 如果指定了文件类型，保存到数据库
+        if (fileType != null && !fileType.isEmpty()) {
+            try {
+                // 检查数据库中是否已存在该文件
+                com.childenglish.entity.FileInfo existingFile = fileInfoMapper.selectByFileName(fileName);
+                if (existingFile == null) {
+                    com.childenglish.entity.FileInfo fileInfo = new com.childenglish.entity.FileInfo();
+                    fileInfo.setFileName(fileName);
+                    fileInfo.setOriginalName(originalFileName);
+                    fileInfo.setFileSize((long) fileBytes.length);
+                    fileInfo.setFileType(fileType); // 使用传入的文件类型
+                    fileInfo.setFilePath(Paths.get(uploadDir, fileName).toString());
+                    
+                    // 设置MIME类型
+                    try {
+                        String contentType = Files.probeContentType(filePath);
+                        fileInfo.setMimeType(contentType != null ? contentType : "application/octet-stream");
+                    } catch (Exception e) {
+                        fileInfo.setMimeType("application/octet-stream");
+                    }
+                    
+                    fileInfo.setStatus(2); // 合并完成
+                    fileInfo.setReviewStatus(0); // 待审核
+                    fileInfo.setChunked(0);
+                    
+                    Date now = new Date();
+                    fileInfo.setUploadTime(now);
+                    fileInfo.setCompleteTime(now);
+                    
+                    int insertResult = fileInfoMapper.insert(fileInfo);
+                    if (insertResult > 0) {
+                        logger.info("文件信息已保存到数据库: fileName={}, fileType={}, id={}", 
+                            fileName, fileType, fileInfo.getId());
+                    } else {
+                        logger.warn("文件信息保存到数据库失败: fileName={}, fileType={}", fileName, fileType);
+                    }
+                } else {
+                    logger.debug("文件已存在于数据库: fileName={}", fileName);
+                }
+            } catch (Exception e) {
+                logger.error("保存文件信息到数据库失败: fileName={}, fileType={}, error={}", 
+                    fileName, fileType, e.getMessage(), e);
+                // 文件保存成功，数据库保存失败不影响文件上传
+            }
+        }
+        
         return fileName;
     }
 
     /**
-     * 保存文件名映射到元数据文件
+     * 保存文件名映射到元数据文件（公开方法，供其他Service使用）
      */
-    private synchronized void saveFileNameMapping(String fileName, String originalName) {
+    public synchronized void saveFileNameMapping(String fileName, String originalName) {
         try {
+            // 确保元数据文件路径已初始化
+            if (metadataFilePath == null) {
+                Path uploadPath = Paths.get(uploadDir);
+                if (!Files.exists(uploadPath)) {
+                    Files.createDirectories(uploadPath);
+                }
+                metadataFilePath = uploadPath.resolve(".file-metadata.json");
+                logger.debug("初始化元数据文件路径: {}", metadataFilePath);
+            }
+            
             // 更新内存缓存
             fileNameMapping.put(fileName, originalName);
             
@@ -164,7 +233,7 @@ public class FileStorageService {
             
             logger.debug("保存文件名映射: {} -> {}", fileName, originalName);
         } catch (Exception e) {
-            logger.warn("保存文件名映射失败: {} -> {}", fileName, originalName, e);
+            logger.warn("保存文件名映射失败: {} -> {}, error={}", fileName, originalName, e.getMessage(), e);
             // 即使保存失败，也不影响文件上传
         }
     }
@@ -269,17 +338,102 @@ public class FileStorageService {
                 throw new SecurityException("非法文件路径访问");
             }
 
-            // 先删除数据库记录
+            // 先查询数据库记录，获取MD5和原始文件名（用于清理分片文件和删除所有相关记录）
+            String fileMd5 = null;
+            String originalName = null;
+            try {
+                com.childenglish.entity.FileInfo fileInfo = fileInfoMapper.selectByFileName(fileName);
+                if (fileInfo != null) {
+                    fileMd5 = fileInfo.getFileMd5();
+                    originalName = fileInfo.getOriginalName();
+                    logger.info("查询到文件信息: fileName={}, fileMd5={}, originalName={}", fileName, fileMd5, originalName);
+                }
+            } catch (Exception e) {
+                logger.warn("查询文件信息失败: fileName={}, error={}", fileName, e.getMessage());
+            }
+            
+            // 如果通过fileName查询不到，尝试从文件名提取MD5（如果文件名是MD5格式）
+            if (fileMd5 == null || fileMd5.isEmpty()) {
+                if (fileName.length() >= 32) {
+                    String nameWithoutExt = fileName.contains(".") ? 
+                        fileName.substring(0, fileName.lastIndexOf('.')) : fileName;
+                    if (nameWithoutExt.length() == 32 && nameWithoutExt.matches("[0-9a-f]{32}")) {
+                        fileMd5 = nameWithoutExt;
+                        logger.info("从文件名提取MD5: fileName={}, fileMd5={}", fileName, fileMd5);
+                    }
+                }
+            }
+            
+            // 如果仍然没有MD5，尝试通过原始文件名查询（从文件名映射获取）
+            if ((fileMd5 == null || fileMd5.isEmpty()) && originalName == null) {
+                try {
+                    originalName = getOriginalFileName(fileName);
+                    if (originalName != null && !originalName.equals(fileName)) {
+                        // 尝试通过原始文件名查找所有相关记录
+                        List<com.childenglish.entity.FileInfo> allFiles = fileInfoMapper.selectAll(null);
+                        for (com.childenglish.entity.FileInfo info : allFiles) {
+                            if (originalName.equals(info.getOriginalName())) {
+                                if (fileMd5 == null && info.getFileMd5() != null) {
+                                    fileMd5 = info.getFileMd5();
+                                    logger.info("通过原始文件名找到MD5: originalName={}, fileMd5={}", originalName, fileMd5);
+                                    break;
+                                }
+                            }
+                        }
+                    }
+                } catch (Exception e) {
+                    logger.debug("通过原始文件名查询失败: fileName={}, error={}", fileName, e.getMessage());
+                }
+            }
+            
+            // 先删除所有相同MD5的记录（防止重复上传检测，必须在删除fileName之前）
+            if (fileMd5 != null && !fileMd5.isEmpty()) {
+                try {
+                    // 删除所有相同MD5的记录（包括可能存在的其他记录）
+                    int md5DeletedCount = fileInfoMapper.deleteByFileMd5(fileMd5);
+                    if (md5DeletedCount > 0) {
+                        logger.info("✅ 删除所有相同MD5的记录: fileMd5={}, deletedCount={}", fileMd5, md5DeletedCount);
+                    } else {
+                        logger.warn("⚠️ 删除MD5记录时未找到记录: fileMd5={}", fileMd5);
+                    }
+                } catch (Exception e) {
+                    logger.error("❌ 删除MD5相关记录失败: fileMd5={}, error={}", fileMd5, e.getMessage(), e);
+                }
+            }
+            
+            // 删除数据库记录（删除fileName对应的记录，即使MD5已删除也要删除，以防万一）
             try {
                 int deletedCount = fileInfoMapper.deleteByFileName(fileName);
                 if (deletedCount > 0) {
-                    logger.info("数据库记录删除成功: fileName={}, deletedCount={}", fileName, deletedCount);
+                    logger.info("✅ 数据库记录删除成功: fileName={}, deletedCount={}", fileName, deletedCount);
                 } else {
-                    logger.warn("数据库中没有找到文件记录: fileName={}", fileName);
+                    logger.warn("⚠️ 数据库中没有找到文件记录: fileName={}", fileName);
                 }
             } catch (Exception e) {
-                logger.warn("删除数据库记录失败，继续删除文件: fileName={}, error={}", fileName, e.getMessage());
+                logger.error("❌ 删除数据库记录失败: fileName={}, error={}", fileName, e.getMessage(), e);
                 // 数据库删除失败不影响文件删除
+            }
+            
+            // 如果知道原始文件名，也尝试通过原始文件名删除（双重保险）
+            if (originalName != null && !originalName.equals(fileName)) {
+                try {
+                    int originalNameDeletedCount = fileInfoMapper.deleteByOriginalName(originalName);
+                    if (originalNameDeletedCount > 0) {
+                        logger.info("✅ 通过原始文件名删除记录: originalName={}, deletedCount={}", originalName, originalNameDeletedCount);
+                    }
+                } catch (Exception e) {
+                    logger.warn("通过原始文件名删除记录失败: originalName={}, error={}", originalName, e.getMessage());
+                }
+            }
+            
+            // 清理分片文件
+            if (fileMd5 != null && !fileMd5.isEmpty()) {
+                try {
+                    fileChunkService.cleanupChunks(fileMd5);
+                    logger.info("✅ 分片文件清理成功: fileMd5={}", fileMd5);
+                } catch (Exception e) {
+                    logger.warn("清理分片文件失败: fileMd5={}, error={}", fileMd5, e.getMessage());
+                }
             }
 
             // 删除文件系统中的文件
@@ -567,12 +721,13 @@ public class FileStorageService {
     }
 
     /**
-     * 获取文件列表（优先从数据库读取，包含审核状态）
+     * 获取文件列表（合并数据库和文件系统的数据）
      * @param type 文件类型筛选（可选）：courseware（课件）、picturebook（绘本）
      * @return 文件列表
      */
     public List<Map<String, Object>> getFileList(String type) throws IOException {
-        // 优先从数据库读取文件信息（包含审核状态）
+        // 从数据库读取文件信息（包含审核状态）
+        Map<String, Map<String, Object>> dbFileMap = new HashMap<>();
         try {
             List<com.childenglish.entity.FileInfo> dbFiles = null;
             if (type != null && !type.isEmpty()) {
@@ -584,7 +739,6 @@ public class FileStorageService {
             }
             
             if (dbFiles != null && !dbFiles.isEmpty()) {
-                List<Map<String, Object>> fileList = new ArrayList<>();
                 for (com.childenglish.entity.FileInfo fileInfo : dbFiles) {
                     Map<String, Object> fileMap = new HashMap<>();
                     fileMap.put("id", fileInfo.getId());
@@ -602,17 +756,197 @@ public class FileStorageService {
                     fileMap.put("reviewer", fileInfo.getReviewer());
                     fileMap.put("reviewTime", fileInfo.getReviewTime() != null ? fileInfo.getReviewTime().getTime() : null);
                     fileMap.put("uploadUser", fileInfo.getUploadUser());
-                    fileList.add(fileMap);
+                    // 使用fileName作为key，因为这是唯一标识
+                    dbFileMap.put(fileInfo.getFileName(), fileMap);
                 }
-                logger.info("从数据库获取文件列表，共 {} 个文件", fileList.size());
-                return fileList;
+                logger.info("从数据库获取文件列表，共 {} 个文件", dbFileMap.size());
             }
         } catch (Exception e) {
-            logger.warn("从数据库读取文件列表失败，回退到文件系统: {}", e.getMessage());
+            logger.warn("从数据库读取文件列表失败，将只使用文件系统数据: {}", e.getMessage());
         }
         
-        // 回退到文件系统读取
-        return getFileListFromFileSystem(type);
+        // 从文件系统获取文件列表
+        List<Map<String, Object>> fsFileList = getFileListFromFileSystem(type);
+        
+        // 合并数据库和文件系统的数据
+        // 优先使用数据库中的数据（包含审核状态等信息），文件系统中存在但数据库中没有的文件也添加
+        List<Map<String, Object>> mergedFileList = new ArrayList<>();
+        
+        // 先添加数据库中的文件（需要再次按类型筛选，确保类型正确）
+        for (Map<String, Object> dbFile : dbFileMap.values()) {
+            // 如果指定了类型筛选，确保文件类型匹配
+            if (type != null && !type.isEmpty()) {
+                String fileType = (String) dbFile.get("type");
+                if (!type.equals(fileType)) {
+                    logger.debug("跳过文件，类型不匹配: fileName={}, 期望类型={}, 实际类型={}", 
+                        dbFile.get("fileName"), type, fileType);
+                    continue;
+                }
+            }
+            mergedFileList.add(dbFile);
+        }
+        
+        // 添加文件系统中存在但数据库中没有的文件，并自动同步到数据库
+        for (Map<String, Object> fsFile : fsFileList) {
+            String fileName = (String) fsFile.get("fileName");
+            if (!dbFileMap.containsKey(fileName)) {
+                // 文件系统中存在但数据库中没有，尝试同步到数据库
+                try {
+                    com.childenglish.entity.FileInfo fileInfo = new com.childenglish.entity.FileInfo();
+                    fileInfo.setFileName(fileName);
+                    fileInfo.setOriginalName((String) fsFile.get("originalName"));
+                    fileInfo.setFileSize((Long) fsFile.get("size"));
+                    
+                    // 确定文件类型：优先使用查询类型（如果指定），否则使用数据库中的类型
+                    // 注意：文件系统同步时，只同步与查询类型匹配的文件
+                    String fileType = null;
+                    if (type != null && !type.isEmpty()) {
+                        // 如果指定了查询类型，使用该类型
+                        fileType = type;
+                    } else {
+                        // 否则从文件扩展名推断（兼容旧数据）
+                        String originalName = fileInfo.getOriginalName();
+                        String nameToCheck = originalName != null ? originalName : fileName;
+                        if (nameToCheck != null && nameToCheck.contains(".")) {
+                            String extension = nameToCheck.substring(nameToCheck.lastIndexOf('.') + 1).toLowerCase();
+                            if (Arrays.asList("pdf", "ppt", "pptx", "doc", "docx", "txt").contains(extension)) {
+                                fileType = "courseware";
+                            } else if (Arrays.asList("jpg", "jpeg", "png", "gif", "webp").contains(extension)) {
+                                fileType = "picturebook";
+                            } else if (Arrays.asList("mp3", "wav", "ogg", "webm", "m4a", "mp4", "aac", "flac").contains(extension)) {
+                                fileType = "audio";
+                            } else {
+                                fileType = "courseware";
+                            }
+                        } else {
+                            fileType = "courseware";
+                        }
+                    }
+                    fileInfo.setFileType(fileType);
+                    fileInfo.setMimeType((String) fsFile.get("mimeType"));
+                    
+                    // 设置文件路径
+                    Path filePath = Paths.get(uploadDir, fileName);
+                    fileInfo.setFilePath(filePath.toString());
+                    
+                    // 尝试从文件名提取MD5（如果文件名是MD5格式）
+                    if (fileName.length() == 32 && fileName.matches("[0-9a-f]{32}")) {
+                        fileInfo.setFileMd5(fileName.substring(0, fileName.lastIndexOf('.')));
+                    } else if (fileName.contains(".")) {
+                        String nameWithoutExt = fileName.substring(0, fileName.lastIndexOf('.'));
+                        if (nameWithoutExt.length() == 32 && nameWithoutExt.matches("[0-9a-f]{32}")) {
+                            fileInfo.setFileMd5(nameWithoutExt);
+                        }
+                    }
+                    
+                    fileInfo.setStatus(2); // 合并完成
+                    fileInfo.setReviewStatus(0); // 待审核
+                    fileInfo.setChunked(0);
+                    
+                    // 设置上传时间
+                    Long uploadTime = (Long) fsFile.get("uploadTime");
+                    if (uploadTime != null) {
+                        fileInfo.setUploadTime(new Date(uploadTime));
+                        fileInfo.setCompleteTime(new Date(uploadTime));
+                    } else {
+                        Date now = new Date();
+                        fileInfo.setUploadTime(now);
+                        fileInfo.setCompleteTime(now);
+                    }
+                    
+                    // 插入数据库
+                    int insertResult = fileInfoMapper.insert(fileInfo);
+                    if (insertResult > 0) {
+                        // 插入成功，从数据库重新查询以获取完整信息（包括ID）
+                        com.childenglish.entity.FileInfo insertedFile = fileInfoMapper.selectByFileName(fileName);
+                        if (insertedFile != null) {
+                            // 使用数据库中的完整信息
+                            Map<String, Object> syncedFileMap = new HashMap<>();
+                            syncedFileMap.put("id", insertedFile.getId());
+                            syncedFileMap.put("fileName", insertedFile.getFileName());
+                            syncedFileMap.put("originalName", insertedFile.getOriginalName());
+                            syncedFileMap.put("name", insertedFile.getOriginalName());
+                            syncedFileMap.put("displayName", insertedFile.getOriginalName());
+                            syncedFileMap.put("size", insertedFile.getFileSize());
+                            syncedFileMap.put("uploadTime", insertedFile.getUploadTime() != null ? insertedFile.getUploadTime().getTime() : System.currentTimeMillis());
+                            syncedFileMap.put("type", insertedFile.getFileType());
+                            syncedFileMap.put("mimeType", insertedFile.getMimeType());
+                            syncedFileMap.put("extension", getFileExtension(insertedFile.getOriginalName()));
+                            syncedFileMap.put("reviewStatus", insertedFile.getReviewStatus() != null ? insertedFile.getReviewStatus() : 0);
+                            syncedFileMap.put("reviewReason", insertedFile.getReviewReason());
+                            syncedFileMap.put("reviewer", insertedFile.getReviewer());
+                            syncedFileMap.put("reviewTime", insertedFile.getReviewTime() != null ? insertedFile.getReviewTime().getTime() : null);
+                            syncedFileMap.put("uploadUser", insertedFile.getUploadUser());
+                            mergedFileList.add(syncedFileMap);
+                            // 同时更新dbFileMap，避免重复处理
+                            dbFileMap.put(fileName, syncedFileMap);
+                            logger.info("成功同步文件到数据库: fileName={}, id={}, type={}", fileName, insertedFile.getId(), fileType);
+                        } else {
+                            // 插入成功但查询不到，使用文件系统数据
+                            fsFile.put("reviewStatus", 0);
+                            fsFile.put("reviewReason", null);
+                            fsFile.put("reviewer", null);
+                            fsFile.put("reviewTime", null);
+                            fsFile.put("id", null);
+                            fsFile.put("type", fileType);
+                            // 再次检查类型是否匹配
+                            if (type == null || type.isEmpty() || type.equals(fileType)) {
+                                mergedFileList.add(fsFile);
+                            } else {
+                                logger.warn("文件类型不匹配，跳过: fileName={}, 期望类型={}, 实际类型={}", fileName, type, fileType);
+                            }
+                            logger.warn("文件已插入数据库但查询不到: fileName={}", fileName);
+                        }
+                    } else {
+                        // 插入失败，使用文件系统数据
+                        fsFile.put("reviewStatus", 0);
+                        fsFile.put("reviewReason", null);
+                        fsFile.put("reviewer", null);
+                        fsFile.put("reviewTime", null);
+                        fsFile.put("id", null);
+                        fsFile.put("type", fileType);
+                        // 再次检查类型是否匹配
+                        if (type == null || type.isEmpty() || type.equals(fileType)) {
+                            mergedFileList.add(fsFile);
+                        } else {
+                            logger.warn("文件类型不匹配，跳过: fileName={}, 期望类型={}, 实际类型={}", fileName, type, fileType);
+                        }
+                        logger.warn("同步文件到数据库失败: fileName={}, error=插入返回0", fileName);
+                    }
+                } catch (Exception e) {
+                    // 同步失败，使用文件系统数据
+                    String fileType = (String) fsFile.get("type");
+                    if (fileType == null || fileType.isEmpty()) {
+                        fileType = type != null && !type.isEmpty() ? type : "courseware";
+                    }
+                    fsFile.put("reviewStatus", 0);
+                    fsFile.put("reviewReason", null);
+                    fsFile.put("reviewer", null);
+                    fsFile.put("reviewTime", null);
+                    fsFile.put("id", null);
+                    fsFile.put("type", fileType);
+                    // 再次检查类型是否匹配
+                    if (type == null || type.isEmpty() || type.equals(fileType)) {
+                        mergedFileList.add(fsFile);
+                    } else {
+                        logger.warn("文件类型不匹配，跳过: fileName={}, 期望类型={}, 实际类型={}", fileName, type, fileType);
+                    }
+                    logger.error("同步文件到数据库时发生异常: fileName={}, error={}", fileName, e.getMessage(), e);
+                }
+            }
+        }
+        
+        // 按上传时间倒序排序
+        mergedFileList.sort((a, b) -> {
+            Long timeA = (Long) a.get("uploadTime");
+            Long timeB = (Long) b.get("uploadTime");
+            if (timeA == null) timeA = 0L;
+            if (timeB == null) timeB = 0L;
+            return timeB.compareTo(timeA);
+        });
+        
+        logger.info("合并后的文件列表，共 {} 个文件（类型筛选: {}）", mergedFileList.size(), type);
+        return mergedFileList;
     }
 
     /**
@@ -632,13 +966,19 @@ public class FileStorageService {
             
             logger.info("上传目录存在: {}", uploadPath.toAbsolutePath());
 
+            // 排除元数据文件
+            final String metadataFileName = ".file-metadata.json";
+
             try (Stream<Path> files = Files.list(uploadPath)) {
-                long totalFiles = files.filter(Files::isRegularFile).count();
-                logger.info("上传目录中共有 {} 个文件", totalFiles);
+                long totalFiles = files.filter(Files::isRegularFile)
+                    .filter(path -> !path.getFileName().toString().equals(metadataFileName))
+                    .count();
+                logger.info("上传目录中共有 {} 个文件（已排除元数据文件）", totalFiles);
             }
             
             try (Stream<Path> files = Files.list(uploadPath)) {
                 files.filter(Files::isRegularFile)
+                    .filter(path -> !path.getFileName().toString().equals(metadataFileName)) // 排除元数据文件
                     .forEach(path -> {
                         try {
                             String fileName = path.getFileName().toString();
@@ -646,24 +986,30 @@ public class FileStorageService {
                             
                             logger.debug("检查文件: fileName={}, extension={}", fileName, fileExtension);
                             
-                            // 根据类型筛选
+                            // 根据类型筛选（从数据库查询文件类型，不限制文件扩展名）
                             if (type != null && !type.isEmpty()) {
-                                if ("courseware".equals(type)) {
-                                    // 课件：PDF、PPT、DOC等文档类型
-                                    boolean isCourseware = Arrays.asList("pdf", "ppt", "pptx", "doc", "docx", "txt").contains(fileExtension);
-                                    logger.debug("文件 {} 是否为课件类型: {}", fileName, isCourseware);
-                                    if (!isCourseware) {
-                                        logger.debug("文件 {} 不符合课件类型，跳过", fileName);
+                                // 先查询数据库中的文件类型
+                                String dbFileType = null;
+                                try {
+                                    com.childenglish.entity.FileInfo dbFile = fileInfoMapper.selectByFileName(fileName);
+                                    if (dbFile != null) {
+                                        dbFileType = dbFile.getFileType();
+                                    }
+                                } catch (Exception e) {
+                                    logger.debug("查询文件类型失败: fileName={}, error={}", fileName, e.getMessage());
+                                }
+                                
+                                // 如果数据库中有该文件，使用数据库中的类型；否则跳过（等待同步）
+                                if (dbFileType != null && !dbFileType.isEmpty()) {
+                                    if (!type.equals(dbFileType)) {
+                                        logger.debug("文件类型不匹配，跳过: fileName={}, 数据库类型={}, 查询类型={}", 
+                                            fileName, dbFileType, type);
                                         return;
                                     }
-                                } else if ("picturebook".equals(type)) {
-                                    // 绘本：图片、PDF等
-                                    boolean isPicturebook = Arrays.asList("pdf", "jpg", "jpeg", "png", "gif").contains(fileExtension);
-                                    logger.debug("文件 {} 是否为绘本类型: {}", fileName, isPicturebook);
-                                    if (!isPicturebook) {
-                                        logger.debug("文件 {} 不符合绘本类型，跳过", fileName);
+                                } else {
+                                    // 数据库中没有该文件，跳过（等待同步时再处理）
+                                    logger.debug("文件不在数据库中，跳过: fileName={}", fileName);
                                         return;
-                                    }
                                 }
                             }
 
@@ -685,7 +1031,12 @@ public class FileStorageService {
                             fileInfo.put("name", originalName); // 显示名称使用原始文件名
                             fileInfo.put("size", Files.size(path));
                             fileInfo.put("uploadTime", Files.getLastModifiedTime(path).toMillis());
+                            // 如果指定了类型筛选，使用筛选类型；否则使用通用类型
+                            if (type != null && !type.isEmpty()) {
+                                fileInfo.put("type", type);
+                            } else {
                             fileInfo.put("type", getFileType(fileExtension));
+                            }
                             fileInfo.put("extension", fileExtension);
                             
                             logger.info("添加文件到列表: fileName={}, originalName={}, extension={}, type={}, size={}", 

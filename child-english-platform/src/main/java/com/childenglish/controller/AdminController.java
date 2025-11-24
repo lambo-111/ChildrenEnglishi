@@ -819,29 +819,58 @@ public class AdminController {
                 String newFileType = fileInfo.getFileType();
                 Integer newReviewStatus = fileInfo.getReviewStatus();
                 
-                // 如果file_type是"document"或为空，尝试修复
-                if (fileInfo.getFileType() == null || fileInfo.getFileType().isEmpty() || "document".equals(fileInfo.getFileType())) {
+                // 如果file_type是"document"、"other"或为空，尝试修复
+                if (fileInfo.getFileType() == null || fileInfo.getFileType().isEmpty() || 
+                    "document".equals(fileInfo.getFileType()) || "other".equals(fileInfo.getFileType())) {
                     String originalName = fileInfo.getOriginalName();
                     String fileName = fileInfo.getFileName();
                     String nameToCheck = originalName != null ? originalName : fileName;
+                    String mimeType = fileInfo.getMimeType();
                     
                     if (nameToCheck != null && nameToCheck.contains(".")) {
                         String extension = nameToCheck.substring(nameToCheck.lastIndexOf('.') + 1).toLowerCase();
+                        // 课件类型
                         if (Arrays.asList("pdf", "ppt", "pptx", "doc", "docx", "txt").contains(extension)) {
                             newFileType = "courseware";
                             needUpdate = true;
-                        } else if (Arrays.asList("jpg", "jpeg", "png", "gif").contains(extension)) {
+                        } 
+                        // 绘本类型（图片）
+                        else if (Arrays.asList("jpg", "jpeg", "png", "gif", "bmp", "webp").contains(extension)) {
                             newFileType = "picturebook";
                             needUpdate = true;
-                        } else {
-                            // 无法判断，默认设为courseware
+                        }
+                        // 音频类型
+                        else if (Arrays.asList("mp3", "wav", "ogg", "flac", "aac", "m4a", "wma", "mp4").contains(extension)) {
+                            newFileType = "audio";
+                            needUpdate = true;
+                        }
+                        // 如果无法通过扩展名判断，尝试通过 MIME 类型判断
+                        else if (mimeType != null && !mimeType.isEmpty()) {
+                            if (mimeType.startsWith("audio/")) {
+                                newFileType = "audio";
+                                needUpdate = true;
+                            } else if (mimeType.startsWith("image/")) {
+                                newFileType = "picturebook";
+                                needUpdate = true;
+                            } else if (mimeType.contains("pdf") || mimeType.contains("document") || 
+                                      mimeType.contains("presentation") || mimeType.contains("text")) {
+                                newFileType = "courseware";
+                                needUpdate = true;
+                            }
+                        }
+                    } else if (mimeType != null && !mimeType.isEmpty()) {
+                        // 如果没有扩展名，通过 MIME 类型判断
+                        if (mimeType.startsWith("audio/")) {
+                            newFileType = "audio";
+                            needUpdate = true;
+                        } else if (mimeType.startsWith("image/")) {
+                            newFileType = "picturebook";
+                            needUpdate = true;
+                        } else if (mimeType.contains("pdf") || mimeType.contains("document") || 
+                                  mimeType.contains("presentation") || mimeType.contains("text")) {
                             newFileType = "courseware";
                             needUpdate = true;
                         }
-                    } else {
-                        // 无法判断扩展名，默认设为courseware
-                        newFileType = "courseware";
-                        needUpdate = true;
                     }
                 }
                 

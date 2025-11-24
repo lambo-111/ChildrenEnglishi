@@ -1,4 +1,5 @@
 import { childEnglishApi } from '@/api/childEnglishApi';
+import CryptoJS from 'crypto-js';
 
 /**
  * 分片管理器 - 管理大文件的分片上传和下载
@@ -20,7 +21,8 @@ class ChunkManager {
       onProgress = null,
       onChunkProgress = null,
       onChunkComplete = null,
-      onError = null
+      onError = null,
+      fileType = null
     } = options;
 
     const uploadId = this.generateUploadId(file, fileMd5);
@@ -60,7 +62,7 @@ class ChunkManager {
       });
 
       // 合并分片
-      const result = await this.mergeChunks(uploadTask);
+      const result = await this.mergeChunks(uploadTask, { fileType });
 
       this.completeUpload(uploadTask, result);
       return result;
@@ -211,6 +213,8 @@ class ChunkManager {
           fileType = 'courseware';
         } else if (['jpg', 'jpeg', 'png', 'gif', 'pdf'].includes(extension)) {
           fileType = 'picturebook';
+        } else if (['mp3', 'wav', 'ogg', 'flac', 'aac', 'm4a', 'wma', 'mp4'].includes(extension)) {
+          fileType = 'audio';
         }
       }
 
@@ -529,19 +533,18 @@ class ChunkManager {
   }
 
   /**
-   * 计算文件MD5
+   * 计算文件MD5（使用CryptoJS）
    */
   async calculateFileMD5(file) {
     return new Promise((resolve, reject) => {
       const reader = new FileReader();
 
-      reader.onload = async (e) => {
+      reader.onload = (e) => {
         try {
           const buffer = e.target.result;
-          const hashBuffer = await crypto.subtle.digest('MD5', buffer);
-          const hashArray = Array.from(new Uint8Array(hashBuffer));
-          const hashHex = hashArray.map(b => b.toString(16).padStart(2, '0')).join('');
-          resolve(hashHex);
+          const wordArray = this.arrayBufferToWordArray(buffer);
+          const md5 = CryptoJS.MD5(wordArray).toString();
+          resolve(md5);
         } catch (error) {
           reject(error);
         }
@@ -550,6 +553,21 @@ class ChunkManager {
       reader.onerror = reject;
       reader.readAsArrayBuffer(file);
     });
+  }
+
+  /**
+   * ArrayBuffer转WordArray（CryptoJS格式）
+   */
+  arrayBufferToWordArray(arrayBuffer) {
+    const u8 = new Uint8Array(arrayBuffer);
+    const len = u8.length;
+    const words = [];
+
+    for (let i = 0; i < len; i++) {
+      words[i >>> 2] |= (u8[i] & 0xff) << (24 - (i % 4) * 8);
+    }
+
+    return CryptoJS.lib.WordArray.create(words, len);
   }
 
   /**

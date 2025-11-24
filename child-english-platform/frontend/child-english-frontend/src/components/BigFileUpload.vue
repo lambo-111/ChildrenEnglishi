@@ -264,14 +264,62 @@ export default {
           totalChunks: fileItem.totalChunks
         });
 
-        // 处理响应数据
-        const chunkStatus = response.data || response;
+        // 处理响应数据 - 支持多种响应格式
+        let chunkStatus = null;
+        if (response && typeof response === 'object') {
+          // 如果响应有 data 字段，使用 data
+          if (response.data && typeof response.data === 'object') {
+            chunkStatus = response.data;
+          } else if (response.status !== undefined || response.duplicate !== undefined) {
+            // 如果响应本身包含 status 或 duplicate 字段，直接使用
+            chunkStatus = response;
+          } else {
+            // 其他情况，尝试使用 response
+            chunkStatus = response;
+          }
+        } else {
+          chunkStatus = response;
+        }
+        
+        // 确保 chunkStatus 是对象
+        if (!chunkStatus || typeof chunkStatus !== 'object') {
+          throw new Error('无效的分片状态响应');
+        }
         
         if (chunkStatus.status === 'completed') {
-          // 文件已存在，直接完成
+          // 检查是否是重复上传
+          if (chunkStatus.duplicate === true) {
+            // 重复上传，显示错误提示
+            const errorMessage = chunkStatus.message || '文件已存在，不能重复上传';
+            fileItem.status = 'error';
+            fileItem.error = errorMessage;
+            fileItem.progress = 0;
+            
+            console.warn('文件重复上传:', {
+              name: fileItem.name,
+              existingFile: chunkStatus.originalName || chunkStatus.fileName,
+              message: errorMessage
+            });
+            
+            this.$message.error(`文件 "${fileItem.name}" 上传失败: ${errorMessage}`);
+            // 不抛出错误，直接返回，避免触发 catch 块
+            this.$emit('upload-error', fileItem, new Error(errorMessage));
+            return;
+          }
+          
+          // 文件已存在（可能是断点续传），直接完成
           fileItem.progress = 100;
           fileItem.status = 'completed';
           fileItem.finalFileName = chunkStatus.fileName || fileItem.name;
+          fileItem.completed = true; // 确保completed标志被设置
+          
+          console.log('文件已存在，直接完成:', {
+            name: fileItem.name,
+            finalFileName: fileItem.finalFileName,
+            status: fileItem.status
+          });
+          
+          this.$message.success(`文件 "${fileItem.name}" 已存在，无需重复上传`);
           this.$emit('upload-completed', fileItem);
           return;
         }
@@ -285,8 +333,23 @@ export default {
           fileItem.chunkStatus = chunkStatus || {};
         }
 
-        // 上传分片
-        await chunkManager.uploadFile(
+        // 上传分片（chunkManager.uploadFile 会自动处理合并）
+        // 注意：chunkManager.uploadFile 内部已经包含了合并逻辑，不需要再次调用合并
+        
+        // 优先使用prop传入的fileType，否则根据文件扩展名判断
+        let fileType = this.fileType;
+        if (!fileType) {
+          const extension = fileItem.name.substring(fileItem.name.lastIndexOf('.') + 1).toLowerCase();
+          if (['pdf', 'ppt', 'pptx', 'doc', 'docx', 'txt'].includes(extension)) {
+            fileType = 'courseware';
+          } else if (['jpg', 'jpeg', 'png', 'gif', 'pdf'].includes(extension)) {
+            fileType = 'picturebook';
+          } else if (['mp3', 'wav', 'ogg', 'flac', 'aac', 'm4a', 'wma', 'mp4'].includes(extension)) {
+            fileType = 'audio';
+          }
+        }
+        
+        const uploadResult = await chunkManager.uploadFile(
           fileItem.file,
           fileItem.md5,
           this.chunkSizeBytes,
@@ -296,39 +359,25 @@ export default {
             },
             onChunkComplete: (chunkNumber) => {
               this.handleChunkComplete(fileItem, chunkNumber);
-            }
+            },
+            fileType: fileType
           }
         );
 
-        // 合并分片
-        // 获取当前用户信息
-        const userData = sessionStorage.getItem('user') || localStorage.getItem('user');
-        const user = userData ? JSON.parse(userData) : null;
-        const uploadUser = user ? user.username : null;
-
-        // 优先使用prop传入的fileType，否则根据文件扩展名判断
-        let fileType = this.fileType;
-        if (!fileType) {
-          const extension = fileItem.name.substring(fileItem.name.lastIndexOf('.') + 1).toLowerCase();
-          if (['pdf', 'ppt', 'pptx', 'doc', 'docx', 'txt'].includes(extension)) {
-            fileType = 'courseware';
-          } else if (['jpg', 'jpeg', 'png', 'gif', 'pdf'].includes(extension)) {
-            fileType = 'picturebook';
-          }
-        }
-
-        const mergeResponse = await childEnglishApi.mergeChunks({
-          fileMd5: fileItem.md5,
-          fileName: fileItem.name,
-          totalChunks: fileItem.totalChunks,
-          uploadUser: uploadUser,
-          fileType: fileType
-        });
-
-        const mergeResult = mergeResponse.data || mergeResponse;
+        // chunkManager.uploadFile 已经完成了合并，直接更新状态
+        const mergeResult = uploadResult || {};
         fileItem.progress = 100;
         fileItem.status = 'completed';
         fileItem.finalFileName = mergeResult.fileName || fileItem.name;
+        fileItem.completed = true;
+
+        console.log('文件上传完成:', {
+          name: fileItem.name,
+          finalFileName: fileItem.finalFileName,
+          status: fileItem.status,
+          progress: fileItem.progress,
+          mergeResult: mergeResult
+        });
 
         this.$emit('upload-completed', fileItem);
       } catch (error) {
@@ -346,13 +395,22 @@ export default {
               (progressEvent.loaded * 100) / progressEvent.total
             );
             fileItem.progress = progress;
-          }
+          },
+          fileType: this.fileType // 传递文件类型
         });
 
         const result = response.data || response;
         fileItem.progress = 100;
         fileItem.status = 'completed';
         fileItem.finalFileName = result.fileName || fileItem.name;
+        fileItem.completed = true; // 确保completed标志被设置
+
+        console.log('普通上传成功:', {
+          name: fileItem.name,
+          finalFileName: fileItem.finalFileName,
+          status: fileItem.status,
+          progress: fileItem.progress
+        });
 
         this.$emit('upload-completed', fileItem);
       } catch (error) {
@@ -404,9 +462,64 @@ export default {
     handleUploadError(fileItem, error) {
       console.error('上传错误:', error);
       fileItem.status = 'error';
-      fileItem.error = error.message || '上传失败';
+      
+      // 提取错误消息，处理各种错误类型
+      let errorMessage = '上传失败';
+      
+      try {
+        // 确保 error 存在且是对象或字符串
+        if (!error) {
+          errorMessage = '上传失败，未知错误';
+        } else if (error instanceof Error) {
+          // Error 对象
+          errorMessage = error.message || '上传失败';
+        } else if (error.message) {
+          // 有 message 属性的对象
+          errorMessage = error.message;
+        } else if (error.response) {
+          // Axios错误响应
+          if (error.response.data) {
+            const data = error.response.data;
+            if (typeof data === 'string') {
+              errorMessage = data;
+            } else if (data && typeof data === 'object') {
+              // 安全地访问嵌套属性
+              if (data.message) {
+                errorMessage = data.message;
+              } else if (data.msg) {
+                errorMessage = data.msg;
+              } else if (data.error && typeof data.error === 'string') {
+                errorMessage = data.error;
+              } else if (data.error && typeof data.error === 'object' && data.error.message) {
+                errorMessage = data.error.message;
+              }
+            }
+          } else if (error.response.statusText) {
+            errorMessage = `${error.response.status} ${error.response.statusText}`;
+          }
+        } else if (typeof error === 'string') {
+          errorMessage = error;
+        } else if (typeof error === 'object' && error.toString) {
+          errorMessage = error.toString();
+        }
+      } catch (e) {
+        console.error('解析错误信息失败:', e);
+        errorMessage = '上传失败，请查看控制台获取详细信息';
+      }
+      
+      // 特殊处理CORS和网络错误
+      if (errorMessage.includes('CORS') || errorMessage.includes('Network Error') || errorMessage.includes('ERR_CONNECTION_REFUSED')) {
+        errorMessage = '网络连接失败，请检查后端服务是否运行或CORS配置';
+      }
+      
+      // 特殊处理重复上传错误
+      if (errorMessage.includes('文件已存在') || errorMessage.includes('不能重复上传')) {
+        errorMessage = '文件已存在，不能重复上传。如果已删除，请刷新页面后重试';
+      }
+      
+      fileItem.error = errorMessage;
 
-      this.$message.error(`文件 "${fileItem.name}" 上传失败: ${error.message}`);
+      this.$message.error(`文件 "${fileItem.name}" 上传失败: ${errorMessage}`);
       this.$emit('upload-error', fileItem, error);
     },
 

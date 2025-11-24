@@ -1,12 +1,18 @@
 <template>
   <div id="app">
     <router-view />
+    <FilePreviewModal />
   </div>
 </template>
 
 <script>
+import FilePreviewModal from '@/components/FilePreviewModal.vue';
+
 export default {
-  name: 'App'
+  name: 'App',
+  components: {
+    FilePreviewModal
+  }
 }
 </script>
 

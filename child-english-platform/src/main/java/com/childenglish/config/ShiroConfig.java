@@ -82,7 +82,7 @@ public class ShiroConfig {
         filterMap.put("/csrf-token", "anon"); // CSRF Token获取端点（备选）
         filterMap.put("/api/encryption/**", "anon"); // 数据加密演示端点
         filterMap.put("/api/forgot-password/**", "anon"); // 找回密码端点
-        filterMap.put("/file/**", "anon"); // 文件上传下载API，允许匿名访问（可根据需要改为authc）
+        filterMap.put("/file/**", "cors,anon"); // 文件上传下载API，允许匿名访问，需要CORS支持
         filterMap.put("/api/guidance/**", "anon"); // 指导相关接口（暂时允许匿名，实际项目中应改为authc）
 
         /* ===== 静态资源 ===== */

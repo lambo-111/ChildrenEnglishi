@@ -1,4 +1,5 @@
 import { childEnglishApi } from '@/api/childEnglishApi';
+import CryptoJS from 'crypto-js';
 
 class FileService {
   constructor() {
@@ -15,11 +16,12 @@ class FileService {
     const {
       onProgress = null,
       onSuccess = null,
-      onError = null
+      onError = null,
+      fileType = null
     } = options;
 
     try {
-      const response = await childEnglishApi.uploadFile(file, onProgress);
+      const response = await childEnglishApi.uploadFile(file, onProgress, fileType);
 
       if (onSuccess) {
         onSuccess(response);

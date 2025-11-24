@@ -143,8 +143,21 @@ api.interceptors.response.use(
       return response; // 返回完整的 response 对象，包含 data 和 headers
     }
     
-    console.log('响应成功:', response.config.url, response.data);
-    return response.data;
+    const responseData = response.data;
+    
+    // 检查响应数据中的code字段，如果不是200，抛出错误
+    if (responseData && typeof responseData === 'object' && responseData.code !== undefined) {
+      if (responseData.code !== 200) {
+        console.error('API响应错误:', response.config.url, responseData);
+        const error = new Error(responseData.message || '请求失败');
+        error.response = response;
+        error.code = responseData.code;
+        return Promise.reject(error);
+      }
+    }
+    
+    console.log('响应成功:', response.config.url, responseData);
+    return responseData;
   },
   error => {
     console.error('响应错误:', error.config.url, error.message);
@@ -232,9 +245,12 @@ export const childEnglishApi = {
 
   // 文件上传相关API
   // 普通文件上传
-  async uploadFile(file, onProgress = null) {
+  async uploadFile(file, onProgress = null, fileType = null) {
     const formData = new FormData();
     formData.append('file', file);
+    if (fileType) {
+      formData.append('fileType', fileType);
+    }
 
     const config = {
       headers: {

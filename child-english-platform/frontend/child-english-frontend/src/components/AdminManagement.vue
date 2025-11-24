@@ -703,6 +703,7 @@
 import { childEnglishApi } from '@/api/childEnglishApi';
 import { encryptPassword } from '@/utils/encryption';
 import { encrypt } from '@/utils/encryption';
+import { usePreviewStore } from '@/stores/previewStore';
 
 export default {
   name: 'AdminManagement',
@@ -1581,8 +1582,11 @@ export default {
         this.showSuccess('文件名不存在', 'error');
         return;
       }
-      const previewUrl = `/file/preview/${encodeURIComponent(fileName)}`;
-      window.open(previewUrl, '_blank');
+      const previewStore = usePreviewStore();
+      previewStore.openPreview({
+        fileName,
+        displayName: item.displayName || item.name || fileName
+      });
     },
 
     async approveItem(item) {
@@ -1735,8 +1739,15 @@ export default {
     // 预览文件
     previewFile(file) {
       const fileName = file.fileName || file.name;
-      const previewUrl = `/file/preview/${encodeURIComponent(fileName)}`;
-      window.open(previewUrl, '_blank');
+      if (!fileName) {
+        this.showSuccess('文件名不存在', 'error');
+        return;
+      }
+      const previewStore = usePreviewStore();
+      previewStore.openPreview({
+        fileName,
+        displayName: file.displayName || file.originalName || fileName
+      });
     },
 
     // 下载文件

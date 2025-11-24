@@ -23,6 +23,12 @@
         📚 绘本管理
       </button>
       <button
+        :class="['tab-btn', { active: activeTab === 'audio' }]"
+        @click="activeTab = 'audio'"
+      >
+        🎵 音频管理
+      </button>
+      <button
         :class="['tab-btn', { active: activeTab === 'recommend' }]"
         @click="activeTab = 'recommend'"
       >
@@ -70,7 +76,7 @@
       </div>
 
       <!-- 课件卡片列表 -->
-      <div class="content-list" v-if="coursewares.length > 0">
+      <div class="content-list" v-if="coursewares && coursewares.length > 0">
         <div class="content-card" v-for="courseware in coursewares" :key="courseware.id || courseware.fileName">
           <div class="content-header">
             <h3>{{ courseware.displayName || courseware.name || courseware.originalName || courseware.fileName }}</h3>
@@ -102,7 +108,7 @@
           </div>
         </div>
       </div>
-      <div v-if="coursewares.length === 0 && !loadingCoursewares" class="empty-state">
+      <div v-if="(!coursewares || coursewares.length === 0) && !loadingCoursewares" class="empty-state">
         <p>暂无课件，请上传课件</p>
       </div>
       <div v-if="loadingCoursewares" class="loading-state">
@@ -150,7 +156,7 @@
       </div>
 
       <!-- 绘本卡片列表 -->
-      <div class="content-list" v-if="picturebooks.length > 0">
+      <div class="content-list" v-if="picturebooks && picturebooks.length > 0">
         <div class="content-card" v-for="book in picturebooks" :key="book.id || book.fileName">
           <div class="content-header">
             <h3>{{ book.displayName || book.name || book.originalName || book.fileName }}</h3>
@@ -182,7 +188,7 @@
           </div>
         </div>
       </div>
-      <div v-if="picturebooks.length === 0 && !loadingPicturebooks" class="empty-state">
+      <div v-if="(!picturebooks || picturebooks.length === 0) && !loadingPicturebooks" class="empty-state">
         <p>暂无绘本，请上传绘本</p>
       </div>
       <div v-if="loadingPicturebooks" class="loading-state">
@@ -190,11 +196,14 @@
       </div>
     </div>
 
-    <!-- 每日推荐 -->
-    <div v-if="activeTab === 'recommend'" class="tab-content">
+    <!-- 音频管理 -->
+    <div v-if="activeTab === 'audio'" class="tab-content">
       <div class="section-header">
-        <h2>每日课件或英语绘本推荐</h2>
+        <h2>音频上传下载</h2>
         <div class="header-actions">
+          <button class="btn-primary" @click="showUploadDialog = true">
+            📤 上传音频
+          </button>
           <button class="btn-secondary" @click="showBatchPanel = !showBatchPanel">
             📋 批量操作
           </button>
@@ -217,7 +226,7 @@
           <div class="checkbox-group">
             <label>
               <input type="checkbox" v-model="selectAll" @change="toggleSelectAll" />
-              全选推荐内容
+              全选音频库
             </label>
           </div>
           <button class="btn-primary" @click="batchPush">
@@ -226,52 +235,234 @@
         </div>
       </div>
 
-      <!-- 推荐内容选择 -->
-      <div class="recommend-section">
-        <div class="recommend-type-selector">
-          <button
-            :class="['type-btn', { active: recommendType === 'courseware' }]"
-            @click="recommendType = 'courseware'"
-          >
-            📄 课件推荐
-          </button>
-          <button
-            :class="['type-btn', { active: recommendType === 'picturebook' }]"
-            @click="recommendType = 'picturebook'"
-          >
-            📚 绘本推荐
+      <!-- 音频卡片列表 -->
+      <div class="content-list" v-if="audios && audios.length > 0">
+        <div class="content-card" v-for="audio in audios" :key="audio.id || audio.fileName">
+          <div class="content-header">
+            <h3>{{ audio.displayName || audio.name || audio.originalName || audio.fileName }}</h3>
+            <span class="content-meta">
+              大小: {{ formatFileSize(audio.size) }} | 上传时间: {{ formatDate(audio.uploadTime) }}
+              <span class="review-status" :class="getReviewStatusClass(audio.reviewStatus)">
+                {{ getReviewStatusText(audio.reviewStatus) }}
+              </span>
+            </span>
+          </div>
+          <div class="content-actions">
+            <label class="checkbox-label">
+              <input type="checkbox" v-model="audio.selected" />
+              选择
+            </label>
+            <button class="btn-secondary" @click="downloadAudio(audio)">
+              ⬇️ 下载
+            </button>
+            <button class="btn-secondary" @click="previewAudio(audio)">
+              👁️ 预览
+            </button>
+            <button 
+              class="btn-danger" 
+              @click="deleteAudio(audio)"
+              :disabled="(audio.reviewStatus !== 0 && audio.reviewStatus !== null && audio.reviewStatus !== undefined)"
+              :title="(audio.reviewStatus === 0 || audio.reviewStatus === null || audio.reviewStatus === undefined) ? '删除' : '已审核的文件不能删除'">
+              🗑️ 删除
+            </button>
+          </div>
+        </div>
+      </div>
+      <div v-if="(!audios || audios.length === 0) && !loadingAudios" class="empty-state">
+        <p>暂无音频，请上传音频</p>
+      </div>
+      <div v-if="loadingAudios" class="loading-state">
+        <p>加载中...</p>
+      </div>
+    </div>
+
+    <!-- 每日推荐 -->
+    <div v-if="activeTab === 'recommend'" class="tab-content recommend-content">
+      <div class="section-header">
+        <h2>每日课件或英语绘本推荐</h2>
+        <div class="header-actions">
+          <button class="btn-primary" @click="saveRecommendation">
+            💾 保存推荐
           </button>
         </div>
+      </div>
 
-        <div class="recommend-content">
-          <div v-if="recommendType === 'courseware'" class="content-list">
-            <div class="content-card" v-for="courseware in coursewares" :key="courseware.id">
-              <div class="content-header">
-                <h3>{{ courseware.displayName || courseware.name || courseware.originalName || courseware.fileName }}</h3>
-                <span class="content-meta">大小: {{ formatFileSize(courseware.size) }} | 上传时间: {{ formatDate(courseware.uploadTime) }}</span>
-              </div>
-              <div class="content-actions">
-                <label class="checkbox-label">
-                  <input type="checkbox" v-model="courseware.selected" />
-                  推荐
+      <div class="recommend-layout">
+        <!-- 左侧：班级和学生列表 -->
+        <div class="recommend-sidebar">
+          <h3>选择班级和学生</h3>
+          
+          <!-- 班级选择 -->
+          <div class="class-selector">
+            <label class="selector-label">班级列表</label>
+            <div class="class-list">
+              <div
+                v-for="classItem in classes"
+                :key="classItem.id"
+                :class="['class-item', { active: selectedClasses.includes(classItem.id) }]"
+                @click="toggleClass(classItem.id)"
+              >
+                <label class="class-checkbox-label">
+                  <input
+                    type="checkbox"
+                    :checked="selectedClasses.includes(classItem.id)"
+                    @change="toggleClass(classItem.id)"
+                    @click.stop
+                  />
+                  <span class="class-name">{{ classItem.name }}</span>
                 </label>
               </div>
             </div>
           </div>
 
-          <div v-if="recommendType === 'picturebook'" class="content-list">
-            <div class="content-card" v-for="book in picturebooks" :key="book.id">
-              <div class="content-header">
-                <h3>{{ book.displayName || book.name || book.originalName || book.fileName }}</h3>
-                <span class="content-meta">大小: {{ formatFileSize(book.size) }} | 上传时间: {{ formatDate(book.uploadTime) }}</span>
-              </div>
-              <div class="content-actions">
-                <label class="checkbox-label">
-                  <input type="checkbox" v-model="book.selected" />
-                  推荐
+          <!-- 学生列表 -->
+          <div class="student-selector">
+            <label class="selector-label">学生列表</label>
+            <div class="student-list">
+              <div
+                v-for="student in filteredStudents"
+                :key="student.id"
+                :class="['student-item', { active: selectedStudents.includes(student.id) }]"
+                @click="toggleStudent(student.id)"
+              >
+                <label class="student-checkbox-label">
+                  <input
+                    type="checkbox"
+                    :checked="selectedStudents.includes(student.id)"
+                    @change="toggleStudent(student.id)"
+                    @click.stop
+                  />
+                  <div class="student-info">
+                    <span class="student-name">{{ student.nickname || student.username }}</span>
+                    <span class="student-class" v-if="student.className">{{ student.className }}</span>
+                  </div>
                 </label>
               </div>
             </div>
+            <div v-if="filteredStudents.length === 0" class="empty-hint">
+              <p>请先选择班级</p>
+            </div>
+          </div>
+        </div>
+
+        <!-- 中间：推荐内容编辑区 -->
+        <div class="recommend-editor">
+          <div class="editor-header">
+            <h3 v-if="selectedStudents.length > 0">
+              为 {{ selectedStudents.length }} 位学生撰写推荐内容
+            </h3>
+            <h3 v-else>
+              请从左侧选择学生
+            </h3>
+          </div>
+          <div class="editor-toolbar">
+            <button class="toolbar-btn" @click="insertVoice">🎤 插入语音</button>
+            <button class="toolbar-btn" @click="insertLink">🔗 附加课件链接</button>
+            <button class="toolbar-btn" @click="formatText('bold')">B</button>
+            <button class="toolbar-btn" @click="formatText('italic')">I</button>
+            <button class="toolbar-btn" @click="formatText('underline')">U</button>
+          </div>
+          <div
+            class="rich-editor"
+            contenteditable="true"
+            v-html="recommendationContent"
+            @input="updateRecommendationContent"
+            placeholder="在此输入推荐内容..."
+          ></div>
+          <div class="editor-footer">
+            <button class="btn-secondary" @click="previewRecommendation">👁️ 预览</button>
+            <button class="btn-primary" @click="sendRecommendation">📤 发送推荐</button>
+          </div>
+        </div>
+
+        <!-- 右侧：课件、绘本、音频列表 -->
+        <div class="recommend-resources">
+          <h3>推荐资源</h3>
+          <div class="resource-type-selector">
+            <button
+              :class="['type-btn', { active: recommendType === 'courseware' }]"
+              @click="recommendType = 'courseware'"
+            >
+              📄 课件
+            </button>
+            <button
+              :class="['type-btn', { active: recommendType === 'picturebook' }]"
+              @click="recommendType = 'picturebook'"
+            >
+              📚 绘本
+            </button>
+            <button
+              :class="['type-btn', { active: recommendType === 'audio' }]"
+              @click="recommendType = 'audio'"
+            >
+              🎵 音频
+            </button>
+          </div>
+
+          <div class="resource-list">
+            <!-- 课件列表 -->
+            <div v-if="recommendType === 'courseware'" class="content-list">
+              <div class="content-card" v-for="courseware in (coursewares || [])" :key="courseware.id || courseware.fileName">
+                <div class="content-header">
+                  <h4>{{ courseware.displayName || courseware.name || courseware.originalName || courseware.fileName }}</h4>
+                  <span class="content-meta">大小: {{ formatFileSize(courseware.size) }} | 上传时间: {{ formatDate(courseware.uploadTime) }}</span>
+                </div>
+                <div class="content-actions">
+                  <label class="checkbox-label">
+                    <input type="checkbox" v-model="courseware.selected" />
+                    选择
+                  </label>
+                </div>
+              </div>
+              <div v-if="!coursewares || coursewares.length === 0" class="empty-state">
+                <p>暂无课件</p>
+              </div>
+            </div>
+
+            <!-- 绘本列表 -->
+            <div v-if="recommendType === 'picturebook'" class="content-list">
+              <div class="content-card" v-for="book in (picturebooks || [])" :key="book.id || book.fileName">
+                <div class="content-header">
+                  <h4>{{ book.displayName || book.name || book.originalName || book.fileName }}</h4>
+                  <span class="content-meta">大小: {{ formatFileSize(book.size) }} | 上传时间: {{ formatDate(book.uploadTime) }}</span>
+                </div>
+                <div class="content-actions">
+                  <label class="checkbox-label">
+                    <input type="checkbox" v-model="book.selected" />
+                    选择
+                  </label>
+                </div>
+              </div>
+              <div v-if="!picturebooks || picturebooks.length === 0" class="empty-state">
+                <p>暂无绘本</p>
+              </div>
+            </div>
+
+            <!-- 音频列表 -->
+            <div v-if="recommendType === 'audio'" class="content-list">
+              <div class="content-card" v-for="audio in (audios || [])" :key="audio.id || audio.fileName">
+                <div class="content-header">
+                  <h4>{{ audio.displayName || audio.name || audio.originalName || audio.fileName }}</h4>
+                  <span class="content-meta">大小: {{ formatFileSize(audio.size) }} | 上传时间: {{ formatDate(audio.uploadTime) }}</span>
+                </div>
+                <div class="content-actions">
+                  <label class="checkbox-label">
+                    <input type="checkbox" v-model="audio.selected" />
+                    选择
+                  </label>
+                </div>
+              </div>
+              <div v-if="!audios || audios.length === 0" class="empty-state">
+                <p>暂无音频</p>
+              </div>
+            </div>
+          </div>
+
+          <!-- 批量推送按钮 -->
+          <div class="batch-push-section">
+            <button class="btn-primary" @click="batchPushSelected">
+              🚀 批量推送选中资源
+            </button>
           </div>
         </div>
       </div>
@@ -281,7 +472,7 @@
     <div v-if="showUploadDialog" class="modal-overlay" @click="showUploadDialog = false">
       <div class="modal-content upload-modal" @click.stop>
         <div class="modal-header">
-          <h3>上传{{ activeTab === 'courseware' ? '课件' : '绘本' }}</h3>
+          <h3>上传{{ activeTab === 'courseware' ? '课件' : activeTab === 'picturebook' ? '绘本' : activeTab === 'audio' ? '音频' : '' }}</h3>
           <button class="modal-close" @click="showUploadDialog = false">×</button>
         </div>
         <div class="modal-body">
@@ -290,7 +481,7 @@
             :chunk-size="5"
             :multiple="true"
             :concurrent-uploads="3"
-            :file-type="activeTab === 'courseware' ? 'courseware' : (activeTab === 'picturebook' ? 'picturebook' : null)"
+            :file-type="activeTab === 'courseware' ? 'courseware' : (activeTab === 'picturebook' ? 'picturebook' : (activeTab === 'audio' ? 'audio' : null))"
             @upload-completed="handleUploadCompleted"
             @upload-error="handleUploadError"
             @upload-all-completed="handleUploadAllCompleted"
@@ -304,6 +495,8 @@
 <script>
 import BigFileUpload from '@/components/BigFileUpload.vue';
 import { fileService } from '@/services/fileService';
+import { childEnglishApi } from '@/api/childEnglishApi';
+import { usePreviewStore } from '@/stores/previewStore';
 
 export default {
   name: 'TeachingContent',
@@ -320,14 +513,28 @@ export default {
       recommendType: 'courseware',
       loadingCoursewares: false,
       loadingPicturebooks: false,
-      classes: [
-        { id: 1, name: '幼儿英语启蒙班' },
-        { id: 2, name: '少儿英语基础班' },
-        { id: 3, name: '少儿英语进阶班' }
-      ],
-      coursewares: [],
-      picturebooks: []
+      loadingAudios: false,
+      loadingClasses: false,
+      loadingStudents: false,
+      // 每日推荐相关数据
+      selectedClasses: [],
+      selectedStudents: [],
+      recommendationContent: '',
+      classes: [],
+      students: [],
+      audios: []
     };
+  },
+  computed: {
+    // 根据选中的班级筛选学生
+    filteredStudents() {
+      if (this.selectedClasses.length === 0) {
+        return [];
+      }
+      return this.students.filter(student => 
+        student.classId && this.selectedClasses.includes(student.classId)
+      );
+    }
   },
   watch: {
     activeTab(newTab) {
@@ -336,13 +543,25 @@ export default {
         this.loadCoursewares();
       } else if (newTab === 'picturebook') {
         this.loadPicturebooks();
+      } else if (newTab === 'audio') {
+        this.loadAudios();
+      } else if (newTab === 'recommend') {
+        // 切换到每日推荐时加载班级和学生列表
+        this.loadClasses();
+        this.loadStudents();
+        this.loadAudios();
       }
+    },
+    selectedClasses() {
+      // 当班级选择变化时，清空学生选择
+      this.selectedStudents = [];
     }
   },
   mounted() {
     // 初始化加载文件列表
     this.loadCoursewares();
     this.loadPicturebooks();
+    this.loadAudios();
   },
   methods: {
     // 加载课件列表
@@ -378,7 +597,17 @@ export default {
         
         console.log('解析后的文件列表:', fileList);
         
-        this.coursewares = fileList.map(file => {
+        // 再次按类型过滤，确保只显示课件类型的文件
+        const filteredList = fileList.filter(file => {
+          const fileType = file.type || file.fileType;
+          const isCourseware = fileType === 'courseware';
+          if (!isCourseware) {
+            console.warn('过滤掉非课件文件:', file.fileName || file.name, '类型:', fileType);
+          }
+          return isCourseware;
+        });
+        
+        this.coursewares = filteredList.map(file => {
           const fileItem = {
             ...file,
             id: file.id || file.fileName,
@@ -428,7 +657,17 @@ export default {
           fileList = response.data;
         }
         
-        this.picturebooks = fileList.map(file => ({
+        // 再次按类型过滤，确保只显示绘本类型的文件
+        const filteredList = fileList.filter(file => {
+          const fileType = file.type || file.fileType;
+          const isPicturebook = fileType === 'picturebook';
+          if (!isPicturebook) {
+            console.warn('过滤掉非绘本文件:', file.fileName || file.name, '类型:', fileType);
+          }
+          return isPicturebook;
+        });
+        
+        this.picturebooks = filteredList.map(file => ({
           ...file,
           id: file.id || file.fileName,
           // 优先使用 originalName，然后是 name，最后是 fileName
@@ -453,17 +692,28 @@ export default {
     // 上传完成回调
     handleUploadCompleted(fileItem) {
       console.log('文件上传完成:', fileItem);
+      console.log('上传完成详情:', {
+        name: fileItem.name,
+        finalFileName: fileItem.finalFileName,
+        status: fileItem.status,
+        progress: fileItem.progress,
+        completed: fileItem.completed
+      });
+      
       this.$message?.success(`文件 "${fileItem.name}" 上传成功`);
       
       // 延迟一下再刷新列表，确保后端文件已保存
       setTimeout(() => {
+        console.log('开始刷新文件列表，当前标签页:', this.activeTab);
         // 重新加载文件列表
         if (this.activeTab === 'courseware') {
           this.loadCoursewares();
         } else if (this.activeTab === 'picturebook') {
           this.loadPicturebooks();
+        } else if (this.activeTab === 'audio') {
+          this.loadAudios();
         }
-      }, 500);
+      }, 800); // 增加延迟时间，确保后端处理完成
     },
 
     // 上传错误回调
@@ -486,6 +736,8 @@ export default {
           this.loadCoursewares();
         } else if (this.activeTab === 'picturebook') {
           this.loadPicturebooks();
+        } else if (this.activeTab === 'audio') {
+          this.loadAudios();
         }
       }, 1000);
     },
@@ -496,20 +748,24 @@ export default {
     },
 
     toggleSelectAll() {
-      const items = this.activeTab === 'courseware' ? this.coursewares : 
-                   this.activeTab === 'picturebook' ? this.picturebooks : [];
+      const items = this.activeTab === 'courseware' ? (this.coursewares || []) : 
+                   this.activeTab === 'picturebook' ? (this.picturebooks || []) :
+                   this.activeTab === 'audio' ? (this.audios || []) : [];
       items.forEach(item => {
         item.selected = this.selectAll;
       });
     },
 
     batchPush() {
-      const items = this.activeTab === 'courseware' ? this.coursewares : 
-                   this.activeTab === 'picturebook' ? this.picturebooks : [];
+      const items = this.activeTab === 'courseware' ? (this.coursewares || []) : 
+                   this.activeTab === 'picturebook' ? (this.picturebooks || []) :
+                   this.activeTab === 'audio' ? (this.audios || []) : [];
       const selected = items.filter(item => item.selected);
       const className = this.batchSelectedClass ? 
         this.classes.find(c => c.id === this.batchSelectedClass)?.name : '全部班级';
-      this.$message?.info(`将向${className}推送${selected.length}个${this.activeTab === 'courseware' ? '课件' : '绘本'}`);
+      const typeName = this.activeTab === 'courseware' ? '课件' : 
+                      this.activeTab === 'picturebook' ? '绘本' : '音频';
+      this.$message?.info(`将向${className}推送${selected.length}个${typeName}`);
     },
 
     // 下载课件
@@ -572,10 +828,11 @@ export default {
         return;
       }
 
-      // 使用前端预览页面
-      const previewUrl = `/file/preview/${encodeURIComponent(fileName)}`;
-      console.log('打开预览:', previewUrl, '文件名:', fileName);
-      window.open(previewUrl, '_blank');
+      const previewStore = usePreviewStore();
+      previewStore.openPreview({
+        fileName,
+        displayName: courseware.displayName || courseware.name || fileName
+      });
     },
 
     // 删除课件
@@ -656,10 +913,11 @@ export default {
         return;
       }
 
-      // 使用前端预览页面
-      const previewUrl = `/file/preview/${encodeURIComponent(fileName)}`;
-      console.log('打开预览:', previewUrl, '文件名:', fileName);
-      window.open(previewUrl, '_blank');
+      const previewStore = usePreviewStore();
+      previewStore.openPreview({
+        fileName,
+        displayName: book.displayName || book.name || fileName
+      });
     },
 
     // 删除绘本
@@ -685,6 +943,92 @@ export default {
         } catch (error) {
           console.error('删除绘本失败:', error);
           this.$message?.error(`删除绘本失败: ${error.message || '未知错误'}`);
+        }
+      }
+    },
+
+    // 下载音频
+    async downloadAudio(audio) {
+      try {
+        const fileName = audio.fileName || audio.name;
+        if (!fileName) {
+          this.$message?.error('文件名不存在');
+          return;
+        }
+
+        // 使用大文件下载服务
+        await fileService.downloadLargeFile(fileName, {
+          onProgress: (progress) => {
+            audio.progress = progress;
+            audio.downloading = true;
+          },
+          onSuccess: (blob) => {
+            // 创建下载链接，使用原始文件名
+            const downloadName = audio.displayName || audio.name || fileName;
+            const url = window.URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = downloadName;
+            document.body.appendChild(a);
+            a.click();
+            document.body.removeChild(a);
+            window.URL.revokeObjectURL(url);
+
+            audio.downloading = false;
+            audio.completed = true;
+            this.$message?.success(`音频 "${downloadName}" 下载完成`);
+          },
+          onError: (error) => {
+            audio.downloading = false;
+            const displayName = audio.displayName || audio.name || fileName;
+            this.$message?.error(`音频 "${displayName}" 下载失败: ${error.message}`);
+          }
+        });
+      } catch (error) {
+        console.error('下载音频失败:', error);
+        this.$message?.error(`下载音频失败: ${error.message || '未知错误'}`);
+      }
+    },
+
+    // 预览音频
+    previewAudio(audio) {
+      const fileName = audio.fileName || audio.name;
+      if (!fileName) {
+        this.$message?.error('文件名不存在');
+        return;
+      }
+
+      const previewStore = usePreviewStore();
+      previewStore.openPreview({
+        fileName,
+        displayName: audio.displayName || audio.name || fileName,
+        fileType: 'audio'
+      });
+    },
+
+    // 删除音频
+    async deleteAudio(audio) {
+      const fileName = audio.fileName || audio.name;
+      if (!fileName) {
+        this.$message?.error('文件名不存在');
+        return;
+      }
+
+      // 检查审核状态，只有待审核状态才能删除
+      if (audio.reviewStatus !== 0 && audio.reviewStatus !== null && audio.reviewStatus !== undefined) {
+        this.$message?.warning('已审核的文件不能删除');
+        return;
+      }
+
+      if (confirm(`确定要删除音频 "${fileName}" 吗？`)) {
+        try {
+          await fileService.deleteFile(fileName);
+          this.$message?.success(`音频 "${fileName}" 删除成功`);
+          // 重新加载列表
+          this.loadAudios();
+        } catch (error) {
+          console.error('删除音频失败:', error);
+          this.$message?.error(`删除音频失败: ${error.message || '未知错误'}`);
         }
       }
     },
@@ -727,6 +1071,218 @@ export default {
         return 'status-rejected';
       }
       return '';
+    },
+
+    // ========== 每日推荐相关方法 ==========
+    
+    // 加载班级列表
+    async loadClasses() {
+      if (this.loadingClasses) return;
+      this.loadingClasses = true;
+      try {
+        const response = await childEnglishApi.getClasses();
+        if (response && response.code === 200 && response.data && response.data.classes) {
+          this.classes = response.data.classes;
+        }
+      } catch (error) {
+        console.error('加载班级列表失败:', error);
+        this.$message?.error('加载班级列表失败: ' + (error.message || '未知错误'));
+      } finally {
+        this.loadingClasses = false;
+      }
+    },
+
+    // 加载学生列表
+    async loadStudents() {
+      if (this.loadingStudents) return;
+      this.loadingStudents = true;
+      try {
+        const response = await childEnglishApi.getStudents();
+        if (response && response.code === 200 && response.data && response.data.students) {
+          this.students = response.data.students;
+        }
+      } catch (error) {
+        console.error('加载学生列表失败:', error);
+        this.$message?.error('加载学生列表失败: ' + (error.message || '未知错误'));
+      } finally {
+        this.loadingStudents = false;
+      }
+    },
+
+    // 加载音频列表
+    async loadAudios() {
+      this.loadingAudios = true;
+      try {
+        console.log('开始加载音频列表，参数: { type: "audio" }');
+        const response = await fileService.getFileList({ type: 'audio' });
+        console.log('音频列表API完整响应:', JSON.stringify(response, null, 2));
+        
+        // 处理响应数据 - API拦截器返回的是response.data，即后端R对象的JSON
+        let fileList = [];
+        
+        if (response) {
+          // 检查是否是标准的R格式响应 {code, message, data}
+          if (response.code === 200 && response.data) {
+            fileList = Array.isArray(response.data) ? response.data : [];
+            console.log('从response.data获取文件列表，数量:', fileList.length);
+          } 
+          // 如果直接是数组（不应该发生，但兼容处理）
+          else if (Array.isArray(response)) {
+            fileList = response;
+            console.log('响应直接是数组，数量:', fileList.length);
+          }
+          // 如果data字段存在但不是标准格式
+          else if (response.data && Array.isArray(response.data)) {
+            fileList = response.data;
+            console.log('从response.data（非标准格式）获取文件列表，数量:', fileList.length);
+          } else {
+            console.warn('无法解析响应数据，响应结构:', response);
+          }
+        }
+        
+        console.log('解析后的文件列表:', fileList);
+        
+        // 再次按类型过滤，确保只显示音频类型的文件
+        const filteredList = fileList.filter(file => {
+          const fileType = file.type || file.fileType;
+          const isAudio = fileType === 'audio';
+          if (!isAudio) {
+            console.warn('过滤掉非音频文件:', file.fileName || file.name, '类型:', fileType);
+          }
+          return isAudio;
+        });
+        
+        this.audios = filteredList.map(file => {
+          const fileItem = {
+            ...file,
+            id: file.id || file.fileName,
+            // 优先使用 originalName，然后是 name，最后是 fileName
+            name: file.originalName || file.name || file.fileName,
+            // 保存原始文件名用于显示
+            displayName: file.originalName || file.name || file.fileName,
+            selected: false,
+            downloading: false,
+            paused: false,
+            completed: false,
+            progress: 0
+          };
+          console.log('处理音频文件项:', fileItem);
+          return fileItem;
+        });
+        
+        console.log('最终音频列表，数量:', this.audios.length, '列表:', this.audios);
+        
+        if (this.audios.length === 0) {
+          console.warn('音频列表为空，可能的原因：1. 没有上传文件 2. 文件类型不匹配 3. 后端筛选逻辑问题');
+        }
+      } catch (error) {
+        console.error('加载音频列表失败:', error);
+        console.error('错误详情:', error.response || error.message);
+        this.$message?.error('加载音频列表失败: ' + (error.message || '未知错误'));
+      } finally {
+        this.loadingAudios = false;
+      }
+    },
+
+    // 切换班级选择
+    toggleClass(classId) {
+      const index = this.selectedClasses.indexOf(classId);
+      if (index > -1) {
+        this.selectedClasses.splice(index, 1);
+      } else {
+        this.selectedClasses.push(classId);
+      }
+    },
+
+    // 切换学生选择
+    toggleStudent(studentId) {
+      const index = this.selectedStudents.indexOf(studentId);
+      if (index > -1) {
+        this.selectedStudents.splice(index, 1);
+      } else {
+        this.selectedStudents.push(studentId);
+      }
+    },
+
+    // 更新推荐内容
+    updateRecommendationContent(event) {
+      this.recommendationContent = event.target.innerHTML;
+    },
+
+    // 格式化文本
+    formatText(format) {
+      document.execCommand(format, false, null);
+    },
+
+    // 插入语音
+    insertVoice() {
+      this.$message?.info('插入语音功能待实现');
+    },
+
+    // 插入链接
+    insertLink() {
+      this.$message?.info('插入课件链接功能待实现');
+    },
+
+    // 预览推荐
+    previewRecommendation() {
+      if (!this.recommendationContent || this.recommendationContent.trim() === '') {
+        this.$message?.warning('请先输入推荐内容');
+        return;
+      }
+      alert('预览功能待实现\n\n推荐内容：\n' + this.recommendationContent);
+    },
+
+    // 保存推荐
+    saveRecommendation() {
+      if (this.selectedStudents.length === 0) {
+        this.$message?.warning('请先选择学生');
+        return;
+      }
+      if (!this.recommendationContent || this.recommendationContent.trim() === '') {
+        this.$message?.warning('请先输入推荐内容');
+        return;
+      }
+      this.$message?.success('推荐内容已保存');
+    },
+
+    // 发送推荐
+    sendRecommendation() {
+      if (this.selectedStudents.length === 0) {
+        this.$message?.warning('请先选择学生');
+        return;
+      }
+      if (!this.recommendationContent || this.recommendationContent.trim() === '') {
+        this.$message?.warning('请先输入推荐内容');
+        return;
+      }
+      this.$message?.success(`推荐内容已发送给 ${this.selectedStudents.length} 位学生`);
+    },
+
+    // 批量推送选中的资源
+    batchPushSelected() {
+      let selectedItems = [];
+      if (this.recommendType === 'courseware') {
+        selectedItems = (this.coursewares || []).filter(item => item.selected);
+      } else if (this.recommendType === 'picturebook') {
+        selectedItems = (this.picturebooks || []).filter(item => item.selected);
+      } else if (this.recommendType === 'audio') {
+        selectedItems = (this.audios || []).filter(item => item.selected);
+      }
+
+      if (selectedItems.length === 0) {
+        this.$message?.warning('请先选择要推送的资源');
+        return;
+      }
+
+      if (this.selectedStudents.length === 0) {
+        this.$message?.warning('请先选择学生');
+        return;
+      }
+
+      const typeName = this.recommendType === 'courseware' ? '课件' : 
+                      this.recommendType === 'picturebook' ? '绘本' : '音频';
+      this.$message?.success(`已将 ${selectedItems.length} 个${typeName}推送给 ${this.selectedStudents.length} 位学生`);
     }
   }
 };
@@ -1142,6 +1698,286 @@ export default {
   opacity: 0.5;
   cursor: not-allowed;
   background: #95a5a6;
+}
+
+/* ========== 每日推荐布局样式 ========== */
+.recommend-layout {
+  display: flex;
+  gap: 20px;
+  height: calc(100vh - 300px);
+  min-height: 600px;
+}
+
+/* 左侧：班级和学生列表 */
+.recommend-sidebar {
+  width: 300px;
+  background: #f8f9fa;
+  border-radius: 12px;
+  padding: 20px;
+  overflow-y: auto;
+}
+
+.recommend-sidebar h3 {
+  margin: 0 0 20px 0;
+  color: #2c3e50;
+  font-size: 18px;
+}
+
+.class-selector,
+.student-selector {
+  margin-bottom: 25px;
+}
+
+.selector-label {
+  display: block;
+  font-weight: bold;
+  color: #2c3e50;
+  margin-bottom: 10px;
+  font-size: 14px;
+}
+
+.class-list,
+.student-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.class-item,
+.student-item {
+  background: white;
+  padding: 12px;
+  border-radius: 8px;
+  cursor: pointer;
+  transition: all 0.3s;
+  border: 2px solid transparent;
+}
+
+.class-item:hover,
+.student-item:hover {
+  border-color: #667eea;
+  box-shadow: 0 2px 8px rgba(102, 126, 234, 0.2);
+}
+
+.class-item.active,
+.student-item.active {
+  border-color: #667eea;
+  background: #e8f0fe;
+}
+
+.class-checkbox-label,
+.student-checkbox-label {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  cursor: pointer;
+  width: 100%;
+  margin: 0;
+}
+
+.class-checkbox-label input[type="checkbox"],
+.student-checkbox-label input[type="checkbox"] {
+  width: 18px;
+  height: 18px;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.class-name {
+  font-weight: 500;
+  color: #2c3e50;
+}
+
+.student-info {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  flex: 1;
+}
+
+.student-name {
+  font-weight: 500;
+  color: #2c3e50;
+  font-size: 14px;
+}
+
+.student-class {
+  font-size: 12px;
+  color: #7f8c8d;
+}
+
+.empty-hint {
+  text-align: center;
+  padding: 20px;
+  color: #7f8c8d;
+  font-size: 14px;
+}
+
+/* 中间：推荐内容编辑区 */
+.recommend-editor {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  background: white;
+  border-radius: 12px;
+  padding: 20px;
+}
+
+.editor-header h3 {
+  margin: 0 0 20px 0;
+  color: #2c3e50;
+  font-size: 18px;
+}
+
+.editor-toolbar {
+  display: flex;
+  gap: 10px;
+  padding: 10px;
+  background: #f8f9fa;
+  border-radius: 8px;
+  margin-bottom: 15px;
+}
+
+.toolbar-btn {
+  padding: 8px 16px;
+  background: white;
+  border: 1px solid #e0e0e0;
+  border-radius: 6px;
+  cursor: pointer;
+  font-size: 14px;
+  transition: all 0.3s;
+}
+
+.toolbar-btn:hover {
+  background: #e9ecef;
+}
+
+.rich-editor {
+  flex: 1;
+  min-height: 400px;
+  padding: 15px;
+  border: 2px solid #e0e0e0;
+  border-radius: 8px;
+  overflow-y: auto;
+  outline: none;
+  line-height: 1.6;
+}
+
+.rich-editor:empty:before {
+  content: attr(placeholder);
+  color: #7f8c8d;
+}
+
+.editor-footer {
+  display: flex;
+  gap: 10px;
+  margin-top: 15px;
+  justify-content: flex-end;
+}
+
+/* 右侧：资源列表 */
+.recommend-resources {
+  width: 350px;
+  background: #f8f9fa;
+  border-radius: 12px;
+  padding: 20px;
+  display: flex;
+  flex-direction: column;
+  overflow-y: auto;
+}
+
+.recommend-resources h3 {
+  margin: 0 0 20px 0;
+  color: #2c3e50;
+  font-size: 18px;
+}
+
+.resource-type-selector {
+  display: flex;
+  gap: 8px;
+  margin-bottom: 20px;
+  flex-wrap: wrap;
+}
+
+.resource-type-selector .type-btn {
+  flex: 1;
+  min-width: 80px;
+  padding: 10px 16px;
+  background: white;
+  border: 2px solid transparent;
+  border-radius: 8px;
+  cursor: pointer;
+  font-size: 14px;
+  font-weight: bold;
+  color: #5d6d7e;
+  transition: all 0.3s;
+}
+
+.resource-type-selector .type-btn:hover {
+  background: #e9ecef;
+}
+
+.resource-type-selector .type-btn.active {
+  background: #667eea;
+  color: white;
+  border-color: #667eea;
+}
+
+.resource-list {
+  flex: 1;
+  overflow-y: auto;
+}
+
+.resource-list .content-list {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.resource-list .content-card {
+  border: 2px solid #e0e0e0;
+  border-radius: 8px;
+  padding: 15px;
+  background: white;
+  transition: all 0.3s;
+}
+
+.resource-list .content-card:hover {
+  border-color: #667eea;
+  box-shadow: 0 2px 8px rgba(102, 126, 234, 0.2);
+}
+
+.resource-list .content-header h4 {
+  margin: 0 0 8px 0;
+  color: #2c3e50;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.resource-list .content-meta {
+  color: #7f8c8d;
+  font-size: 12px;
+}
+
+.resource-list .content-actions {
+  margin-top: 10px;
+}
+
+.resource-list .empty-state {
+  text-align: center;
+  padding: 40px 20px;
+  color: #7f8c8d;
+  font-size: 14px;
+}
+
+.batch-push-section {
+  margin-top: 20px;
+  padding-top: 20px;
+  border-top: 1px solid #e0e0e0;
+}
+
+.batch-push-section .btn-primary {
+  width: 100%;
 }
 </style>
 

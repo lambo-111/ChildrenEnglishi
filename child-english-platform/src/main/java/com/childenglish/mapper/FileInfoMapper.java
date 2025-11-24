@@ -27,6 +27,9 @@ public interface FileInfoMapper {
 
     @Delete("DELETE FROM file_info WHERE file_name = #{fileName}")
     int deleteByFileName(String fileName);
+    
+    @Delete("DELETE FROM file_info WHERE original_name = #{originalName}")
+    int deleteByOriginalName(String originalName);
 
     @Select("SELECT * FROM file_info WHERE file_md5 = #{fileMd5}")
     @Results(id = "fileInfoMap", value = {

@@ -1,21 +1,22 @@
+import CryptoJS from 'crypto-js';
+
 /**
  * 文件工具类 - 前端文件分片处理
  */
 class FileUtils {
   /**
-   * 计算文件MD5（使用Web Crypto API）
+   * 计算文件MD5（使用CryptoJS）
    */
   static async calculateFileMD5(file) {
     return new Promise((resolve, reject) => {
       const reader = new FileReader();
 
-      reader.onload = async (e) => {
+      reader.onload = (e) => {
         try {
           const buffer = e.target.result;
-          const hashBuffer = await crypto.subtle.digest('MD5', buffer);
-          const hashArray = Array.from(new Uint8Array(hashBuffer));
-          const hashHex = hashArray.map(b => b.toString(16).padStart(2, '0')).join('');
-          resolve(hashHex);
+          const wordArray = FileUtils.arrayBufferToWordArray(buffer);
+          const md5 = CryptoJS.MD5(wordArray).toString();
+          resolve(md5);
         } catch (error) {
           reject(error);
         }
@@ -24,6 +25,21 @@ class FileUtils {
       reader.onerror = reject;
       reader.readAsArrayBuffer(file);
     });
+  }
+
+  /**
+   * ArrayBuffer转WordArray（CryptoJS格式）
+   */
+  static arrayBufferToWordArray(arrayBuffer) {
+    const u8 = new Uint8Array(arrayBuffer);
+    const len = u8.length;
+    const words = [];
+
+    for (let i = 0; i < len; i++) {
+      words[i >>> 2] |= (u8[i] & 0xff) << (24 - (i % 4) * 8);
+    }
+
+    return CryptoJS.lib.WordArray.create(words, len);
   }
 
   /**

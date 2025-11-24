@@ -2,6 +2,7 @@ package com.childenglish.controller;
 
 import com.childenglish.service.FileStorageService;
 import com.childenglish.service.FileChunkService;
+import com.childenglish.mapper.FileInfoMapper;
 import com.childenglish.utils.R;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -32,24 +33,30 @@ public class FileController {
 
     @Autowired
     private FileChunkService fileChunkService;
+    
+    @Autowired
+    private FileInfoMapper fileInfoMapper;
 
     /**
      * 普通文件上传（小文件）
      */
     @PostMapping("/upload")
-    public R uploadFile(@RequestParam("file") MultipartFile file) {
+    public R uploadFile(
+            @RequestParam("file") MultipartFile file,
+            @RequestParam(value = "fileType", required = false) String fileType) {
         try {
-            logger.info("收到文件上传请求: fileName={}, size={} bytes, contentType={}", 
+            logger.info("收到文件上传请求: fileName={}, size={} bytes, contentType={}, fileType={}", 
                     file != null ? file.getOriginalFilename() : "null",
                     file != null ? file.getSize() : 0,
-                    file != null ? file.getContentType() : "null");
+                    file != null ? file.getContentType() : "null",
+                    fileType);
             
             if (file == null || file.isEmpty()) {
                 logger.warn("文件上传失败: 文件为空");
                 return R.error("文件不能为空");
             }
 
-            String fileName = fileStorageService.storeFile(file);
+            String fileName = fileStorageService.storeFile(file, fileType);
 
             Map<String, Object> result = new HashMap<>();
             result.put("fileName", fileName);
@@ -58,8 +65,8 @@ public class FileController {
             result.put("contentType", file.getContentType());
             result.put("uploadTime", System.currentTimeMillis());
 
-            logger.info("文件上传成功: originalName={}, savedFileName={}, size={} bytes", 
-                    file.getOriginalFilename(), fileName, file.getSize());
+            logger.info("文件上传成功: originalName={}, savedFileName={}, size={} bytes, fileType={}", 
+                    file.getOriginalFilename(), fileName, file.getSize(), fileType);
             
             return R.ok("文件上传成功").data(result);
 
@@ -297,6 +304,27 @@ public class FileController {
             }
         } catch (Exception e) {
             return R.error("临时文件清理失败: " + e.getMessage());
+        }
+    }
+
+    /**
+     * 通过MD5删除所有相关记录（用于清理残留数据）
+     */
+    @DeleteMapping("/deleteByMd5/{fileMd5}")
+    public R deleteByMd5(@PathVariable String fileMd5) {
+        try {
+            // 删除所有相同MD5的记录
+            int deletedCount = fileInfoMapper.deleteByFileMd5(fileMd5);
+            if (deletedCount > 0) {
+                // 清理分片文件
+                fileChunkService.cleanupChunks(fileMd5);
+                return R.ok("删除成功，共删除 " + deletedCount + " 条记录");
+            } else {
+                return R.error("未找到相关记录");
+            }
+        } catch (Exception e) {
+            logger.error("通过MD5删除失败: fileMd5={}", fileMd5, e);
+            return R.error("删除失败: " + e.getMessage());
         }
     }
 
