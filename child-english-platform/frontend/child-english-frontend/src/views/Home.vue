@@ -270,13 +270,23 @@ export default {
     this.loadAppInfo();
     this.checkLoginStatus();
     
-    // 监听localStorage变化，防止其他标签页覆盖当前用户信息
-    window.addEventListener('storage', this.handleStorageChange);
+    // 不再监听storage事件，因为现在使用sessionStorage，每个标签页独立会话
+    // 移除storage事件监听器，确保标签页之间不会相互影响
+    
+    // 监听标签页关闭事件，清理在线用户记录
+    window.addEventListener('beforeunload', this.handleBeforeUnload);
+    // 监听页面隐藏事件（切换标签页、最小化窗口等）
+    document.addEventListener('visibilitychange', this.handleVisibilityChange);
   },
   
   beforeUnmount() {
-    // 移除事件监听
-    window.removeEventListener('storage', this.handleStorageChange);
+    // 不再需要移除storage事件监听器
+    // 清理事件监听器
+    window.removeEventListener('beforeunload', this.handleBeforeUnload);
+    document.removeEventListener('visibilitychange', this.handleVisibilityChange);
+    
+    // 组件卸载时也尝试清理在线用户记录
+    this.cleanupOnlineUser();
   },
   methods: {
     async loadAppInfo() {
@@ -299,7 +309,7 @@ export default {
 
     async checkLoginStatus() {
       const userData = userService.getCurrentUser();
-      console.log('从localStorage获取的用户数据:', userData);
+      console.log('从sessionStorage获取的用户数据:', userData);
 
       if (userData) {
         // 检查当前页面期望的角色（如果有的话）
@@ -323,21 +333,8 @@ export default {
       }
     },
 
-    // 处理localStorage变化事件（其他标签页修改了localStorage）
-    // 注意：由于现在使用sessionStorage，这个事件主要用于兼容性
-    handleStorageChange(event) {
-      if (event.key === 'user') {
-        console.log('检测到localStorage中的用户信息被其他标签页修改');
-        // 由于现在优先使用sessionStorage，其他标签页的localStorage变化不会影响当前标签页
-        // 但如果当前标签页的sessionStorage没有用户信息，则从localStorage同步
-        if (!sessionStorage.getItem('user') && event.newValue) {
-          const newUserData = JSON.parse(event.newValue);
-          sessionStorage.setItem('user', event.newValue);
-          this.user = newUserData;
-          this.loadUserPermissions();
-        }
-      }
-    },
+    // 已移除handleStorageChange方法
+    // 现在使用sessionStorage，每个标签页独立会话，不需要跨标签页同步用户数据
 
     // 根据路径获取期望的角色
     getExpectedRoleForPath(path) {
@@ -444,12 +441,81 @@ export default {
       this.showLogin = true;
     },
 
-    logout() {
-      userService.clearUser();
-      this.user = null;
-      this.userPermissions = [];
-      this.showComponentTest = false;
-      this.showSuccess('已退出登录', 'success');
+    async logout() {
+      try {
+        // 调用后端登出接口，清理在线用户记录和会话
+        await childEnglishApi.logout();
+        console.log("用户主动退出登录，已清理会话和在线状态");
+      } catch (error) {
+        console.error('登出请求失败:', error);
+        // 即使失败也继续清理本地数据
+      } finally {
+        // 清理本地用户数据
+        userService.clearUser();
+        this.user = null;
+        this.userPermissions = [];
+        this.showComponentTest = false;
+        this.showSuccess('已退出登录', 'success');
+      }
+    },
+
+    // 处理标签页关闭事件
+    handleBeforeUnload(event) {
+      // 清理在线用户记录（使用同步方式确保请求能够发送）
+      this.cleanupOnlineUser();
+    },
+
+    // 处理页面可见性变化
+    handleVisibilityChange() {
+      // 当页面变为隐藏时，不清理（因为可能只是切换标签页）
+      // 只在页面卸载时清理
+      if (document.visibilityState === 'hidden') {
+        // 页面隐藏时，使用 sendBeacon 发送登出请求（作为备用方案）
+        // 但主要清理还是在 beforeunload 中完成
+      }
+    },
+
+    // 清理在线用户记录（页面关闭时调用）
+    cleanupOnlineUser() {
+      if (this.user) {
+        // 使用 sendBeacon 或 fetch keepalive 确保请求能够发送
+        const csrfToken = localStorage.getItem('csrfToken');
+        const apiBaseUrl = window.location.origin.replace(':3000', ':8080');
+        
+        try {
+          // 优先使用 fetch with keepalive（支持自定义请求头）
+          if (fetch && typeof fetch === 'function') {
+            fetch(`${apiBaseUrl}/logout`, {
+              method: 'POST',
+              credentials: 'include',
+              keepalive: true, // 确保在页面卸载时也能完成请求
+              headers: {
+                'Content-Type': 'application/json',
+                'X-CSRF-TOKEN': csrfToken || ''
+              },
+              body: JSON.stringify({})
+            }).catch(() => {
+              // 如果 fetch 失败，降级到 sendBeacon
+              if (navigator.sendBeacon) {
+                const formData = new FormData();
+                if (csrfToken) {
+                  formData.append('X-CSRF-TOKEN', csrfToken);
+                }
+                navigator.sendBeacon(`${apiBaseUrl}/logout`, formData);
+              }
+            });
+          } else if (navigator.sendBeacon) {
+            // 降级方案：使用 sendBeacon
+            const formData = new FormData();
+            if (csrfToken) {
+              formData.append('X-CSRF-TOKEN', csrfToken);
+            }
+            navigator.sendBeacon(`${apiBaseUrl}/logout`, formData);
+          }
+        } catch (error) {
+          console.error('清理在线用户记录失败:', error);
+        }
+      }
     },
 
     // 显示成功提示消息

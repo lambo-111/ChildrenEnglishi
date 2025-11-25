@@ -119,20 +119,57 @@ export default {
   },
   methods: {
     async checkRecordingSupport() {
-      try {
-        const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-        stream.getTracks().forEach(track => track.stop());
-        this.canRecord = true;
-      } catch (error) {
+      // 检查浏览器是否支持MediaRecorder API
+      if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
         this.canRecord = false;
         this.error = '浏览器不支持录音功能，请使用Chrome、Firefox或Edge浏览器';
-        console.error('录音权限获取失败:', error);
+        return;
+      }
+
+      // 检查是否在HTTPS环境下（localhost除外）
+      if (location.protocol !== 'https:' && location.hostname !== 'localhost' && location.hostname !== '127.0.0.1') {
+        this.canRecord = false;
+        this.error = '录音功能需要在HTTPS环境下使用，请使用HTTPS访问或使用localhost';
+        return;
+      }
+
+      try {
+        // 尝试获取麦克风权限（但不立即停止，让用户点击时再请求）
+        // 这里只检查API是否可用，不实际请求权限
+        if (typeof MediaRecorder === 'undefined') {
+          this.canRecord = false;
+          this.error = '浏览器不支持MediaRecorder API，请使用Chrome、Firefox或Edge浏览器';
+          return;
+        }
+
+        // 检查是否有支持的MIME类型
+        const hasSupportedMimeType = this.getSupportedMimeType();
+        if (!hasSupportedMimeType) {
+          this.canRecord = false;
+          this.error = '浏览器不支持音频录制格式，请使用Chrome、Firefox或Edge浏览器';
+          return;
+        }
+
+        // API支持，允许录音（实际权限在用户点击时请求）
+        this.canRecord = true;
+        this.error = null;
+      } catch (error) {
+        this.canRecord = false;
+        console.error('录音支持检查失败:', error);
+        this.error = '无法检查录音支持，请确保浏览器支持录音功能';
       }
     },
     
     async startRecording() {
       try {
         this.error = null;
+        
+        // 再次检查API支持
+        if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+          this.error = '浏览器不支持录音功能，请使用Chrome、Firefox或Edge浏览器';
+          return;
+        }
+
         const stream = await navigator.mediaDevices.getUserMedia({ 
           audio: {
             echoCancellation: true,
@@ -142,8 +179,9 @@ export default {
         });
         
         this.audioChunks = [];
+        const mimeType = this.getSupportedMimeType();
         this.mediaRecorder = new MediaRecorder(stream, {
-          mimeType: this.getSupportedMimeType()
+          mimeType: mimeType
         });
         
         this.mediaRecorder.ondataavailable = (event) => {
@@ -168,6 +206,7 @@ export default {
         this.mediaRecorder.start();
         this.isRecording = true;
         this.recordingTime = 0;
+        this.canRecord = true; // 成功启动后标记为可用
         
         // 开始计时
         this.timer = setInterval(() => {
@@ -179,8 +218,23 @@ export default {
         }, 1000);
         
       } catch (error) {
-        this.error = '无法访问麦克风，请检查浏览器权限设置';
+        this.canRecord = false;
         console.error('录音启动失败:', error);
+        
+        // 根据错误类型提供更详细的错误信息
+        if (error.name === 'NotAllowedError' || error.name === 'PermissionDeniedError') {
+          this.error = '麦克风权限被拒绝，请在浏览器设置中允许访问麦克风';
+        } else if (error.name === 'NotFoundError' || error.name === 'DevicesNotFoundError') {
+          this.error = '未找到麦克风设备，请检查设备连接';
+        } else if (error.name === 'NotReadableError' || error.name === 'TrackStartError') {
+          this.error = '麦克风被其他应用占用，请关闭其他使用麦克风的应用';
+        } else if (error.name === 'OverconstrainedError' || error.name === 'ConstraintNotSatisfiedError') {
+          this.error = '麦克风不支持所需的音频设置';
+        } else if (error.name === 'NotSupportedError') {
+          this.error = '浏览器不支持录音功能，请使用Chrome、Firefox或Edge浏览器';
+        } else {
+          this.error = `无法访问麦克风: ${error.message || '未知错误'}，请检查浏览器权限设置`;
+        }
       }
     },
     
@@ -250,7 +304,7 @@ export default {
       try {
         // 使用axios上传，支持进度监控
         const axios = (await import('axios')).default;
-        const token = sessionStorage.getItem('token') || localStorage.getItem('token');
+        const token = sessionStorage.getItem('token');
         const csrfToken = localStorage.getItem('csrfToken');
         
         // 构建请求头

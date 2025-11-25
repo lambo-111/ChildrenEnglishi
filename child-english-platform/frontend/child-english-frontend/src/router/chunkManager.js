@@ -199,8 +199,8 @@ class ChunkManager {
    */
   async mergeChunks(uploadTask, options = {}) {
     try {
-      // 获取当前用户信息
-      const userData = localStorage.getItem('user');
+      // 获取当前用户信息（只从sessionStorage读取）
+      const userData = sessionStorage.getItem('user');
       const user = userData ? JSON.parse(userData) : null;
       const uploadUser = user ? user.username : null;
 

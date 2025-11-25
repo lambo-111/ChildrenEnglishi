@@ -1,8 +1,13 @@
+-- ============================================
+-- 少儿英语辅助学习平台数据库初始化脚本
+-- Database: child_english
+-- ============================================
+
 CREATE DATABASE IF NOT EXISTS child_english;
 USE child_english;
 
 -- ============================================
--- 1. 基础表结构
+-- 第一部分：基础表结构
 -- ============================================
 
 -- 用户表
@@ -10,14 +15,15 @@ CREATE TABLE IF NOT EXISTS `sys_user` (
   `user_id` bigint NOT NULL AUTO_INCREMENT COMMENT '用户ID',
   `user_name` varchar(30) NOT NULL COMMENT '用户账号',
   `nick_name` varchar(30) NOT NULL COMMENT '用户昵称',
-  `user_type` varchar(2) DEFAULT '00' COMMENT '用户类型',
+  `user_type` varchar(2) DEFAULT '00' COMMENT '用户类型：00=管理员, 01=家长, 02=学生, 03=教师',
   `email` varchar(500) DEFAULT '' COMMENT '邮箱（加密存储）',
   `phonenumber` varchar(500) DEFAULT '' COMMENT '手机号（加密存储）',
   `password` varchar(100) DEFAULT '' COMMENT '密码',
-  `status` char(1) DEFAULT '0' COMMENT '帐号状态',
+  `status` char(1) DEFAULT '0' COMMENT '帐号状态：0=正常, 1=停用',
   `create_time` datetime DEFAULT NULL COMMENT '创建时间',
   `update_time` datetime DEFAULT NULL COMMENT '更新时间',
-  PRIMARY KEY (`user_id`)
+  PRIMARY KEY (`user_id`),
+  UNIQUE KEY `uk_user_name` (`user_name`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='用户信息表';
 
 -- 角色表
@@ -25,16 +31,19 @@ CREATE TABLE IF NOT EXISTS `sys_role` (
   `role_id` bigint NOT NULL AUTO_INCREMENT COMMENT '角色ID',
   `role_name` varchar(30) NOT NULL COMMENT '角色名称',
   `role_key` varchar(100) NOT NULL COMMENT '角色权限字符串',
-  `status` char(1) NOT NULL COMMENT '角色状态',
+  `status` char(1) NOT NULL COMMENT '角色状态：0=正常, 1=停用',
   `create_time` datetime DEFAULT NULL COMMENT '创建时间',
-  PRIMARY KEY (`role_id`)
+  PRIMARY KEY (`role_id`),
+  UNIQUE KEY `uk_role_key` (`role_key`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='角色信息表';
 
 -- 用户角色关联表
 CREATE TABLE IF NOT EXISTS `sys_user_role` (
   `user_id` bigint NOT NULL COMMENT '用户ID',
   `role_id` bigint NOT NULL COMMENT '角色ID',
-  PRIMARY KEY (`user_id`,`role_id`)
+  PRIMARY KEY (`user_id`,`role_id`),
+  KEY `idx_user_id` (`user_id`),
+  KEY `idx_role_id` (`role_id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='用户和角色关联表';
 
 -- 菜单权限表
@@ -45,8 +54,8 @@ CREATE TABLE IF NOT EXISTS `sys_menu` (
   `order_num` int DEFAULT '0' COMMENT '显示顺序',
   `path` varchar(200) DEFAULT '' COMMENT '路由地址',
   `component` varchar(255) DEFAULT NULL COMMENT '组件路径',
-  `menu_type` char(1) DEFAULT '' COMMENT '菜单类型',
-  `visible` char(1) DEFAULT '0' COMMENT '菜单状态',
+  `menu_type` char(1) DEFAULT '' COMMENT '菜单类型：M=目录, C=菜单, F=按钮',
+  `visible` char(1) DEFAULT '0' COMMENT '菜单状态：0=显示, 1=隐藏',
   `perms` varchar(100) DEFAULT NULL COMMENT '权限标识',
   `create_time` datetime DEFAULT NULL COMMENT '创建时间',
   PRIMARY KEY (`menu_id`)
@@ -56,7 +65,9 @@ CREATE TABLE IF NOT EXISTS `sys_menu` (
 CREATE TABLE IF NOT EXISTS `sys_role_menu` (
   `role_id` bigint NOT NULL COMMENT '角色ID',
   `menu_id` bigint NOT NULL COMMENT '菜单ID',
-  PRIMARY KEY (`role_id`,`menu_id`)
+  PRIMARY KEY (`role_id`,`menu_id`),
+  KEY `idx_role_id` (`role_id`),
+  KEY `idx_menu_id` (`menu_id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='角色和菜单关联表';
 
 -- 角色权限表
@@ -67,7 +78,8 @@ CREATE TABLE IF NOT EXISTS `sys_role_permission` (
   `permission_name` varchar(100) NOT NULL COMMENT '权限名称',
   `create_time` datetime DEFAULT NULL,
   PRIMARY KEY (`id`),
-  UNIQUE KEY `uk_role_permission` (`role_id`, `permission_code`)
+  UNIQUE KEY `uk_role_permission` (`role_id`, `permission_code`),
+  KEY `idx_role_id` (`role_id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='角色权限表';
 
 -- 家长-幼儿关联表
@@ -76,28 +88,30 @@ CREATE TABLE IF NOT EXISTS `parent_child_relation` (
   `parent_id` bigint NOT NULL COMMENT '家长用户ID',
   `child_id` bigint NOT NULL COMMENT '幼儿用户ID',
   `relation_type` varchar(20) DEFAULT 'parent' COMMENT '关系类型',
-  `status` char(1) DEFAULT '0' COMMENT '状态',
+  `status` char(1) DEFAULT '0' COMMENT '状态：0=正常, 1=停用',
   `create_time` datetime DEFAULT NULL,
   `update_time` datetime DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
-  PRIMARY KEY (`id`)
+  PRIMARY KEY (`id`),
+  KEY `idx_parent_id` (`parent_id`),
+  KEY `idx_child_id` (`child_id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='家长幼儿关系表';
 
 -- ============================================
--- 2. 班级相关表结构
+-- 第二部分：班级相关表结构
 -- ============================================
 
 -- 班级表
 CREATE TABLE IF NOT EXISTS `sys_class` (
   `class_id` bigint NOT NULL AUTO_INCREMENT,
   `class_name` varchar(100) NOT NULL COMMENT '班级名称',
-  `class_category` varchar(20) DEFAULT NULL COMMENT '班级类别（提高、进阶、基础、启蒙）',
+  `class_category` varchar(20) DEFAULT NULL COMMENT '班级类别：启蒙、基础、进阶、提高',
   `grade_level` varchar(50) NOT NULL COMMENT '年级级别',
   `age_range` varchar(50) NOT NULL COMMENT '适合年龄范围',
   `max_students` int DEFAULT 30 COMMENT '最大学生数',
   `current_students` int DEFAULT 0 COMMENT '当前学生数',
   `teacher_id` bigint DEFAULT NULL COMMENT '班主任ID',
   `class_description` text COMMENT '班级描述',
-  `status` char(1) DEFAULT '0' COMMENT '状态（0正常 1停用）',
+  `status` char(1) DEFAULT '0' COMMENT '状态：0=正常, 1=停用',
   `create_time` datetime DEFAULT CURRENT_TIMESTAMP,
   `update_time` datetime DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
   PRIMARY KEY (`class_id`),
@@ -112,7 +126,7 @@ CREATE TABLE IF NOT EXISTS `sys_student_class` (
   `student_id` bigint NOT NULL COMMENT '学生ID',
   `class_id` bigint NOT NULL COMMENT '班级ID',
   `join_time` datetime DEFAULT CURRENT_TIMESTAMP COMMENT '加入时间',
-  `status` char(1) DEFAULT '0' COMMENT '状态（0在读 1毕业 2转出）',
+  `status` char(1) DEFAULT '0' COMMENT '状态：0=在读, 1=毕业, 2=转出',
   `create_time` datetime DEFAULT CURRENT_TIMESTAMP,
   PRIMARY KEY (`id`),
   UNIQUE KEY `uk_student_class` (`student_id`, `class_id`),
@@ -121,7 +135,7 @@ CREATE TABLE IF NOT EXISTS `sys_student_class` (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='学生班级关联表';
 
 -- ============================================
--- 3. 文件信息和通知表
+-- 第三部分：文件信息和通知表
 -- ============================================
 
 -- 文件信息表
@@ -132,7 +146,7 @@ CREATE TABLE IF NOT EXISTS `file_info` (
   `original_name` varchar(255) DEFAULT NULL COMMENT '原始文件名',
   `file_path` varchar(500) DEFAULT NULL COMMENT '文件存储路径',
   `file_size` bigint DEFAULT NULL COMMENT '文件大小（字节）',
-  `file_type` varchar(50) DEFAULT NULL COMMENT '文件类型：courseware（课件）、picturebook（绘本）、other',
+  `file_type` varchar(50) DEFAULT NULL COMMENT '文件类型：courseware（课件）、picturebook（绘本）、audio（音频）',
   `mime_type` varchar(100) DEFAULT NULL COMMENT 'MIME类型',
   `chunked` int DEFAULT 0 COMMENT '是否分片上传：0=非分片, 1=分片上传',
   `total_chunks` int DEFAULT NULL COMMENT '总分片数',
@@ -161,8 +175,8 @@ CREATE TABLE IF NOT EXISTS `notification` (
   `user_id` bigint NOT NULL COMMENT '接收用户ID',
   `title` varchar(200) NOT NULL COMMENT '通知标题',
   `content` text COMMENT '通知内容',
-  `type` varchar(50) DEFAULT 'system' COMMENT '通知类型: review_approved, review_rejected, system, learning_reminder, progress_update',
-  `read_status` int DEFAULT 0 COMMENT '阅读状态: 0=未读, 1=已读',
+  `type` varchar(50) DEFAULT 'system' COMMENT '通知类型：review_approved, review_rejected, system, learning_reminder, progress_update',
+  `read_status` int DEFAULT 0 COMMENT '阅读状态：0=未读, 1=已读',
   `create_time` datetime DEFAULT CURRENT_TIMESTAMP COMMENT '创建时间',
   `read_time` datetime DEFAULT NULL COMMENT '阅读时间',
   `related_id` varchar(200) DEFAULT NULL COMMENT '关联ID（如文件ID）',
@@ -174,41 +188,32 @@ CREATE TABLE IF NOT EXISTS `notification` (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='通知/消息表';
 
 -- ============================================
--- 4. 初始化基础数据
+-- 第四部分：初始化基础数据
 -- ============================================
 
--- 清空现有数据（如果需要重置）
+-- 清空现有数据（如果需要重置数据库）
 DELETE FROM sys_user_role;
+DELETE FROM sys_role_menu;
+DELETE FROM sys_role_permission;
+DELETE FROM parent_child_relation;
+DELETE FROM sys_student_class;
+DELETE FROM sys_class;
 DELETE FROM sys_user;
 DELETE FROM sys_role;
-DELETE FROM sys_role_permission;
+DELETE FROM sys_menu;
+DELETE FROM file_info;
+DELETE FROM notification;
 
 -- 插入角色数据
-INSERT INTO `sys_role` VALUES 
+INSERT INTO `sys_role` (role_id, role_name, role_key, status, create_time) VALUES 
 (1, '超级管理员', 'admin', '0', NOW()),
 (2, '家长', 'parent', '0', NOW()),
 (3, '幼儿', 'child', '0', NOW()),
 (4, '教师', 'teacher', '0', NOW())
 ON DUPLICATE KEY UPDATE role_name = VALUES(role_name), role_key = VALUES(role_key);
 
--- 插入基础用户数据
-INSERT INTO `sys_user` VALUES 
-(1, 'admin', '管理员', '00', 'admin@childenglish.com', '13800138000', '123456', '0', NOW(), NOW()),
-(2, 'parent_zhang', '张爸爸', '01', 'zhang@test.com', '13800138001', '123456', '0', NOW(), NOW()),
-(3, 'child_xiaoming', '小明', '02', '', '', '123456', '0', NOW(), NOW()),
-(4, 'teacher_li', '李老师', '03', 'li@test.com', '13800138002', '123456', '0', NOW(), NOW())
-ON DUPLICATE KEY UPDATE nick_name = VALUES(nick_name), user_type = VALUES(user_type);
-
--- 分配用户角色
-INSERT INTO `sys_user_role` VALUES 
-(1, 1),  -- admin用户 -> admin角色
-(2, 2),  -- parent_zhang用户 -> parent角色  
-(3, 3),  -- child_xiaoming用户 -> child角色
-(4, 4)   -- teacher_li用户 -> teacher角色
-ON DUPLICATE KEY UPDATE user_id = VALUES(user_id);
-
 -- 插入菜单数据
-INSERT INTO `sys_menu` VALUES 
+INSERT INTO `sys_menu` (menu_id, menu_name, parent_id, order_num, path, component, menu_type, visible, perms, create_time) VALUES 
 (1, '系统管理', 0, 1, 'system', NULL, 'M', '0', 'system:manage', NOW()),
 (2, '用户管理', 1, 1, 'user', 'system/user/index', 'C', '0', 'system:user:list', NOW()),
 (3, '角色管理', 1, 2, 'role', 'system/role/index', 'C', '0', 'system:role:list', NOW()),
@@ -222,10 +227,14 @@ INSERT INTO `sys_menu` VALUES
 ON DUPLICATE KEY UPDATE menu_name = VALUES(menu_name), parent_id = VALUES(parent_id);
 
 -- 插入角色菜单关联
-INSERT INTO `sys_role_menu` VALUES 
+INSERT INTO `sys_role_menu` (role_id, menu_id) VALUES 
+-- 管理员拥有所有菜单
 (1, 1), (1, 2), (1, 3), (1, 100), (1, 101), (1, 102), (1, 200), (1, 201), (1, 300), (1, 301),
+-- 家长菜单
 (2, 200), (2, 201),
+-- 幼儿菜单
 (3, 100), (3, 101), (3, 102),
+-- 教师菜单
 (4, 300), (4, 301)
 ON DUPLICATE KEY UPDATE role_id = VALUES(role_id);
 
@@ -264,29 +273,37 @@ INSERT INTO `sys_role_permission` (role_id, permission_code, permission_name, cr
 ON DUPLICATE KEY UPDATE permission_name = VALUES(permission_name);
 
 -- ============================================
--- 5. 班级数据初始化
+-- 第五部分：用户数据初始化
 -- ============================================
 
--- 插入默认班级数据
-INSERT INTO `sys_class` (class_name, class_category, grade_level, age_range, max_students, class_description) VALUES
-('幼儿英语启蒙班A班', '启蒙', 'preschool', '3-4岁', 20, '适合3-4岁幼儿的英语启蒙课程'),
-('幼儿英语启蒙班B班', '启蒙', 'preschool', '3-4岁', 20, '适合3-4岁幼儿的英语启蒙课程'),
-('少儿英语基础班A班', '基础', 'primary', '5-6岁', 25, '适合5-6岁少儿的英语基础课程'),
-('少儿英语基础班B班', '基础', 'primary', '5-6岁', 25, '适合5-6岁少儿的英语基础课程'),
-('少儿英语进阶班A班', '进阶', 'intermediate', '7-8岁', 25, '适合7-8岁少儿的英语进阶课程'),
-('少儿英语进阶班B班', '进阶', 'intermediate', '7-8岁', 25, '适合7-8岁少儿的英语进阶课程'),
-('少儿英语提高班A班', '提高', 'advanced', '9-10岁', 30, '适合9-10岁少儿的英语提高课程'),
-('少儿英语提高班B班', '提高', 'advanced', '9-10岁', 30, '适合9-10岁少儿的英语提高课程')
-ON DUPLICATE KEY UPDATE class_category = VALUES(class_category), grade_level = VALUES(grade_level);
+-- 注意：邮箱和手机号字段应该加密存储
+-- 当前插入的是明文值，应用启动后会自动处理（兼容未加密数据）
+-- 建议运行数据迁移工具（DataMigrationTool）生成加密后的UPDATE语句
+-- 详见 docs/数据迁移说明.md
 
--- 更新教师信息，分配班主任
-UPDATE `sys_class` SET teacher_id = 4 WHERE class_id IN (1, 3, 5, 7);
+-- 插入管理员用户（user_type='00'）
+INSERT INTO `sys_user` (user_id, user_name, nick_name, user_type, email, phonenumber, password, status, create_time, update_time) VALUES 
+(1, 'admin', '管理员', '00', 'admin@childenglish.com', '13800138000', '123456', '0', NOW(), NOW()),
+(2, 'admin_wang', '王管理员', '00', 'admin_wang@childenglish.com', '13800138010', '123456', '0', NOW(), NOW()),
+(3, 'admin_zhang', '张管理员', '00', 'admin_zhang@childenglish.com', '13800138011', '123456', '0', NOW(), NOW()),
+(4, 'admin_xie', '管理员谢', '00', '3014276808@qq.com', '17781530389', '123456', '0', NOW(), NOW())
+ON DUPLICATE KEY UPDATE nick_name = VALUES(nick_name), user_type = VALUES(user_type);
 
--- ============================================
--- 6. 学生数据初始化
--- ============================================
+-- 插入教师用户（user_type='03'）
+INSERT INTO `sys_user` (user_id, user_name, nick_name, user_type, email, phonenumber, password, status, create_time, update_time) VALUES 
+(5, 'teacher_li', '李老师', '03', 'teacher_li@childenglish.com', '13800138002', '123456', '0', NOW(), NOW()),
+(6, 'teacher_wang', '王老师', '03', 'teacher_wang@childenglish.com', '13800138020', '123456', '0', NOW(), NOW()),
+(7, 'teacher_zhang', '张老师', '03', 'teacher_zhang@childenglish.com', '13800138021', '123456', '0', NOW(), NOW()),
+(8, 'teacher_chen', '陈老师', '03', 'teacher_chen@childenglish.com', '13800138022', '123456', '0', NOW(), NOW())
+ON DUPLICATE KEY UPDATE nick_name = VALUES(nick_name), user_type = VALUES(user_type);
 
--- 插入更多学生用户数据（user_type='02'表示学生）
+-- 插入基础测试用户
+INSERT INTO `sys_user` (user_id, user_name, nick_name, user_type, email, phonenumber, password, status, create_time, update_time) VALUES 
+(9, 'parent_zhang', '张爸爸', '01', 'zhang@test.com', '13800138001', '123456', '0', NOW(), NOW()),
+(10, 'child_xiaoming', '小明', '02', '', '', '123456', '0', NOW(), NOW())
+ON DUPLICATE KEY UPDATE nick_name = VALUES(nick_name), user_type = VALUES(user_type);
+
+-- 插入学生用户数据（user_type='02'）
 INSERT INTO `sys_user` (user_name, nick_name, user_type, password, status, create_time, update_time) VALUES
 -- 幼儿英语启蒙班A班学生 (3-4岁)
 ('child_002', '小红', '02', '123456', '0', NOW(), NOW()),
@@ -347,77 +364,6 @@ INSERT INTO `sys_user` (user_name, nick_name, user_type, password, status, creat
 ('child_050', '小安', '02', '123456', '0', NOW(), NOW())
 ON DUPLICATE KEY UPDATE nick_name = VALUES(nick_name);
 
--- 为学生分配角色（child角色ID为3）
-INSERT INTO `sys_user_role` (user_id, role_id)
-SELECT u.user_id, 3 FROM sys_user u WHERE u.user_type = '02' AND u.user_id > 3
-ON DUPLICATE KEY UPDATE sys_user_role.user_id = sys_user_role.user_id;
-
--- 为学生分配班级
--- 幼儿英语启蒙班A班 (class_id=1)
-INSERT INTO `sys_student_class` (student_id, class_id, join_time, status, create_time)
-SELECT user_id, 1, NOW(), '0', NOW() FROM sys_user 
-WHERE user_name IN ('child_xiaoming', 'child_002', 'child_003', 'child_004', 'child_005')
-ON DUPLICATE KEY UPDATE status = '0';
-
--- 幼儿英语启蒙班B班 (class_id=2)
-INSERT INTO `sys_student_class` (student_id, class_id, join_time, status, create_time)
-SELECT user_id, 2, NOW(), '0', NOW() FROM sys_user 
-WHERE user_name IN ('child_006', 'child_007', 'child_008', 'child_009', 'child_010')
-ON DUPLICATE KEY UPDATE status = '0';
-
--- 少儿英语基础班A班 (class_id=3)
-INSERT INTO `sys_student_class` (student_id, class_id, join_time, status, create_time)
-SELECT user_id, 3, NOW(), '0', NOW() FROM sys_user 
-WHERE user_name IN ('child_011', 'child_012', 'child_013', 'child_014', 'child_015', 'child_016', 'child_017')
-ON DUPLICATE KEY UPDATE status = '0';
-
--- 少儿英语基础班B班 (class_id=4)
-INSERT INTO `sys_student_class` (student_id, class_id, join_time, status, create_time)
-SELECT user_id, 4, NOW(), '0', NOW() FROM sys_user 
-WHERE user_name IN ('child_018', 'child_019', 'child_020', 'child_021', 'child_022', 'child_023')
-ON DUPLICATE KEY UPDATE status = '0';
-
--- 少儿英语进阶班A班 (class_id=5)
-INSERT INTO `sys_student_class` (student_id, class_id, join_time, status, create_time)
-SELECT user_id, 5, NOW(), '0', NOW() FROM sys_user 
-WHERE user_name IN ('child_024', 'child_025', 'child_026', 'child_027', 'child_028', 'child_029', 'child_030')
-ON DUPLICATE KEY UPDATE status = '0';
-
--- 少儿英语进阶班B班 (class_id=6)
-INSERT INTO `sys_student_class` (student_id, class_id, join_time, status, create_time)
-SELECT user_id, 6, NOW(), '0', NOW() FROM sys_user 
-WHERE user_name IN ('child_031', 'child_032', 'child_033', 'child_034', 'child_035', 'child_036')
-ON DUPLICATE KEY UPDATE status = '0';
-
--- 少儿英语提高班A班 (class_id=7)
-INSERT INTO `sys_student_class` (student_id, class_id, join_time, status, create_time)
-SELECT user_id, 7, NOW(), '0', NOW() FROM sys_user 
-WHERE user_name IN ('child_037', 'child_038', 'child_039', 'child_040', 'child_041', 'child_042', 'child_043', 'child_044')
-ON DUPLICATE KEY UPDATE status = '0';
-
--- 少儿英语提高班B班 (class_id=8)
-INSERT INTO `sys_student_class` (student_id, class_id, join_time, status, create_time)
-SELECT user_id, 8, NOW(), '0', NOW() FROM sys_user 
-WHERE user_name IN ('child_045', 'child_046', 'child_047', 'child_048', 'child_049', 'child_050')
-ON DUPLICATE KEY UPDATE status = '0';
-
--- 更新班级当前学生数
-UPDATE sys_class c
-SET c.current_students = (
-    SELECT COUNT(*) 
-    FROM sys_student_class sc 
-    WHERE sc.class_id = c.class_id AND sc.status = '0'
-);
-
--- ============================================
--- 7. 家长-幼儿关联数据初始化
--- ============================================
-
--- 家长-幼儿关联数据（parent_zhang 关联 child_xiaoming）
-INSERT INTO `parent_child_relation` (parent_id, child_id, relation_type, status, create_time, update_time) VALUES 
-(2, 3, 'parent', '0', NOW(), NOW())
-ON DUPLICATE KEY UPDATE status = '0', relation_type = 'parent';
-
 -- 为每个学生创建对应的家长用户（如果不存在）
 -- 家长用户名格式：parent_{学生用户名}，例如 parent_child_002
 INSERT INTO `sys_user` (user_name, nick_name, user_type, password, status, create_time, update_time)
@@ -437,15 +383,140 @@ WHERE u.user_type = '02'
     WHERE p.user_name = CONCAT('parent_', u.user_name)
   );
 
--- 为家长用户分配角色（parent角色ID为2）
+-- 分配用户角色
+-- 管理员角色（role_id=1）
+INSERT INTO `sys_user_role` (user_id, role_id)
+SELECT u.user_id, 1 FROM sys_user u 
+WHERE u.user_type = '00'
+  AND NOT EXISTS (
+    SELECT 1 FROM sys_user_role ur 
+    WHERE ur.user_id = u.user_id AND ur.role_id = 1
+  );
+
+-- 教师角色（role_id=4）
+INSERT INTO `sys_user_role` (user_id, role_id)
+SELECT u.user_id, 4 FROM sys_user u 
+WHERE u.user_type = '03'
+  AND NOT EXISTS (
+    SELECT 1 FROM sys_user_role ur 
+    WHERE ur.user_id = u.user_id AND ur.role_id = 4
+  );
+
+-- 家长角色（role_id=2）
 INSERT INTO `sys_user_role` (user_id, role_id)
 SELECT u.user_id, 2 FROM sys_user u 
-WHERE u.user_type = '01' 
-  AND u.user_name LIKE 'parent_%'
+WHERE u.user_type = '01'
   AND NOT EXISTS (
     SELECT 1 FROM sys_user_role ur 
     WHERE ur.user_id = u.user_id AND ur.role_id = 2
   );
+
+-- 学生角色（role_id=3）
+INSERT INTO `sys_user_role` (user_id, role_id)
+SELECT u.user_id, 3 FROM sys_user u 
+WHERE u.user_type = '02'
+  AND NOT EXISTS (
+    SELECT 1 FROM sys_user_role ur 
+    WHERE ur.user_id = u.user_id AND ur.role_id = 3
+  );
+
+-- ============================================
+-- 第六部分：班级数据初始化
+-- ============================================
+
+-- 插入班级数据
+INSERT INTO `sys_class` (class_id, class_name, class_category, grade_level, age_range, max_students, class_description, status, create_time) VALUES
+(1, '幼儿英语启蒙班A班', '启蒙', 'preschool', '3-4岁', 20, '适合3-4岁幼儿的英语启蒙课程', '0', NOW()),
+(2, '幼儿英语启蒙班B班', '启蒙', 'preschool', '3-4岁', 20, '适合3-4岁幼儿的英语启蒙课程', '0', NOW()),
+(3, '少儿英语基础班A班', '基础', 'primary', '5-6岁', 25, '适合5-6岁少儿的英语基础课程', '0', NOW()),
+(4, '少儿英语基础班B班', '基础', 'primary', '5-6岁', 25, '适合5-6岁少儿的英语基础课程', '0', NOW()),
+(5, '少儿英语进阶班A班', '进阶', 'intermediate', '7-8岁', 25, '适合7-8岁少儿的英语进阶课程', '0', NOW()),
+(6, '少儿英语进阶班B班', '进阶', 'intermediate', '7-8岁', 25, '适合7-8岁少儿的英语进阶课程', '0', NOW()),
+(7, '少儿英语提高班A班', '提高', 'advanced', '9-10岁', 30, '适合9-10岁少儿的英语提高课程', '0', NOW()),
+(8, '少儿英语提高班B班', '提高', 'advanced', '9-10岁', 30, '适合9-10岁少儿的英语提高课程', '0', NOW())
+ON DUPLICATE KEY UPDATE class_category = VALUES(class_category), grade_level = VALUES(grade_level);
+
+-- 分配班级给教师（每2个班级分配一个老师）
+-- teacher_li: 班级1,2（2个班级）
+-- teacher_wang: 班级3,4（2个班级）
+-- teacher_zhang: 班级5,6（2个班级）
+-- teacher_chen: 班级7,8（2个班级）
+UPDATE `sys_class` c
+INNER JOIN sys_user u ON u.user_name = 'teacher_li'
+SET c.teacher_id = u.user_id
+WHERE c.class_id IN (1, 2);
+
+UPDATE `sys_class` c
+INNER JOIN sys_user u ON u.user_name = 'teacher_wang'
+SET c.teacher_id = u.user_id
+WHERE c.class_id IN (3, 4);
+
+UPDATE `sys_class` c
+INNER JOIN sys_user u ON u.user_name = 'teacher_zhang'
+SET c.teacher_id = u.user_id
+WHERE c.class_id IN (5, 6);
+
+UPDATE `sys_class` c
+INNER JOIN sys_user u ON u.user_name = 'teacher_chen'
+SET c.teacher_id = u.user_id
+WHERE c.class_id IN (7, 8);
+
+-- ============================================
+-- 第七部分：学生班级关联数据初始化
+-- ============================================
+
+-- 为学生分配班级
+INSERT INTO `sys_student_class` (student_id, class_id, join_time, status, create_time)
+SELECT u.user_id, 1, NOW(), '0', NOW() FROM sys_user u 
+WHERE u.user_name IN ('child_xiaoming', 'child_002', 'child_003', 'child_004', 'child_005')
+ON DUPLICATE KEY UPDATE status = '0';
+
+INSERT INTO `sys_student_class` (student_id, class_id, join_time, status, create_time)
+SELECT u.user_id, 2, NOW(), '0', NOW() FROM sys_user u 
+WHERE u.user_name IN ('child_006', 'child_007', 'child_008', 'child_009', 'child_010')
+ON DUPLICATE KEY UPDATE status = '0';
+
+INSERT INTO `sys_student_class` (student_id, class_id, join_time, status, create_time)
+SELECT u.user_id, 3, NOW(), '0', NOW() FROM sys_user u 
+WHERE u.user_name IN ('child_011', 'child_012', 'child_013', 'child_014', 'child_015', 'child_016', 'child_017')
+ON DUPLICATE KEY UPDATE status = '0';
+
+INSERT INTO `sys_student_class` (student_id, class_id, join_time, status, create_time)
+SELECT u.user_id, 4, NOW(), '0', NOW() FROM sys_user u 
+WHERE u.user_name IN ('child_018', 'child_019', 'child_020', 'child_021', 'child_022', 'child_023')
+ON DUPLICATE KEY UPDATE status = '0';
+
+INSERT INTO `sys_student_class` (student_id, class_id, join_time, status, create_time)
+SELECT u.user_id, 5, NOW(), '0', NOW() FROM sys_user u 
+WHERE u.user_name IN ('child_024', 'child_025', 'child_026', 'child_027', 'child_028', 'child_029', 'child_030')
+ON DUPLICATE KEY UPDATE status = '0';
+
+INSERT INTO `sys_student_class` (student_id, class_id, join_time, status, create_time)
+SELECT u.user_id, 6, NOW(), '0', NOW() FROM sys_user u 
+WHERE u.user_name IN ('child_031', 'child_032', 'child_033', 'child_034', 'child_035', 'child_036')
+ON DUPLICATE KEY UPDATE status = '0';
+
+INSERT INTO `sys_student_class` (student_id, class_id, join_time, status, create_time)
+SELECT u.user_id, 7, NOW(), '0', NOW() FROM sys_user u 
+WHERE u.user_name IN ('child_037', 'child_038', 'child_039', 'child_040', 'child_041', 'child_042', 'child_043', 'child_044')
+ON DUPLICATE KEY UPDATE status = '0';
+
+INSERT INTO `sys_student_class` (student_id, class_id, join_time, status, create_time)
+SELECT u.user_id, 8, NOW(), '0', NOW() FROM sys_user u 
+WHERE u.user_name IN ('child_045', 'child_046', 'child_047', 'child_048', 'child_049', 'child_050')
+ON DUPLICATE KEY UPDATE status = '0';
+
+-- 更新班级当前学生数
+UPDATE sys_class c
+SET c.current_students = (
+    SELECT COUNT(*) 
+    FROM sys_student_class sc 
+    WHERE sc.class_id = c.class_id AND sc.status = '0'
+);
+
+-- ============================================
+-- 第八部分：家长-幼儿关联数据初始化
+-- ============================================
 
 -- 建立学生和家长的关联关系
 INSERT INTO `parent_child_relation` (parent_id, child_id, relation_type, status, create_time, update_time)
@@ -459,7 +530,6 @@ SELECT
 FROM `sys_user` c
 INNER JOIN `sys_user` p ON p.user_name = CONCAT('parent_', c.user_name)
 WHERE c.user_type = '02'
-  AND c.user_id > 3
   AND NOT EXISTS (
     SELECT 1 FROM `parent_child_relation` pcr 
     WHERE pcr.parent_id = p.user_id AND pcr.child_id = c.user_id
@@ -471,3 +541,7 @@ SET `status` = COALESCE(`status`, '0'),
     `relation_type` = COALESCE(`relation_type`, 'parent'),
     `update_time` = NOW()
 WHERE (`status` IS NULL OR `relation_type` IS NULL);
+
+-- ============================================
+-- 初始化完成
+-- ============================================

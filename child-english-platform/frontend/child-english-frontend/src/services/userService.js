@@ -1,41 +1,26 @@
 // 用户服务 - 管理用户状态
 export const userService = {
-  // 获取当前用户（优先从sessionStorage读取，避免标签页间相互覆盖）
+  // 获取当前用户（只从sessionStorage读取，确保每个标签页独立会话）
   getCurrentUser() {
-    // 优先从sessionStorage读取（当前标签页的用户信息）
-    let userData = sessionStorage.getItem('user');
-    if (userData) {
-      return JSON.parse(userData);
-    }
-    // 如果sessionStorage没有，从localStorage读取（兼容旧版本）
-    userData = localStorage.getItem('user');
-    if (userData) {
-      const user = JSON.parse(userData);
-      // 同步到sessionStorage
-      sessionStorage.setItem('user', userData);
-      return user;
-    }
-    return null;
+    const userData = sessionStorage.getItem('user');
+    return userData ? JSON.parse(userData) : null;
   },
 
-  // 保存用户信息（同时保存到sessionStorage和localStorage）
+  // 保存用户信息（只保存到sessionStorage，确保每个标签页独立会话）
   setUser(user) {
     const userData = JSON.stringify(user);
-    sessionStorage.setItem('user', userData); // 当前标签页专用
-    localStorage.setItem('user', userData);    // 全局备份
+    sessionStorage.setItem('user', userData);
   },
 
   // 清除用户信息
   clearUser() {
     sessionStorage.removeItem('user');
     sessionStorage.removeItem('token');
-    localStorage.removeItem('user');
-    localStorage.removeItem('token');
   },
 
-  // 检查是否登录（优先检查sessionStorage）
+  // 检查是否登录（只检查sessionStorage）
   isLoggedIn() {
-    return !!(sessionStorage.getItem('user') || localStorage.getItem('user'));
+    return !!sessionStorage.getItem('user');
   },
 
   // 获取用户角色

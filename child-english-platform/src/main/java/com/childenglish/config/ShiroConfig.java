@@ -37,6 +37,9 @@ public class ShiroConfig {
         sessionManager.setDeleteInvalidSessions(true);
         sessionManager.setSessionValidationSchedulerEnabled(true);
         sessionManager.setSessionValidationInterval(3_600_000); // 1 h
+        // 允许多会话：不限制同一用户的并发会话数
+        sessionManager.setSessionIdCookieEnabled(true);
+        sessionManager.setSessionIdUrlRewritingEnabled(false);
         return sessionManager;
     }
 

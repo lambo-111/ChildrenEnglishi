@@ -175,12 +175,14 @@ export default {
         
         const response = await childEnglishApi.login(encryptedCredentials);
         if (response.code === 200) {
-          // 保存用户信息和token（同时保存到sessionStorage和localStorage）
+          // 清除旧的用户数据和token（避免会话冲突）
+          sessionStorage.removeItem('user');
+          sessionStorage.removeItem('token');
+          
+          // 只保存到sessionStorage，确保每个标签页独立会话
           const userData = JSON.stringify(response.data.user);
-          sessionStorage.setItem('user', userData); // 当前标签页专用
-          localStorage.setItem('user', userData);    // 全局备份
+          sessionStorage.setItem('user', userData);
           sessionStorage.setItem('token', response.data.token);
-          localStorage.setItem('token', response.data.token);
 
           this.$emit('login-success', response.data.user);
           this.closeModal();

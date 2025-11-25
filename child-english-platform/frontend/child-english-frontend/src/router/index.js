@@ -92,15 +92,39 @@ const router = createRouter({
 router.beforeEach((to, from, next) => {
   // 检查是否需要认证
   if (to.meta.requiresAuth) {
-    const user = JSON.parse(localStorage.getItem('user') || 'null');
-    if (!user) {
+    // 只从sessionStorage读取，确保每个标签页独立会话
+    const userData = sessionStorage.getItem('user');
+    
+    if (!userData) {
       alert('请先登录');
       next('/');
       return;
     }
-    // 检查角色权限
-    if (to.meta.role && user.role !== to.meta.role) {
-      alert('您没有权限访问此页面');
+    
+    try {
+      const user = JSON.parse(userData);
+      if (!user || !user.role) {
+        alert('用户信息不完整，请重新登录');
+        // 清除无效的用户数据
+        sessionStorage.removeItem('user');
+        sessionStorage.removeItem('token');
+        next('/');
+        return;
+      }
+      
+      // 检查角色权限
+      if (to.meta.role && user.role !== to.meta.role) {
+        console.warn(`权限检查失败: 用户角色=${user.role}, 需要角色=${to.meta.role}`);
+        alert('您没有权限访问此页面');
+        next('/');
+        return;
+      }
+    } catch (error) {
+      console.error('解析用户数据失败:', error);
+      alert('用户信息格式错误，请重新登录');
+      // 清除无效的用户数据
+      sessionStorage.removeItem('user');
+      sessionStorage.removeItem('token');
       next('/');
       return;
     }

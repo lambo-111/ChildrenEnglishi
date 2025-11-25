@@ -44,7 +44,7 @@ public class RedisSessionConfig {
         // 安全属性
         serializer.setUseHttpOnlyCookie(true);  // HttpOnly
         serializer.setUseSecureCookie(false);   // Secure (开发环境false，生产环境HTTPS时设为true)
-        serializer.setSameSite("Strict");       // SameSite=Strict
+        serializer.setSameSite("Lax");          // SameSite=Lax (支持跨标签页会话，同时保持CSRF防护)
         
         return serializer;
     }

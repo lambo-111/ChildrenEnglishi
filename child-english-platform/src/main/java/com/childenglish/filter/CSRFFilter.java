@@ -55,7 +55,7 @@ public class CSRFFilter implements Filter {
             if (csrfToken == null) {
                 csrfToken = UUID.randomUUID().toString();
                 session.setAttribute(CSRF_TOKEN_NAME, csrfToken);
-                logger.info("生成新的CSRF Token: {} for path: {}", csrfToken, requestURI);
+                logger.debug("生成新的CSRF Token: {} for path: {}", csrfToken, requestURI);
             } else {
                 logger.debug("使用已存在的CSRF Token: {} for path: {}", csrfToken, requestURI);
             }
@@ -65,7 +65,7 @@ public class CSRFFilter implements Filter {
             // 确保CORS允许暴露此响应头
             httpResponse.setHeader("Access-Control-Expose-Headers", "X-CSRF-TOKEN");
             
-            logger.info("已设置CSRF Token到响应头: {} for path: {}", csrfToken, requestURI);
+            logger.debug("已设置CSRF Token到响应头: {} for path: {}", csrfToken, requestURI);
             
             chain.doFilter(request, response);
             return;
@@ -82,11 +82,28 @@ public class CSRFFilter implements Filter {
 
             HttpSession session = httpRequest.getSession(false);
             if (session == null) {
-                logger.warn("CSRF验证失败: 会话不存在");
-                httpResponse.setStatus(HttpServletResponse.SC_FORBIDDEN);
-                httpResponse.setContentType("application/json;charset=UTF-8");
-                httpResponse.getWriter().write("{\"code\":403,\"message\":\"CSRF验证失败: 会话不存在\"}");
-                return;
+                // 会话不存在，可能是后端重启导致的，尝试创建新会话并生成Token
+                logger.debug("会话不存在，创建新会话并生成CSRF Token: {}", requestURI);
+                session = httpRequest.getSession(true);
+                String newCsrfToken = UUID.randomUUID().toString();
+                session.setAttribute(CSRF_TOKEN_NAME, newCsrfToken);
+                // 将新Token添加到响应头，让前端可以获取
+                httpResponse.setHeader(CSRF_TOKEN_HEADER, newCsrfToken);
+                httpResponse.setHeader("Access-Control-Expose-Headers", "X-CSRF-TOKEN");
+                // 对于某些初始化请求，允许继续处理（但记录警告）
+                // 对于其他请求，返回错误提示前端重新获取Token
+                if (requestURI.contains("/api/csrf-token") || requestURI.contains("/csrf-token")) {
+                    // CSRF Token获取请求，允许继续
+                    chain.doFilter(request, response);
+                    return;
+                } else {
+                    // 其他请求，提示前端会话已失效，需要重新获取Token
+                    logger.warn("CSRF验证失败: 会话不存在，路径: {}", requestURI);
+                    httpResponse.setStatus(HttpServletResponse.SC_FORBIDDEN);
+                    httpResponse.setContentType("application/json;charset=UTF-8");
+                    httpResponse.getWriter().write("{\"code\":403,\"message\":\"会话已失效，请刷新页面重新获取CSRF Token\"}");
+                    return;
+                }
             }
 
             String sessionToken = (String) session.getAttribute(CSRF_TOKEN_NAME);

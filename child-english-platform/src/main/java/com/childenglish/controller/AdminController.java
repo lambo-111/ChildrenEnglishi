@@ -7,6 +7,8 @@ import com.childenglish.utils.DataEncryptionUtils;
 import com.childenglish.utils.PasswordEncoderUtil;
 import com.childenglish.utils.R;
 import com.childenglish.utils.SecurityAuditLogger;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import com.childenglish.utils.UserDataHelper;
 import com.childenglish.utils.ValidationPatterns;
 import com.childenglish.mapper.SysRolePermissionMapper;
@@ -25,6 +27,8 @@ import java.util.stream.Collectors;
 @RestController
 @RequestMapping("/admin")
 public class AdminController {
+
+    private static final Logger logger = LoggerFactory.getLogger(AdminController.class);
 
     @Autowired
     private SysRolePermissionMapper sysRolePermissionMapper;
@@ -103,7 +107,7 @@ public class AdminController {
     @GetMapping("/users")
     public R getUserManagement() {
         try {
-            System.out.println("获取管理数据接口被调用");
+            logger.debug("获取管理数据接口被调用");
             Map<String, Object> data = new HashMap<>();
 
             // 从数据库查询所有用户
@@ -165,9 +169,9 @@ public class AdminController {
                             .filter(Objects::nonNull)
                             .collect(Collectors.toList());
                     rolePermissions.put(roleId, permissionCodes);
-                    System.out.println("角色 " + roleId + " 的权限: " + permissionCodes);
+                    logger.debug("角色 {} 的权限: {}", roleId, permissionCodes);
                 } catch (Exception e) {
-                    System.err.println("获取角色 " + roleId + " 权限失败: " + e.getMessage());
+                    logger.error("获取角色 {} 权限失败: {}", roleId, e.getMessage(), e);
                     rolePermissions.put(roleId, new ArrayList<>());
                 }
             }
@@ -177,11 +181,10 @@ public class AdminController {
             data.put("permissions", permissions);
             data.put("rolePermissions", rolePermissions);
 
-            System.out.println("返回管理数据成功");
+            logger.debug("返回管理数据成功");
             return R.ok("获取管理数据成功").data(data);
         } catch (Exception e) {
-            System.err.println("获取管理数据异常: " + e.getMessage());
-            e.printStackTrace();
+            logger.error("获取管理数据异常: {}", e.getMessage(), e);
             return R.error("获取管理数据失败: " + e.getMessage());
         }
     }
@@ -353,7 +356,7 @@ public class AdminController {
             result.put("roleId", roleId);
             result.put("permissions", permissionCodes);
 
-            System.out.println("角色 " + roleId + " 的权限: " + permissionCodes);
+            logger.debug("角色 {} 的权限: {}", roleId, permissionCodes);
 
             return R.ok("获取角色权限成功").data(result);
         } catch (Exception e) {
@@ -1115,6 +1118,70 @@ public class AdminController {
     }
 
     /**
+     * 获取已审核内容（已通过和已拒绝的文件）
+     */
+    @GetMapping("/review/reviewed")
+    public R getReviewedContent() {
+        try {
+            List<Map<String, Object>> items = new ArrayList<>();
+            
+            // 查询已通过的文件（reviewStatus=1）
+            List<com.childenglish.entity.FileInfo> approvedFiles = fileInfoMapper.selectByReviewStatus(1, null);
+            
+            // 查询已拒绝的文件（reviewStatus=2）
+            List<com.childenglish.entity.FileInfo> rejectedFiles = fileInfoMapper.selectByReviewStatus(2, null);
+            
+            // 处理已通过的文件
+            for (com.childenglish.entity.FileInfo fileInfo : approvedFiles) {
+                Map<String, Object> item = new HashMap<>();
+                item.put("id", fileInfo.getId());
+                item.put("fileName", fileInfo.getFileName());
+                item.put("originalName", fileInfo.getOriginalName());
+                item.put("displayName", fileInfo.getOriginalName() != null ? fileInfo.getOriginalName() : fileInfo.getFileName());
+                item.put("fileType", fileInfo.getFileType());
+                item.put("size", fileInfo.getFileSize());
+                item.put("uploadTime", fileInfo.getUploadTime());
+                item.put("uploadUser", fileInfo.getUploadUser());
+                item.put("reviewStatus", fileInfo.getReviewStatus());
+                item.put("reviewer", fileInfo.getReviewer());
+                item.put("reviewTime", fileInfo.getReviewTime());
+                item.put("reviewReason", fileInfo.getReviewReason());
+                items.add(item);
+            }
+            
+            // 处理已拒绝的文件
+            for (com.childenglish.entity.FileInfo fileInfo : rejectedFiles) {
+                Map<String, Object> item = new HashMap<>();
+                item.put("id", fileInfo.getId());
+                item.put("fileName", fileInfo.getFileName());
+                item.put("originalName", fileInfo.getOriginalName());
+                item.put("displayName", fileInfo.getOriginalName() != null ? fileInfo.getOriginalName() : fileInfo.getFileName());
+                item.put("fileType", fileInfo.getFileType());
+                item.put("size", fileInfo.getFileSize());
+                item.put("uploadTime", fileInfo.getUploadTime());
+                item.put("uploadUser", fileInfo.getUploadUser());
+                item.put("reviewStatus", fileInfo.getReviewStatus());
+                item.put("reviewer", fileInfo.getReviewer());
+                item.put("reviewTime", fileInfo.getReviewTime());
+                item.put("reviewReason", fileInfo.getReviewReason());
+                items.add(item);
+            }
+            
+            Map<String, Object> data = new HashMap<>();
+            data.put("items", items);
+            data.put("approvedCount", approvedFiles.size());
+            data.put("rejectedCount", rejectedFiles.size());
+            data.put("totalCount", items.size());
+            
+            return R.ok("获取已审核内容成功").data(data);
+        } catch (Exception e) {
+            System.err.println("获取已审核内容失败: " + e.getMessage());
+            e.printStackTrace();
+            return R.error("获取已审核内容失败: " + e.getMessage());
+        }
+    }
+
+    /**
      * 获取数据监控信息
      */
     @GetMapping("/monitor/data")
@@ -1132,9 +1199,11 @@ public class AdminController {
             // 文件统计
             List<Map<String, Object>> coursewares = fileStorageService.getFileList("courseware");
             List<Map<String, Object>> picturebooks = fileStorageService.getFileList("picturebook");
+            List<Map<String, Object>> audios = fileStorageService.getFileList("audio");
             
             data.put("totalCoursewares", coursewares.size());
             data.put("totalPicturebooks", picturebooks.size());
+            data.put("totalAudios", audios.size());
             
             // 审核统计 - 直接从数据库查询，确保与审核界面一致
             int approvedCount = 0;
@@ -1145,14 +1214,13 @@ public class AdminController {
                 // 查询所有文件（不限制审核状态）
                 List<com.childenglish.entity.FileInfo> allFiles = fileInfoMapper.selectAll(null);
                 
-                System.out.println("=== 统计审核数据 ===");
-                System.out.println("查询到文件总数: " + (allFiles != null ? allFiles.size() : 0));
+                logger.debug("=== 统计审核数据 ===");
+                logger.debug("查询到文件总数: {}", allFiles != null ? allFiles.size() : 0);
                 
                 for (com.childenglish.entity.FileInfo fileInfo : allFiles) {
                     Integer reviewStatus = fileInfo.getReviewStatus();
-                    System.out.println("文件: " + fileInfo.getFileName() + 
-                        ", fileType: " + fileInfo.getFileType() + 
-                        ", reviewStatus: " + reviewStatus);
+                    logger.debug("文件: {}, fileType: {}, reviewStatus: {}", 
+                        fileInfo.getFileName(), fileInfo.getFileType(), reviewStatus);
                     
                     if (reviewStatus == null || reviewStatus == 0) {
                         pendingCount++;
@@ -1163,15 +1231,15 @@ public class AdminController {
                     }
                 }
                 
-                System.out.println("统计结果: 待审核=" + pendingCount + 
-                    ", 已通过=" + approvedCount + 
-                    ", 已拒绝=" + rejectedCount);
+                logger.debug("统计结果: 待审核={}, 已通过={}, 已拒绝={}", 
+                    pendingCount, approvedCount, rejectedCount);
             } catch (Exception e) {
                 System.err.println("统计审核数据失败: " + e.getMessage());
                 // 如果数据库查询失败，回退到文件列表统计
                 List<Map<String, Object>> allFiles = new ArrayList<>();
                 allFiles.addAll(coursewares);
                 allFiles.addAll(picturebooks);
+                allFiles.addAll(audios);
                 
                 for (Map<String, Object> file : allFiles) {
                     Integer reviewStatus = (Integer) file.get("reviewStatus");
@@ -1189,11 +1257,8 @@ public class AdminController {
             data.put("pendingReview", pendingCount);
             data.put("rejectedContent", rejectedCount);
             
-            System.out.println("=== 返回给前端的数据 ===");
-            System.out.println("approvedContent: " + approvedCount);
-            System.out.println("pendingReview: " + pendingCount);
-            System.out.println("rejectedContent: " + rejectedCount);
-            System.out.println("完整data对象: " + data);
+            logger.debug("返回给前端的数据: approvedContent={}, pendingReview={}, rejectedContent={}", 
+                approvedCount, pendingCount, rejectedCount);
             
             // 用户角色分布
             Map<String, Integer> roleCountMap = new HashMap<>();

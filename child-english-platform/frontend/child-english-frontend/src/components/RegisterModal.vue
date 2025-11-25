@@ -901,10 +901,9 @@ export default {
               }
             }
 
-            // 同时保存到sessionStorage和localStorage
+            // 只保存到sessionStorage，确保每个标签页独立会话
             const userData = JSON.stringify(user);
-            sessionStorage.setItem('user', userData); // 当前标签页专用
-            localStorage.setItem('user', userData);    // 全局备份
+            sessionStorage.setItem('user', userData);
             this.$emit('register-success', user)
 
             setTimeout(() => this.closeModal(), 3000)
@@ -947,10 +946,9 @@ export default {
               phone: this.formData.phone
             }
 
-            // 同时保存到sessionStorage和localStorage
+            // 只保存到sessionStorage，确保每个标签页独立会话
             const userData = JSON.stringify(user);
-            sessionStorage.setItem('user', userData); // 当前标签页专用
-            localStorage.setItem('user', userData);    // 全局备份
+            sessionStorage.setItem('user', userData);
             this.$emit('register-success', user)
 
             setTimeout(() => this.closeModal(), 3000)

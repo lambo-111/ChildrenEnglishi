@@ -1,9 +1,12 @@
 package com.childenglish.controller;
 
+import com.childenglish.entity.SysUser;
 import com.childenglish.service.FileStorageService;
 import com.childenglish.service.FileChunkService;
 import com.childenglish.mapper.FileInfoMapper;
 import com.childenglish.utils.R;
+import org.apache.shiro.SecurityUtils;
+import org.apache.shiro.subject.Subject;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -128,12 +131,33 @@ public class FileController {
             @RequestParam String fileMd5,
             @RequestParam String fileName,
             @RequestParam Integer totalChunks,
-            @RequestParam(required = false) String uploadUser,
+            @RequestParam(required = false) String uploadUser, // 保留参数以兼容旧版本，但优先使用Session中的用户
             @RequestParam(required = false) String fileType) {
         try {
+            // 优先从Shiro Session获取当前登录用户
+            String currentUploadUser = null;
+            try {
+                Subject subject = SecurityUtils.getSubject();
+                if (subject.isAuthenticated()) {
+                    SysUser currentUser = (SysUser) subject.getPrincipal();
+                    if (currentUser != null) {
+                        currentUploadUser = currentUser.getUsername();
+                        logger.info("从Session获取当前登录用户: {}", currentUploadUser);
+                    }
+                }
+            } catch (Exception e) {
+                logger.warn("从Session获取用户失败，使用前端传递的参数: {}", e.getMessage());
+            }
+            
+            // 如果Session中没有用户，使用前端传递的参数（兼容旧版本）
+            if (currentUploadUser == null || currentUploadUser.isEmpty()) {
+                currentUploadUser = uploadUser;
+                logger.info("使用前端传递的上传用户: {}", currentUploadUser);
+            }
+            
             logger.info("收到文件合并请求: fileMd5={}, fileName={}, totalChunks={}, uploadUser={}, fileType={}", 
-                fileMd5, fileName, totalChunks, uploadUser, fileType);
-            Map<String, Object> result = fileChunkService.mergeChunks(fileMd5, fileName, totalChunks, uploadUser, fileType);
+                fileMd5, fileName, totalChunks, currentUploadUser, fileType);
+            Map<String, Object> result = fileChunkService.mergeChunks(fileMd5, fileName, totalChunks, currentUploadUser, fileType);
             logger.info("文件合并完成: fileMd5={}, result={}", fileMd5, result);
             return R.ok("文件合并成功").data(result);
         } catch (Exception e) {

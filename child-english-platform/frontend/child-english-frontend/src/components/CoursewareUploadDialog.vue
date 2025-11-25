@@ -222,7 +222,7 @@ export default {
       } catch (error) {
         // 如果使用childEnglishApi失败，尝试直接使用axios调用指导接口
         const axios = (await import('axios')).default;
-        const token = sessionStorage.getItem('token') || localStorage.getItem('token');
+        const token = sessionStorage.getItem('token');
         const csrfToken = localStorage.getItem('csrfToken');
         const formData = new FormData();
         formData.append('file', file);

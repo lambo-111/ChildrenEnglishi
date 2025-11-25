@@ -205,9 +205,21 @@
           <div class="editor-toolbar">
             <button class="toolbar-btn" @click="insertVoice">🎤 插入语音</button>
             <button class="toolbar-btn" @click="insertLink">🔗 附加课件链接</button>
-            <button class="toolbar-btn" @click="formatText('bold')">B</button>
-            <button class="toolbar-btn" @click="formatText('italic')">I</button>
-            <button class="toolbar-btn" @click="formatText('underline')">U</button>
+            <button 
+              class="toolbar-btn" 
+              :class="{ active: activeFormats.bold }"
+              @click="formatText('bold')"
+            >B</button>
+            <button 
+              class="toolbar-btn" 
+              :class="{ active: activeFormats.italic }"
+              @click="formatText('italic')"
+            >I</button>
+            <button 
+              class="toolbar-btn" 
+              :class="{ active: activeFormats.underline }"
+              @click="formatText('underline')"
+            >U</button>
           </div>
           
           <!-- 录音对话框 -->
@@ -260,9 +272,12 @@
           <div
             class="rich-editor"
             contenteditable="true"
-            v-html="editorContent"
+            ref="richEditor"
             @input="updateEditorContent"
-            @click="handleEditorClick"
+            @compositionstart="onCompositionStart"
+            @compositionend="onCompositionEnd"
+            @click="handleEditorClickAndCheckFormat"
+            @keyup="checkFormatState"
             placeholder="在此输入指导内容..."
           ></div>
           <div class="editor-footer">
@@ -404,7 +419,13 @@ export default {
       pushType: 'courseware',
       selectedStudent: null,
       editorContent: '',
+      isComposing: false, // 输入法组合状态
       analysisResult: '',
+      activeFormats: {
+        bold: false,
+        italic: false,
+        underline: false
+      },
       showAudioRecorder: false,
       showCoursewareUpload: false,
       showPreviewModal: false,
@@ -450,14 +471,29 @@ export default {
     // 确保编辑器中的删除按钮可以正常工作
     this.$nextTick(() => {
       this.setupEditorEventListeners();
+      // 初始化编辑器内容
+      if (this.$refs.richEditor && this.editorContent) {
+        this.$refs.richEditor.innerHTML = this.editorContent;
+      }
     });
   },
   watch: {
     editorContent() {
       // 当编辑器内容更新时，重新设置事件监听器
+      // 注意：不要在这里更新innerHTML，避免与输入法冲突
       this.$nextTick(() => {
         this.setupEditorEventListeners();
       });
+    },
+    activeTab(newTab) {
+      // 切换到个性化指导标签时，初始化编辑器内容
+      if (newTab === 'guidance') {
+        this.$nextTick(() => {
+          if (this.$refs.richEditor && this.editorContent) {
+            this.$refs.richEditor.innerHTML = this.editorContent;
+          }
+        });
+      }
     }
   },
   methods: {
@@ -482,12 +518,48 @@ export default {
       // 保留原有的编辑器内容，或者初始化新内容
       if (!this.editorContent || this.editorContent.trim() === '' || this.editorContent.includes('撰写的学习指导...')) {
         this.editorContent = `为 ${student.name} 撰写的学习指导...`;
+        // 更新编辑器显示
+        this.$nextTick(() => {
+          if (this.$refs.richEditor) {
+            this.$refs.richEditor.innerHTML = this.editorContent;
+          }
+        });
       }
     },
-    updateEditorContent(event) {
-      this.editorContent = event.target.innerHTML;
+    // 输入法开始组合
+    onCompositionStart() {
+      this.isComposing = true;
     },
-    handleEditorClick(event) {
+
+    // 输入法结束组合
+    onCompositionEnd(event) {
+      this.isComposing = false;
+      // 组合结束后更新内容
+      this.$nextTick(() => {
+        this.updateEditorContent(event);
+      });
+    },
+
+    // 更新编辑器内容
+    updateEditorContent(event) {
+      // 如果正在输入法组合中，不更新内容（避免中间状态）
+      if (this.isComposing) {
+        return;
+      }
+      
+      const element = event.target;
+      if (!element) return;
+      
+      // 保存HTML内容用于富文本显示
+      // 清理可能的输入法残留标记
+      let htmlContent = element.innerHTML;
+      
+      // 移除输入法相关的标记（如果有）
+      htmlContent = htmlContent.replace(/<mark[^>]*>.*?<\/mark>/gi, '');
+      
+      this.editorContent = htmlContent;
+    },
+    handleEditorClickAndCheckFormat(event) {
       // 处理删除按钮点击
       if (event.target.classList.contains('delete-btn')) {
         event.preventDefault();
@@ -503,13 +575,72 @@ export default {
             }
           }
         }
+        return;
       }
+      
+      // 检查格式状态
+      this.$nextTick(() => {
+        this.checkFormatState();
+      });
     },
     formatText(type) {
-      const editor = document.querySelector('.rich-editor');
-      if (editor) {
-        editor.focus();
-        document.execCommand(type, false, null);
+      const editor = this.$refs.richEditor || document.querySelector('.rich-editor');
+      if (!editor) return;
+      
+      editor.focus();
+      
+      // 检查是否有选中的文字
+      const selection = window.getSelection();
+      const hasSelection = selection && selection.toString().trim().length > 0;
+      
+      // 如果没有选中文字，选中全部文字
+      if (!hasSelection) {
+        const range = document.createRange();
+        range.selectNodeContents(editor);
+        selection.removeAllRanges();
+        selection.addRange(range);
+      }
+      
+      // 切换格式状态
+      if (type === 'bold') {
+        this.activeFormats.bold = !this.activeFormats.bold;
+      } else if (type === 'italic') {
+        this.activeFormats.italic = !this.activeFormats.italic;
+      } else if (type === 'underline') {
+        this.activeFormats.underline = !this.activeFormats.underline;
+      }
+      
+      // 执行格式化命令
+      document.execCommand(type, false, null);
+      
+      // 如果没有选中文字，取消选中（避免全部文字被选中）
+      if (!hasSelection) {
+        selection.removeAllRanges();
+        // 将光标移到末尾
+        const range = document.createRange();
+        range.collapse(false);
+        selection.addRange(range);
+      }
+      
+      // 检查当前选中文本的格式状态
+      this.$nextTick(() => {
+        this.checkFormatState();
+      });
+    },
+    
+    // 检查当前选中文本的格式状态
+    checkFormatState() {
+      const editor = this.$refs.richEditor || document.querySelector('.rich-editor');
+      if (!editor) return;
+      
+      try {
+        // 检查当前格式状态
+        this.activeFormats.bold = document.queryCommandState('bold');
+        this.activeFormats.italic = document.queryCommandState('italic');
+        this.activeFormats.underline = document.queryCommandState('underline');
+      } catch (e) {
+        // 如果queryCommandState不支持，忽略错误
+        console.debug('格式状态检查失败:', e);
       }
     },
     insertVoice() {
@@ -530,7 +661,6 @@ export default {
       // 插入音频到编辑器
       const editor = document.querySelector('.rich-editor');
       if (editor) {
-        editor.focus();
         // 确保URL是完整的
         let audioUrl = audioData.url;
         if (audioUrl && !audioUrl.startsWith('http')) {
@@ -546,15 +676,21 @@ export default {
         const audioHtml = `
           <div class="audio-embed editable-item" data-audio-id="${audioId}" data-audio-url="${audioUrl}" data-audio-duration="${audioData.duration}">
             <div class="audio-content">
-              <div class="audio-icon">🎤</div>
               <div class="audio-info">
                 <audio controls src="${audioUrl}"></audio>
-                <div class="audio-meta">语音指导 (时长: ${this.formatTime(audioData.duration)})</div>
+                <span class="audio-meta">语音指导 (时长: ${this.formatTime(audioData.duration)})</span>
               </div>
             </div>
             <button class="delete-btn" data-action="delete-audio" title="删除语音">×</button>
           </div>
         `;
+        // 将音频插入到编辑器末尾（在所有附件之后）
+        const range = document.createRange();
+        range.selectNodeContents(editor);
+        range.collapse(false); // 折叠到末尾
+        const selection = window.getSelection();
+        selection.removeAllRanges();
+        selection.addRange(range);
         document.execCommand('insertHTML', false, audioHtml);
         this.updateEditorContent({ target: editor });
       }
@@ -563,7 +699,6 @@ export default {
       // 插入课件链接到编辑器
       const editor = document.querySelector('.rich-editor');
       if (editor) {
-        editor.focus();
         // 确保URL是完整的
         let fileUrl = fileData.url;
         if (fileUrl && !fileUrl.startsWith('http')) {
@@ -575,20 +710,39 @@ export default {
             fileUrl = baseUrl + '/' + fileUrl;
           }
         }
-        const fileIcon = this.getFileIcon(fileData.fileType);
         const fileId = 'file_' + Date.now();
         const fileHtml = `
           <div class="courseware-link editable-item" data-file-id="${fileId}" data-file-url="${fileUrl}">
             <a href="${fileUrl}" target="_blank" class="file-content">
-              <span class="file-icon">${fileIcon}</span>
               <div class="file-info">
-                <div class="file-name">${fileData.fileName}</div>
-                <div class="file-meta">${this.formatFileSize(fileData.fileSize)}</div>
+                <span class="file-name">${fileData.fileName}</span>
+                <span class="file-meta">${this.formatFileSize(fileData.fileSize)}</span>
               </div>
             </a>
             <button class="delete-btn" data-action="delete-file" title="删除文件">×</button>
           </div>
         `;
+        // 查找第一个音频附件的位置，将文件插入到音频之前
+        // 如果没有音频，则插入到末尾
+        const audioEmbeds = editor.querySelectorAll('.audio-embed');
+        if (audioEmbeds.length > 0) {
+          // 如果有音频，插入到第一个音频之前
+          const firstAudio = audioEmbeds[0];
+          const range = document.createRange();
+          range.setStartBefore(firstAudio);
+          range.collapse(true);
+          const selection = window.getSelection();
+          selection.removeAllRanges();
+          selection.addRange(range);
+        } else {
+          // 如果没有音频，插入到末尾
+          const range = document.createRange();
+          range.selectNodeContents(editor);
+          range.collapse(false);
+          const selection = window.getSelection();
+          selection.removeAllRanges();
+          selection.addRange(range);
+        }
         document.execCommand('insertHTML', false, fileHtml);
         this.updateEditorContent({ target: editor });
       }
@@ -1280,11 +1434,24 @@ th {
   border-radius: 6px;
   cursor: pointer;
   font-size: 14px;
+  font-weight: 500;
   transition: all 0.3s;
+  color: #2c3e50;
 }
 
 .toolbar-btn:hover {
   background: #e9ecef;
+}
+
+.toolbar-btn.active {
+  background: #95a5a6;
+  color: white;
+  border-color: #95a5a6;
+}
+
+.toolbar-btn.active:hover {
+  background: #7f8c8d;
+  border-color: #7f8c8d;
 }
 
 .rich-editor {
@@ -1331,6 +1498,24 @@ th {
 .rich-editor .audio-embed + .courseware-link,
 .rich-editor .courseware-link + .audio-embed {
   margin-top: 16px;
+}
+
+/* 指导意见和附件之间的间距 */
+.rich-editor p + .audio-embed,
+.rich-editor p + .courseware-link,
+.rich-editor br + .audio-embed,
+.rich-editor br + .courseware-link {
+  margin-top: 24px;
+  padding-top: 16px;
+  border-top: 1px solid #e0e0e0;
+}
+
+/* 确保第一个附件前有分隔线（如果有文本内容） */
+.rich-editor:not(:empty) > .audio-embed:first-of-type,
+.rich-editor:not(:empty) > .courseware-link:first-of-type {
+  margin-top: 24px;
+  padding-top: 16px;
+  border-top: 1px solid #e0e0e0;
 }
 
 .rich-editor:empty:before {
@@ -1756,129 +1941,143 @@ th {
 .rich-editor .audio-embed {
   display: flex !important;
   align-items: center !important;
-  justify-content: space-between !important;
+  justify-content: flex-start !important;
   margin: 12px 0 !important;
   padding: 12px 15px !important;
-  background: #f8f9fa !important;
+  background: #ffffff !important;
   border-radius: 8px !important;
+  border: 2px solid #e0e0e0 !important;
   border-left: 4px solid #3498db !important;
-  gap: 15px !important;
-  min-height: 80px !important;
-  box-shadow: 0 2px 4px rgba(0, 0, 0, 0.05) !important;
+  gap: 10px !important;
+  min-height: 50px !important;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.08) !important;
   transition: all 0.3s !important;
   position: relative !important;
+  flex-wrap: nowrap !important;
+  width: 100% !important;
+  box-sizing: border-box !important;
 }
 
 .rich-editor .audio-embed:hover {
-  box-shadow: 0 4px 8px rgba(0, 0, 0, 0.1);
-  background: #f0f4f8;
+  box-shadow: 0 4px 12px rgba(52, 152, 219, 0.2) !important;
+  border-color: #3498db !important;
+  background: #f8fbff !important;
 }
 
 .rich-editor .audio-embed .audio-content {
   display: flex;
   align-items: center;
-  gap: 15px;
+  gap: 10px;
   flex: 1;
   min-width: 0;
+  flex-wrap: nowrap;
+  overflow: visible;
+  pointer-events: none;
 }
 
-.rich-editor .audio-embed .audio-icon {
-  font-size: 28px;
-  flex-shrink: 0;
-  width: 40px;
-  height: 40px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  background: #e8f4fe;
-  border-radius: 8px;
+.rich-editor .audio-embed .audio-content * {
+  pointer-events: auto;
 }
 
 .rich-editor .audio-embed .audio-info {
+  display: flex;
+  align-items: center;
+  gap: 10px;
   flex: 1;
   min-width: 0;
+  flex-wrap: nowrap;
+  overflow: visible;
 }
 
 .rich-editor .audio-embed audio {
-  width: 100%;
-  max-width: 500px;
-  height: 40px;
+  width: auto;
+  min-width: 120px;
+  max-width: 250px;
+  height: 32px;
+  flex-shrink: 1;
 }
 
 .rich-editor .audio-embed .audio-meta {
-  margin-top: 8px;
   font-size: 12px;
   color: #7f8c8d;
+  white-space: nowrap;
+  flex-shrink: 0;
 }
 
 /* 课件链接样式 */
 .rich-editor .courseware-link {
   display: flex !important;
   align-items: center !important;
-  justify-content: space-between !important;
+  justify-content: flex-start !important;
   margin: 12px 0 !important;
   padding: 12px 15px !important;
-  background: #f8f9fa !important;
+  background: #ffffff !important;
   border-radius: 8px !important;
+  border: 2px solid #e0e0e0 !important;
   border-left: 4px solid #2ecc71 !important;
-  gap: 15px !important;
-  min-height: 70px !important;
-  box-shadow: 0 2px 4px rgba(0, 0, 0, 0.05) !important;
+  gap: 10px !important;
+  min-height: 50px !important;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.08) !important;
   transition: all 0.3s !important;
   position: relative !important;
+  flex-wrap: nowrap !important;
+  width: 100% !important;
+  box-sizing: border-box !important;
 }
 
 .rich-editor .courseware-link:hover {
-  box-shadow: 0 4px 8px rgba(0, 0, 0, 0.1);
-  background: #f0f8f4;
+  box-shadow: 0 4px 12px rgba(46, 204, 113, 0.2) !important;
+  border-color: #2ecc71 !important;
+  background: #f8fff9 !important;
 }
 
 .rich-editor .courseware-link .file-content {
   display: flex;
   align-items: center;
-  gap: 15px;
+  gap: 10px;
   flex: 1;
   min-width: 0;
   text-decoration: none;
   color: #2c3e50;
-}
-
-.rich-editor .courseware-link .file-icon {
-  font-size: 32px;
-  flex-shrink: 0;
-  width: 48px;
-  height: 48px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  background: #e8f8f0;
-  border-radius: 8px;
+  flex-wrap: nowrap;
+  overflow: visible;
+  pointer-events: auto;
 }
 
 .rich-editor .courseware-link .file-info {
+  display: flex;
+  align-items: center;
+  gap: 10px;
   flex: 1;
   min-width: 0;
+  flex-wrap: nowrap;
+  overflow: visible;
 }
 
 .rich-editor .courseware-link .file-name {
   font-weight: bold;
   font-size: 14px;
   color: #2c3e50;
-  word-break: break-all;
-  margin-bottom: 4px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 180px;
+  flex-shrink: 1;
 }
 
 .rich-editor .courseware-link .file-meta {
   font-size: 12px;
   color: #7f8c8d;
+  white-space: nowrap;
+  flex-shrink: 0;
 }
 
 /* 删除按钮样式 */
 .rich-editor .delete-btn {
-  background: #e74c3c !important;
+  background: linear-gradient(135deg, #e74c3c 0%, #c0392b 100%) !important;
   color: white !important;
   border: none !important;
-  border-radius: 6px !important;
+  border-radius: 8px !important;
   width: 32px !important;
   height: 32px !important;
   min-width: 32px !important;
@@ -1887,23 +2086,31 @@ th {
   font-size: 18px !important;
   line-height: 1 !important;
   flex-shrink: 0 !important;
-  transition: all 0.3s !important;
-  opacity: 0.9 !important;
+  transition: all 0.3s ease !important;
+  opacity: 1 !important;
   display: flex !important;
   align-items: center !important;
   justify-content: center !important;
   font-weight: bold !important;
   padding: 0 !important;
-  margin: 0 !important;
+  margin-left: auto !important;
   position: relative !important;
-  z-index: 10 !important;
+  z-index: 1000 !important;
+  box-shadow: 0 2px 6px rgba(231, 76, 60, 0.3) !important;
+  pointer-events: auto !important;
+  user-select: none !important;
 }
 
 .rich-editor .delete-btn:hover {
-  background: #c0392b !important;
-  transform: scale(1.15) !important;
+  background: linear-gradient(135deg, #c0392b 0%, #a93226 100%) !important;
+  transform: scale(1.1) translateY(-1px) !important;
   opacity: 1 !important;
-  box-shadow: 0 2px 8px rgba(231, 76, 60, 0.5) !important;
+  box-shadow: 0 4px 12px rgba(231, 76, 60, 0.5) !important;
+}
+
+.rich-editor .delete-btn:active {
+  transform: scale(1.05) translateY(0) !important;
+  box-shadow: 0 2px 6px rgba(231, 76, 60, 0.4) !important;
 }
 
 .rich-editor .editable-item:hover .delete-btn {
@@ -1915,6 +2122,9 @@ th {
 .rich-editor .courseware-link .delete-btn {
   visibility: visible !important;
   display: flex !important;
+  opacity: 1 !important;
+  position: relative !important;
+  z-index: 100 !important;
 }
 </style>
 

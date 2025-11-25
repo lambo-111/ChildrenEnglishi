@@ -45,16 +45,13 @@ const uploadApi = createUploadInstance(currentApiBaseUrl);
 // 请求拦截器 - 为普通API添加CSRF Token
 api.interceptors.request.use(
   config => {
-    // 优先从sessionStorage读取token（当前标签页专用）
-    let token = sessionStorage.getItem('token');
-    if (!token) {
-      token = localStorage.getItem('token'); // 兼容旧版本
-    }
+    // 只从sessionStorage读取token，确保每个标签页独立会话
+    const token = sessionStorage.getItem('token');
     if (token) {
       config.headers.Authorization = `Bearer ${token}`;
     }
     
-    // 添加CSRF Token（从响应头或localStorage获取）
+    // 添加CSRF Token（从响应头或localStorage获取，CSRF token可以共享）
     const csrfToken = localStorage.getItem('csrfToken');
     if (csrfToken) {
       config.headers['X-CSRF-TOKEN'] = csrfToken;
@@ -72,14 +69,11 @@ api.interceptors.request.use(
 // 为上传API也添加请求拦截器
 uploadApi.interceptors.request.use(
   config => {
-    // 优先从sessionStorage读取token（当前标签页专用）
-    let token = sessionStorage.getItem('token');
-    if (!token) {
-      token = localStorage.getItem('token'); // 兼容旧版本
-    }
-    if (token) {
-      config.headers.Authorization = `Bearer ${token}`;
-    }
+        // 只从sessionStorage读取token，确保每个标签页独立会话
+        const token = sessionStorage.getItem('token');
+        if (token) {
+          config.headers.Authorization = `Bearer ${token}`;
+        }
     
     // 添加CSRF Token
     const csrfToken = localStorage.getItem('csrfToken');
@@ -168,11 +162,9 @@ api.interceptors.response.use(
     }
 
     if (error.response?.status === 401) {
-      // 清除token和用户信息（同时清除sessionStorage和localStorage）
+      // 清除token和用户信息（只清除sessionStorage）
       sessionStorage.removeItem('token');
       sessionStorage.removeItem('user');
-      localStorage.removeItem('token');
-      localStorage.removeItem('user');
       window.location.href = '/';
     }
     return Promise.reject(error);
@@ -443,6 +435,53 @@ export const childEnglishApi = {
     return response;
   },
 
+  async logout() {
+    try {
+      const csrfToken = localStorage.getItem('csrfToken');
+      console.log('发送登出请求，CSRF Token:', csrfToken ? '已设置' : '未设置');
+      
+      // 优先使用 fetch with keepalive，因为它支持自定义请求头（包括 CSRF token）
+      // sendBeacon 不能设置自定义请求头，可能导致 CSRF 验证失败
+      if (fetch && typeof fetch === 'function') {
+        try {
+          const response = await fetch(`${currentApiBaseUrl}/logout`, {
+            method: 'POST',
+            credentials: 'include',
+            keepalive: true, // 确保在页面卸载时也能完成请求
+            headers: {
+              'Content-Type': 'application/json',
+              'X-CSRF-TOKEN': csrfToken || ''
+            },
+            body: JSON.stringify({}) // 空的请求体
+          });
+          console.log('登出请求已发送，状态:', response.status);
+        } catch (fetchError) {
+          console.warn('fetch with keepalive 失败，尝试使用 sendBeacon:', fetchError);
+          // 降级到 sendBeacon
+          if (navigator.sendBeacon) {
+            const formData = new FormData();
+            if (csrfToken) {
+              formData.append('csrfToken', csrfToken);
+            }
+            const sent = navigator.sendBeacon(`${currentApiBaseUrl}/logout`, formData);
+            console.log('sendBeacon 发送结果:', sent ? '成功' : '失败');
+          }
+        }
+      } else if (navigator.sendBeacon) {
+        // 降级方案：使用 sendBeacon
+        const formData = new FormData();
+        if (csrfToken) {
+          formData.append('csrfToken', csrfToken);
+        }
+        const sent = navigator.sendBeacon(`${currentApiBaseUrl}/logout`, formData);
+        console.log('sendBeacon 发送结果:', sent ? '成功' : '失败');
+      }
+    } catch (error) {
+      console.error('登出请求失败:', error);
+      // 即使失败也继续清理本地数据
+    }
+  },
+
   // 获取验证码
   async getCaptcha() {
     const response = await api.get('/api/captcha');
@@ -629,6 +668,18 @@ export const childEnglishApi = {
   // 数据监控相关API
   async getMonitorData() {
     const response = await api.get('/admin/monitor/data');
+    return response;
+  },
+
+  // 获取已审核内容
+  async getReviewedContent() {
+    const response = await api.get('/admin/review/reviewed');
+    return response;
+  },
+
+  // 获取在线用户列表
+  async getOnlineUsers() {
+    const response = await api.get('/admin/online-users');
     return response;
   }
 };

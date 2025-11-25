@@ -14,6 +14,8 @@ import com.childenglish.utils.SecurityAuditLogger;
 import java.util.Map;
 import org.apache.shiro.SecurityUtils;
 import org.apache.shiro.subject.Subject;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.web.bind.annotation.*;
 
@@ -28,6 +30,8 @@ import java.util.stream.Collectors;
 
 @RestController
 public class LoginController {
+    
+    private static final Logger logger = LoggerFactory.getLogger(LoginController.class);
 
     @Autowired
     private SysUserMapper sysUserMapper;
@@ -70,7 +74,7 @@ public class LoginController {
         String userAgent = SecurityAuditLogger.getUserAgent(httpRequest);
         
         try {
-            System.out.println("登录请求: " + request.getUsername());
+            logger.debug("登录请求: {}", request.getUsername());
             
             // 验证验证码（业务逻辑校验，保留）
             if (!captchaController.verifyCaptchaFromSession(session, request.getCaptcha())) {
@@ -80,11 +84,9 @@ public class LoginController {
 
             // 从数据库查找用户（包含角色信息）
             SysUser user = sysUserMapper.findByUsername(request.getUsername());
-            System.out.println("查询到的用户: " + (user != null ? user.getUsername() : "null"));
-            System.out.println("用户角色: " + (user != null ? user.getRole() : "null"));
 
             if (user == null) {
-                System.out.println("登录失败: 用户不存在");
+                logger.debug("登录失败: 用户不存在 - {}", request.getUsername());
                 // 记录登录失败日志
                 SecurityAuditLogger.logLogin(request.getUsername(), false, ipAddress, userAgent);
                 return R.error("用户名或密码错误");
@@ -106,7 +108,7 @@ public class LoginController {
                     String encodedPassword = PasswordEncoderUtil.encode(rawPassword);
                     user.setPassword(encodedPassword);
                     sysUserMapper.updatePassword(user.getId(), encodedPassword);
-                    System.out.println("密码已自动升级为BCrypt格式");
+                    logger.info("密码已自动升级为BCrypt格式: {}", user.getUsername());
                 }
             }
 
@@ -129,22 +131,21 @@ public class LoginController {
                 int sessionCount = onlineUserService.getUserSessionCount(user.getId());
                 data.put("sessionCount", sessionCount);
 
-                System.out.println("登录成功: " + user.getUsername() + " - 角色: " + user.getRole() + 
-                    " - 当前会话数: " + sessionCount);
+                logger.info("登录成功: {} - 角色: {} - 当前会话数: {}", 
+                    user.getUsername(), user.getRole(), sessionCount);
                 
                 // 记录登录成功日志
                 SecurityAuditLogger.logLogin(user.getUsername(), true, ipAddress, userAgent);
                 
                 return R.ok("登录成功").data(data);
             } else {
-                System.out.println("登录失败: 用户名或密码错误");
+                logger.debug("登录失败: 用户名或密码错误 - {}", request.getUsername());
                 // 记录登录失败日志
                 SecurityAuditLogger.logLogin(request.getUsername(), false, ipAddress, userAgent);
                 return R.error("用户名或密码错误");
             }
         } catch (Exception e) {
-            System.out.println("登录异常: " + e.getMessage());
-            e.printStackTrace();
+            logger.error("登录异常: {}", e.getMessage(), e);
             // 记录登录异常日志
             SecurityAuditLogger.logLogin(request.getUsername(), false, ipAddress, userAgent);
             return R.error("登录失败: " + e.getMessage());
@@ -248,11 +249,68 @@ public class LoginController {
     public R logout(HttpServletRequest httpRequest, HttpSession session) {
         try {
             String sessionId = session.getId();
-            onlineUserService.recordUserLogout(sessionId);
+            logger.info("收到登出请求，会话ID: {}", sessionId);
+            
+            // 在会话失效之前，先获取当前登录用户信息
+            Long currentUserId = null;
+            String currentUsername = null;
+            
+            // 方法1：尝试从Shiro Session获取
+            try {
+                Subject subject = SecurityUtils.getSubject();
+                logger.debug("Shiro Subject状态: isAuthenticated={}", subject.isAuthenticated());
+                if (subject.isAuthenticated()) {
+                    Object principal = subject.getPrincipal();
+                    logger.debug("Shiro Principal类型: {}", principal != null ? principal.getClass().getName() : "null");
+                    if (principal instanceof SysUser) {
+                        SysUser currentUser = (SysUser) principal;
+                        currentUserId = currentUser.getId();
+                        currentUsername = currentUser.getUsername();
+                        logger.info("从Shiro Session获取当前登录用户ID: {} ({})", currentUserId, currentUsername);
+                    } else {
+                        logger.warn("Shiro Principal不是SysUser类型: {}", principal);
+                    }
+                } else {
+                    logger.warn("Shiro Subject未认证");
+                }
+            } catch (Exception e) {
+                logger.warn("从Shiro Session获取用户失败: {}", e.getMessage(), e);
+            }
+            
+            // 方法2：如果Shiro Session获取失败，尝试从Redis查找当前sessionId对应的最新用户
+            if (currentUserId == null) {
+                try {
+                    Map<String, Object> latestSession = onlineUserService.getLatestSessionBySessionId(sessionId);
+                    if (latestSession != null) {
+                        Object userIdObj = latestSession.get("userId");
+                        if (userIdObj != null) {
+                            currentUserId = ((Number) userIdObj).longValue();
+                            currentUsername = (String) latestSession.get("username");
+                            logger.info("从Redis查找当前sessionId对应的用户ID: {} ({})", currentUserId, currentUsername);
+                        }
+                    }
+                } catch (Exception e) {
+                    logger.warn("从Redis查找用户失败: {}", e.getMessage());
+                }
+            }
+            
+            // 记录用户登出（清理Redis中的会话数据和在线状态）
+            // 如果知道当前用户ID，只清理该用户的会话；否则清理所有使用该sessionId的用户会话
+            if (currentUserId != null) {
+                logger.info("清理用户 {} ({}) 的会话: {}", currentUserId, currentUsername, sessionId);
+                onlineUserService.recordUserLogout(currentUserId, sessionId);
+            } else {
+                logger.warn("无法确定当前用户ID，将清理所有使用该sessionId的用户会话: {}", sessionId);
+                onlineUserService.recordUserLogout(sessionId);
+            }
+            
+            // 使会话失效
             session.invalidate();
+            
+            logger.info("登出成功，已清理会话和在线状态，会话ID: {}", sessionId);
             return R.ok("登出成功");
         } catch (Exception e) {
-            System.err.println("登出失败: " + e.getMessage());
+            logger.error("登出失败: {}", e.getMessage(), e);
             return R.error("登出失败: " + e.getMessage());
         }
     }
@@ -329,7 +387,7 @@ public class LoginController {
                 return R.error("无法确定用户ID");
             }
 
-            System.out.println("获取用户权限，用户ID: " + targetUserId);
+            logger.debug("获取用户权限，用户ID: {}", targetUserId);
 
             // 从数据库查询用户权限
             List<SysRolePermission> permissions = sysRolePermissionMapper.findByUserId(targetUserId);
@@ -342,13 +400,12 @@ public class LoginController {
             data.put("permissions", permissionCodes);
             data.put("userId", targetUserId);
 
-            System.out.println("用户 " + targetUserId + " 的权限: " + permissionCodes);
+            logger.debug("用户 {} 的权限: {}", targetUserId, permissionCodes);
 
             return R.ok("获取权限成功").data(data);
 
         } catch (Exception e) {
-            System.err.println("获取用户权限失败: " + e.getMessage());
-            e.printStackTrace();
+            logger.error("获取用户权限失败: {}", e.getMessage(), e);
             return R.error("获取权限失败: " + e.getMessage());
         }
     }

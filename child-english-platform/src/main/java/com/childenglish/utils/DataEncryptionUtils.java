@@ -115,15 +115,43 @@ public class DataEncryptionUtils {
 
     /**
      * 解密敏感字段
+     * 如果字段未加密（明文），直接返回原值
      */
     public static String decryptSensitiveField(String encryptedField) {
         if (encryptedField == null || encryptedField.isEmpty()) {
             return encryptedField;
         }
         try {
-            return decrypt(encryptedField);
+            // 首先检查是否是有效的Base64编码（加密数据应该是Base64格式）
+            // Base64编码只包含 A-Z, a-z, 0-9, +, /, = 字符
+            String base64Pattern = "^[A-Za-z0-9+/]*={0,2}$";
+            if (!encryptedField.matches(base64Pattern)) {
+                // 不是Base64格式，可能是明文，直接返回
+                logger.debug("字段不是Base64格式，可能是明文: {}", encryptedField.substring(0, Math.min(10, encryptedField.length())) + "...");
+                return encryptedField;
+            }
+            
+            // 直接进行解密操作，以便捕获具体的加密异常
+            SecretKeySpec secretKey = getSecretKey();
+            Cipher cipher = Cipher.getInstance(TRANSFORMATION);
+            cipher.init(Cipher.DECRYPT_MODE, secretKey);
+            byte[] decryptedBytes = cipher.doFinal(Base64.getDecoder().decode(encryptedField));
+            return new String(decryptedBytes, StandardCharsets.UTF_8);
+        } catch (IllegalArgumentException e) {
+            // Base64解码失败，可能是明文
+            logger.debug("Base64解码失败，可能是明文: {}", e.getMessage());
+            return encryptedField;
+        } catch (javax.crypto.IllegalBlockSizeException e) {
+            // 数据块大小不正确，可能是明文或未正确加密
+            logger.debug("解密数据块大小不正确，可能是明文: {}", e.getMessage());
+            return encryptedField;
+        } catch (javax.crypto.BadPaddingException e) {
+            // 填充错误，可能是明文或密钥不匹配
+            logger.debug("解密填充错误，可能是明文: {}", e.getMessage());
+            return encryptedField;
         } catch (Exception e) {
-            logger.warn("解密敏感字段失败，可能未加密: {}", encryptedField);
+            // 其他解密错误，可能是明文或格式不正确
+            logger.debug("解密敏感字段失败，可能未加密: {}", e.getMessage());
             return encryptedField; // 如果解密失败，返回原值（可能是未加密的数据）
         }
     }

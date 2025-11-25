@@ -109,7 +109,7 @@ public class FileStorageService {
         Path uploadPath = Paths.get(uploadDir);
         if (!Files.exists(uploadPath)) {
             Files.createDirectories(uploadPath);
-            logger.info("创建上传目录: {}", uploadPath.toAbsolutePath());
+            logger.debug("创建上传目录: {}", uploadPath.toAbsolutePath());
         }
 
         // 初始化元数据文件路径
@@ -152,7 +152,7 @@ public class FileStorageService {
             logger.debug("文件名映射验证成功: {} -> {}", fileName, verifyOriginalName);
         }
 
-        logger.info("文件保存成功: {} -> {}, 大小: {} bytes, 保存后验证: {} bytes", 
+        logger.debug("文件保存成功: {} -> {}, 大小: {} bytes, 保存后验证: {} bytes", 
                 originalFileName, fileName, fileBytes.length, savedFileSize);
         
         // 如果指定了文件类型，保存到数据库
@@ -252,7 +252,7 @@ public class FileStorageService {
                             objectMapper.getTypeFactory().constructMapType(Map.class, String.class, String.class));
                     // 更新内存缓存
                     fileNameMapping.putAll(metadata);
-                    logger.info("加载文件名映射成功，共 {} 条记录", metadata.size());
+                    logger.debug("加载文件名映射成功，共 {} 条记录", metadata.size());
                     return metadata;
                 } else {
                     logger.warn("文件名映射文件为空");
@@ -307,7 +307,7 @@ public class FileStorageService {
         }
 
         long fileSize = Files.size(filePath);
-        logger.info("加载文件: {}, 路径: {}, 大小: {} bytes", fileName, filePath.toAbsolutePath(), fileSize);
+        logger.debug("加载文件: {}, 路径: {}, 大小: {} bytes", fileName, filePath.toAbsolutePath(), fileSize);
         
         if (fileSize == 0) {
             logger.warn("文件大小为0: {}", fileName);
@@ -315,7 +315,7 @@ public class FileStorageService {
         }
         
         byte[] fileData = Files.readAllBytes(filePath);
-        logger.info("文件加载成功: {}, 读取大小: {} bytes", fileName, fileData.length);
+        logger.debug("文件加载成功: {}, 读取大小: {} bytes", fileName, fileData.length);
         
         if (fileData.length == 0) {
             logger.error("读取的文件数据为空: {}", fileName);
@@ -759,7 +759,7 @@ public class FileStorageService {
                     // 使用fileName作为key，因为这是唯一标识
                     dbFileMap.put(fileInfo.getFileName(), fileMap);
                 }
-                logger.info("从数据库获取文件列表，共 {} 个文件", dbFileMap.size());
+                logger.debug("从数据库获取文件列表，共 {} 个文件", dbFileMap.size());
             }
         } catch (Exception e) {
             logger.warn("从数据库读取文件列表失败，将只使用文件系统数据: {}", e.getMessage());
@@ -945,7 +945,7 @@ public class FileStorageService {
             return timeB.compareTo(timeA);
         });
         
-        logger.info("合并后的文件列表，共 {} 个文件（类型筛选: {}）", mergedFileList.size(), type);
+        logger.debug("合并后的文件列表，共 {} 个文件（类型筛选: {}）", mergedFileList.size(), type);
         return mergedFileList;
     }
 
@@ -955,7 +955,7 @@ public class FileStorageService {
     public List<Map<String, Object>> getFileListFromFileSystem(String type) throws IOException {
         List<Map<String, Object>> fileList = new java.util.ArrayList<>();
         
-        logger.info("开始从文件系统获取文件列表，上传目录: {}, 类型筛选: {}", uploadDir, type);
+        logger.debug("开始从文件系统获取文件列表，上传目录: {}, 类型筛选: {}", uploadDir, type);
         
         try {
             Path uploadPath = Paths.get(uploadDir);
@@ -964,7 +964,7 @@ public class FileStorageService {
                 return fileList;
             }
             
-            logger.info("上传目录存在: {}", uploadPath.toAbsolutePath());
+            logger.debug("上传目录存在: {}", uploadPath.toAbsolutePath());
 
             // 排除元数据文件
             final String metadataFileName = ".file-metadata.json";
@@ -973,7 +973,7 @@ public class FileStorageService {
                 long totalFiles = files.filter(Files::isRegularFile)
                     .filter(path -> !path.getFileName().toString().equals(metadataFileName))
                     .count();
-                logger.info("上传目录中共有 {} 个文件（已排除元数据文件）", totalFiles);
+                logger.debug("上传目录中共有 {} 个文件（已排除元数据文件）", totalFiles);
             }
             
             try (Stream<Path> files = Files.list(uploadPath)) {
@@ -1039,7 +1039,7 @@ public class FileStorageService {
                             }
                             fileInfo.put("extension", fileExtension);
                             
-                            logger.info("添加文件到列表: fileName={}, originalName={}, extension={}, type={}, size={}", 
+                            logger.debug("添加文件到列表: fileName={}, originalName={}, extension={}, type={}, size={}", 
                                 fileName, originalName, fileExtension, fileInfo.get("type"), fileInfo.get("size"));
                             
                             try {
@@ -1066,12 +1066,7 @@ public class FileStorageService {
             return timeB.compareTo(timeA);
         });
 
-        logger.info("文件列表获取完成，共 {} 个文件（类型筛选: {}）", fileList.size(), type);
-        if (fileList.size() > 0) {
-            logger.info("文件列表: {}", fileList.stream()
-                .map(f -> f.get("fileName") + "(" + f.get("extension") + ")")
-                .collect(java.util.stream.Collectors.joining(", ")));
-        }
+        logger.debug("文件列表获取完成，共 {} 个文件（类型筛选: {}）", fileList.size(), type);
 
         return fileList;
     }

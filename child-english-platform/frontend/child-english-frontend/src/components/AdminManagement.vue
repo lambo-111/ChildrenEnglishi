@@ -444,6 +444,12 @@
           >
             📚 绘本审核
           </button>
+          <button 
+            :class="['filter-btn', { active: reviewType === 'audio' }]"
+            @click="reviewType = 'audio'"
+          >
+            🎵 音频审核
+          </button>
         </div>
       </div>
 
@@ -487,6 +493,26 @@
             <p>暂无待审核内容</p>
           </div>
         </div>
+
+        <div v-if="reviewType === 'audio'" class="content-list">
+          <div class="content-card" v-for="item in pendingReviewItems" :key="item.id">
+            <div class="content-header">
+              <h3>{{ item.displayName || item.name || item.originalName || item.fileName }}</h3>
+              <span class="content-meta">
+                大小: {{ formatFileSize(item.size) }} | 上传时间: {{ formatDate(item.uploadTime) }} | 
+                上传者: {{ item.uploader || '未知' }}
+              </span>
+            </div>
+            <div class="content-actions">
+              <button class="btn-secondary" @click="previewItem(item)">👁️ 预览</button>
+              <button class="btn-success" @click="approveItem(item)">✅ 通过</button>
+              <button class="btn-danger" @click="rejectItem(item)">❌ 拒绝</button>
+            </div>
+          </div>
+          <div v-if="pendingReviewItems.length === 0 && !loadingReview" class="empty-state">
+            <p>暂无待审核内容</p>
+          </div>
+        </div>
       </div>
     </div>
 
@@ -498,7 +524,7 @@
       </div>
 
       <div class="monitor-grid">
-        <div class="stat-card">
+        <div class="stat-card clickable" @click="goToUserManagement" title="点击跳转到用户管理">
           <div class="stat-icon">👥</div>
           <div class="stat-info">
             <h4>用户总数</h4>
@@ -519,21 +545,28 @@
             <p class="stat-value">{{ monitorData.totalPicturebooks || 0 }}</p>
           </div>
         </div>
-        <div class="stat-card">
+        <div class="stat-card clickable" @click="viewFiles('audio')" title="点击查看音频列表">
+          <div class="stat-icon">🎵</div>
+          <div class="stat-info">
+            <h4>音频总数</h4>
+            <p class="stat-value">{{ monitorData.totalAudios || 0 }}</p>
+          </div>
+        </div>
+        <div class="stat-card clickable" @click="viewReviewedContent" title="点击查看已审核内容详情">
           <div class="stat-icon">✅</div>
           <div class="stat-info">
             <h4>已审核内容</h4>
             <p class="stat-value">{{ monitorData.approvedContent || 0 }}</p>
           </div>
         </div>
-        <div class="stat-card">
+        <div class="stat-card clickable" @click="goToContentReview" title="点击跳转到内容审核">
           <div class="stat-icon">⏳</div>
           <div class="stat-info">
             <h4>待审核内容</h4>
             <p class="stat-value">{{ monitorData.pendingReview || 0 }}</p>
           </div>
         </div>
-        <div class="stat-card">
+        <div class="stat-card clickable" @click="viewOnlineUsers" title="点击查看在线用户详情">
           <div class="stat-icon">🌐</div>
           <div class="stat-info">
             <h4>在线用户</h4>
@@ -620,9 +653,9 @@
       <div class="custom-dialog file-list-dialog" @click.stop>
         <div class="dialog-header">
           <div class="dialog-icon info">
-            <span>{{ currentFileType === 'courseware' ? '📄' : '📚' }}</span>
+            <span>{{ currentFileType === 'courseware' ? '📄' : currentFileType === 'picturebook' ? '📚' : '🎵' }}</span>
           </div>
-          <h3 class="dialog-title">{{ currentFileType === 'courseware' ? '课件列表' : '绘本列表' }}</h3>
+          <h3 class="dialog-title">{{ currentFileType === 'courseware' ? '课件列表' : currentFileType === 'picturebook' ? '绘本列表' : '音频列表' }}</h3>
           <button class="dialog-close" @click="closeFileListDialog">×</button>
         </div>
         <div class="dialog-body file-list-body">
@@ -630,7 +663,7 @@
             <p>加载中...</p>
           </div>
           <div v-else-if="fileList.length === 0" class="empty-state">
-            <p>暂无{{ currentFileType === 'courseware' ? '课件' : '绘本' }}</p>
+            <p>暂无{{ currentFileType === 'courseware' ? '课件' : currentFileType === 'picturebook' ? '绘本' : '音频' }}</p>
           </div>
           <div v-else class="file-list">
             <div v-for="file in fileList" :key="file.fileName || file.id" class="file-item" @click.stop>
@@ -693,6 +726,90 @@
           >
             {{ inputDialogConfig.confirmText }}
           </button>
+        </div>
+      </div>
+    </div>
+
+    <!-- 已审核内容对话框 -->
+    <div v-if="showReviewedContentDialog" class="custom-dialog-overlay file-list-overlay" @click="closeReviewedContentDialog">
+      <div class="custom-dialog file-list-dialog" @click.stop style="max-width: 800px; max-height: 80vh;">
+        <div class="dialog-header">
+          <div class="dialog-icon info">
+            <span>✅</span>
+          </div>
+          <h3 class="dialog-title">已审核内容</h3>
+          <button class="dialog-close" @click="closeReviewedContentDialog">×</button>
+        </div>
+        <div class="dialog-body file-list-body">
+          <div v-if="loadingReviewedContent" class="loading-state">
+            <p>加载中...</p>
+          </div>
+          <div v-else-if="reviewedContentList.length === 0" class="empty-state">
+            <p>暂无已审核内容</p>
+          </div>
+          <div v-else class="file-list">
+            <div v-for="file in reviewedContentList" :key="file.id || file.fileName" class="file-item" @click.stop>
+              <div class="file-info">
+                <h4 class="file-name">{{ file.displayName || file.originalName || file.fileName }}</h4>
+                <div class="file-meta">
+                  <span>类型: {{ file.fileType === 'courseware' ? '课件' : file.fileType === 'picturebook' ? '绘本' : file.fileType === 'audio' ? '音频' : file.fileType }}</span>
+                  <span>大小: {{ formatFileSize(file.size) }}</span>
+                  <span>上传时间: {{ formatDate(file.uploadTime) }}</span>
+                  <span v-if="file.uploadUser">上传用户: {{ file.uploadUser }}</span>
+                  <span class="review-status" :class="getReviewStatusClass(file.reviewStatus)">
+                    {{ getReviewStatusText(file.reviewStatus) }}
+                  </span>
+                  <span v-if="file.reviewer">审核人: {{ file.reviewer }}</span>
+                  <span v-if="file.reviewTime">审核时间: {{ formatDate(file.reviewTime) }}</span>
+                  <span v-if="file.reviewReason && file.reviewStatus === 2" class="review-reason">
+                    拒绝原因: {{ file.reviewReason }}
+                  </span>
+                </div>
+              </div>
+              <div class="file-actions">
+                <button class="btn-secondary" @click.stop="previewFile(file)">
+                  👁️ 预览
+                </button>
+                <button class="btn-secondary" @click.stop="downloadFile(file)">
+                  ⬇️ 下载
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- 在线用户对话框 -->
+    <div v-if="showOnlineUsersDialog" class="custom-dialog-overlay file-list-overlay" @click="closeOnlineUsersDialog">
+      <div class="custom-dialog file-list-dialog" @click.stop style="max-width: 700px; max-height: 80vh;">
+        <div class="dialog-header">
+          <div class="dialog-icon info">
+            <span>🌐</span>
+          </div>
+          <h3 class="dialog-title">在线用户</h3>
+          <button class="dialog-close" @click="closeOnlineUsersDialog">×</button>
+        </div>
+        <div class="dialog-body file-list-body">
+          <div v-if="loadingOnlineUsers" class="loading-state">
+            <p>加载中...</p>
+          </div>
+          <div v-else-if="onlineUsersList.length === 0" class="empty-state">
+            <p>暂无在线用户</p>
+          </div>
+          <div v-else class="online-users-list">
+            <div v-for="user in onlineUsersList" :key="user.sessionId || user.userId" class="online-user-item" @click.stop>
+              <div class="user-info">
+                <h4 class="user-name">{{ user.nickname || user.username }}</h4>
+                <div class="user-meta">
+                  <span>账户: {{ user.username }}</span>
+                  <span class="role-badge" :class="user.role">{{ getRoleName(user.role) }}</span>
+                  <span v-if="user.loginTime">登录时间: {{ formatDate(user.loginTime) }}</span>
+                  <span v-if="user.ipAddress">IP: {{ user.ipAddress }}</span>
+                </div>
+              </div>
+            </div>
+          </div>
         </div>
       </div>
     </div>
@@ -787,6 +904,7 @@ export default {
         totalUsers: 0,
         totalCoursewares: 0,
         totalPicturebooks: 0,
+        totalAudios: 0,
         approvedContent: 0,
         pendingReview: 0,
         rejectedContent: 0,
@@ -815,9 +933,17 @@ export default {
       },
       // 文件列表对话框相关
       showFileListDialog: false,
-      currentFileType: 'courseware', // 'courseware' 或 'picturebook'
+      currentFileType: 'courseware', // 'courseware'、'picturebook' 或 'audio'
       fileList: [],
-      loadingFiles: false
+      loadingFiles: false,
+      // 已审核内容对话框相关
+      showReviewedContentDialog: false,
+      reviewedContentList: [],
+      loadingReviewedContent: false,
+      // 在线用户对话框相关
+      showOnlineUsersDialog: false,
+      onlineUsersList: [],
+      loadingOnlineUsers: false
     };
   },
   watch: {
@@ -1838,6 +1964,7 @@ export default {
         totalUsers: this.users.length,
         totalCoursewares: 0,
         totalPicturebooks: 0,
+        totalAudios: 0,
         approvedContent: 0,
         pendingReview: this.pendingReviewItems.length,
         rejectedContent: 0,
@@ -1933,6 +2060,70 @@ export default {
       if (this.inputDialogConfig.confirmCallback) {
         this.inputDialogConfig.confirmCallback(null);
       }
+    },
+
+    // 跳转到用户管理
+    goToUserManagement() {
+      this.activeTab = 'users';
+    },
+
+    // 跳转到内容审核
+    goToContentReview() {
+      this.activeTab = 'review';
+    },
+
+    // 查看已审核内容
+    async viewReviewedContent() {
+      this.showReviewedContentDialog = true;
+      this.loadingReviewedContent = true;
+      try {
+        const response = await childEnglishApi.getReviewedContent();
+        if (response.code === 200) {
+          this.reviewedContentList = response.data.items || [];
+        } else {
+          this.showSuccess('加载已审核内容失败: ' + response.message, 'error');
+          this.reviewedContentList = [];
+        }
+      } catch (error) {
+        console.error('加载已审核内容失败:', error);
+        this.showSuccess('加载已审核内容失败: ' + error.message, 'error');
+        this.reviewedContentList = [];
+      } finally {
+        this.loadingReviewedContent = false;
+      }
+    },
+
+    // 关闭已审核内容对话框
+    closeReviewedContentDialog() {
+      this.showReviewedContentDialog = false;
+      this.reviewedContentList = [];
+    },
+
+    // 查看在线用户
+    async viewOnlineUsers() {
+      this.showOnlineUsersDialog = true;
+      this.loadingOnlineUsers = true;
+      try {
+        const response = await childEnglishApi.getOnlineUsers();
+        if (response.code === 200) {
+          this.onlineUsersList = response.data.onlineUsers || [];
+        } else {
+          this.showSuccess('加载在线用户失败: ' + response.message, 'error');
+          this.onlineUsersList = [];
+        }
+      } catch (error) {
+        console.error('加载在线用户失败:', error);
+        this.showSuccess('加载在线用户失败: ' + error.message, 'error');
+        this.onlineUsersList = [];
+      } finally {
+        this.loadingOnlineUsers = false;
+      }
+    },
+
+    // 关闭在线用户对话框
+    closeOnlineUsersDialog() {
+      this.showOnlineUsersDialog = false;
+      this.onlineUsersList = [];
     }
   }
 };
@@ -3729,5 +3920,50 @@ h2 {
   padding: 40px;
   color: #7f8c8d;
   font-size: 16px;
+}
+
+.online-users-list {
+  display: flex;
+  flex-direction: column;
+  gap: 15px;
+}
+
+.online-user-item {
+  padding: 15px;
+  background: #f8f9fa;
+  border-radius: 8px;
+  border-left: 4px solid #667eea;
+  transition: all 0.3s ease;
+}
+
+.online-user-item:hover {
+  background: #e9ecef;
+  transform: translateX(5px);
+}
+
+.user-name {
+  margin: 0 0 8px 0;
+  color: #2c3e50;
+  font-size: 16px;
+}
+
+.user-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  font-size: 14px;
+  color: #7f8c8d;
+  align-items: center;
+}
+
+.review-reason {
+  color: #e74c3c;
+  font-weight: bold;
+  display: block;
+  margin-top: 5px;
+  padding: 8px;
+  background: #fff5f5;
+  border-radius: 6px;
+  border-left: 3px solid #e74c3c;
 }
 </style>
