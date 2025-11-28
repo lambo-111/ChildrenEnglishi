@@ -549,6 +549,22 @@ export const childEnglishApi = {
     return response;
   },
 
+  // 绘本阅读相关API
+  async getRecommendedBooks() {
+    const response = await api.get('/learning/reading/books');
+    return response;
+  },
+
+  async getBookDetail(bookId) {
+    const response = await api.get(`/learning/reading/books/${bookId}`);
+    return response;
+  },
+
+  async updateReadingProgress(data) {
+    const response = await api.post('/learning/reading/progress', data);
+    return response;
+  },
+
   async getGameLevels() {
     const response = await api.get('/learning/game/levels');
     return response;
@@ -680,6 +696,16 @@ export const childEnglishApi = {
   // 获取在线用户列表
   async getOnlineUsers() {
     const response = await api.get('/admin/online-users');
+    return response;
+  },
+
+  // 发音评测相关API
+  async evaluatePronunciation(text, audioFile) {
+    const formData = new FormData();
+    formData.append('text', text);
+    formData.append('audio', audioFile);
+
+    const response = await uploadApi.post('/speech/evaluate', formData);
     return response;
   }
 };

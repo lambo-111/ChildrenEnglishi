@@ -187,6 +187,49 @@ CREATE TABLE IF NOT EXISTS `notification` (
   KEY `idx_create_time` (`create_time`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='通知/消息表';
 
+-- 绘本库表
+CREATE TABLE IF NOT EXISTS `picture_book` (
+  `book_id` bigint NOT NULL AUTO_INCREMENT COMMENT '绘本ID',
+  `title` varchar(200) NOT NULL COMMENT '绘本标题',
+  `author` varchar(100) DEFAULT NULL COMMENT '作者',
+  `cover_url` varchar(500) DEFAULT NULL COMMENT '封面图片URL',
+  `difficulty` varchar(20) NOT NULL COMMENT '难度等级：easy（简单）、medium（中等）、hard（困难）',
+  `age_min` int DEFAULT 3 COMMENT '适合最小年龄',
+  `age_max` int DEFAULT 10 COMMENT '适合最大年龄',
+  `grade_level` varchar(50) DEFAULT NULL COMMENT '适合年级：preschool（学前）、primary（小学低年级）、intermediate（小学中年级）、advanced（小学高年级）',
+  `class_category` varchar(20) DEFAULT NULL COMMENT '适合班级类别：启蒙、基础、进阶、提高',
+  `description` text COMMENT '绘本描述',
+  `total_pages` int DEFAULT 0 COMMENT '总页数',
+  `content` text COMMENT '绘本内容（JSON格式存储页面信息）',
+  `status` char(1) DEFAULT '0' COMMENT '状态：0=正常, 1=停用',
+  `create_time` datetime DEFAULT CURRENT_TIMESTAMP COMMENT '创建时间',
+  `update_time` datetime DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP COMMENT '更新时间',
+  PRIMARY KEY (`book_id`),
+  KEY `idx_difficulty` (`difficulty`),
+  KEY `idx_age_range` (`age_min`, `age_max`),
+  KEY `idx_grade_level` (`grade_level`),
+  KEY `idx_class_category` (`class_category`),
+  KEY `idx_status` (`status`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='绘本库表';
+
+-- 学生阅读进度表
+CREATE TABLE IF NOT EXISTS `student_reading_progress` (
+  `id` bigint NOT NULL AUTO_INCREMENT COMMENT 'ID',
+  `student_id` bigint NOT NULL COMMENT '学生ID',
+  `book_id` bigint NOT NULL COMMENT '绘本ID',
+  `progress` int DEFAULT 0 COMMENT '阅读进度（0-100）',
+  `current_page` int DEFAULT 0 COMMENT '当前阅读页数',
+  `read_count` int DEFAULT 0 COMMENT '阅读次数',
+  `last_read_time` datetime DEFAULT NULL COMMENT '最后阅读时间',
+  `create_time` datetime DEFAULT CURRENT_TIMESTAMP COMMENT '创建时间',
+  `update_time` datetime DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP COMMENT '更新时间',
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uk_student_book` (`student_id`, `book_id`),
+  KEY `idx_student_id` (`student_id`),
+  KEY `idx_book_id` (`book_id`),
+  KEY `idx_last_read_time` (`last_read_time`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='学生阅读进度表';
+
 -- ============================================
 -- 第四部分：初始化基础数据
 -- ============================================
@@ -541,6 +584,31 @@ SET `status` = COALESCE(`status`, '0'),
     `relation_type` = COALESCE(`relation_type`, 'parent'),
     `update_time` = NOW()
 WHERE (`status` IS NULL OR `relation_type` IS NULL);
+
+-- ============================================
+-- 第九部分：绘本库数据初始化
+-- ============================================
+
+-- 插入示例绘本数据（使用不同颜色和主题的封面图片）
+INSERT INTO `picture_book` (title, author, cover_url, difficulty, age_min, age_max, grade_level, class_category, description, total_pages, content, status, create_time, update_time) VALUES
+-- 简单难度绘本（适合3-4岁，启蒙班）
+('The Very Hungry Caterpillar', 'Eric Carle', 'https://picsum.photos/seed/caterpillar/200/300', 'easy', 3, 4, 'preschool', '启蒙', '经典绘本，讲述毛毛虫变成蝴蝶的故事', 20, '[]', '0', NOW(), NOW()),
+('Brown Bear, Brown Bear', 'Bill Martin Jr.', 'https://picsum.photos/seed/brownbear/200/300', 'easy', 3, 4, 'preschool', '启蒙', '颜色和动物认知绘本', 15, '[]', '0', NOW(), NOW()),
+('Goodnight Moon', 'Margaret Wise Brown', 'https://picsum.photos/seed/moon/200/300', 'easy', 3, 4, 'preschool', '启蒙', '睡前故事绘本', 12, '[]', '0', NOW(), NOW()),
+('Green Eggs and Ham', 'Dr. Seuss', 'https://picsum.photos/seed/greeneggs/200/300', 'easy', 3, 5, 'preschool', '启蒙', '有趣的韵律绘本', 18, '[]', '0', NOW(), NOW()),
+
+-- 简单难度绘本（适合5-6岁，基础班）
+('The Cat in the Hat', 'Dr. Seuss', 'https://picsum.photos/seed/catinthehat/200/300', 'easy', 5, 6, 'primary', '基础', '经典故事绘本', 25, '[]', '0', NOW(), NOW()),
+('Where the Wild Things Are', 'Maurice Sendak', 'https://picsum.photos/seed/wildthings/200/300', 'medium', 5, 6, 'primary', '基础', '想象力丰富的故事', 30, '[]', '0', NOW(), NOW()),
+
+-- 中等难度绘本（适合7-8岁，进阶班）
+('Charlotte''s Web', 'E.B. White', 'https://picsum.photos/seed/charlotte/200/300', 'medium', 7, 8, 'intermediate', '进阶', '友谊主题的长篇故事', 40, '[]', '0', NOW(), NOW()),
+('The Magic Tree House', 'Mary Pope Osborne', 'https://picsum.photos/seed/treehouse/200/300', 'medium', 7, 8, 'intermediate', '进阶', '冒险故事系列', 35, '[]', '0', NOW(), NOW()),
+
+-- 困难难度绘本（适合9-10岁，提高班）
+('Harry Potter and the Philosopher''s Stone', 'J.K. Rowling', 'https://picsum.photos/seed/harrypotter/200/300', 'hard', 9, 10, 'advanced', '提高', '魔法冒险故事', 50, '[]', '0', NOW(), NOW()),
+('The Chronicles of Narnia', 'C.S. Lewis', 'https://picsum.photos/seed/narnia/200/300', 'hard', 9, 10, 'advanced', '提高', '奇幻冒险故事', 45, '[]', '0', NOW(), NOW())
+ON DUPLICATE KEY UPDATE title = VALUES(title), difficulty = VALUES(difficulty), cover_url = VALUES(cover_url);
 
 -- ============================================
 -- 初始化完成
