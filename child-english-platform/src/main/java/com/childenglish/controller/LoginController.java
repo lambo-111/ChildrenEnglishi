@@ -2,8 +2,12 @@ package com.childenglish.controller;
 
 import com.childenglish.entity.SysUser;
 import com.childenglish.entity.SysRolePermission;
+import com.childenglish.entity.SysClass;
+import com.childenglish.entity.SysStudentClass;
 import com.childenglish.mapper.SysUserMapper;
 import com.childenglish.mapper.SysRolePermissionMapper;
+import com.childenglish.mapper.SysClassMapper;
+import com.childenglish.mapper.SysStudentClassMapper;
 import com.childenglish.controller.CaptchaController;
 import com.childenglish.service.OnlineUserService;
 import com.childenglish.utils.DataEncryptionUtils;
@@ -47,6 +51,12 @@ public class LoginController {
 
     @Autowired
     private OnlineUserService onlineUserService;
+
+    @Autowired
+    private SysStudentClassMapper sysStudentClassMapper;
+
+    @Autowired
+    private SysClassMapper sysClassMapper;
 
     /**
      * 处理GET请求到/login端点（用于直接访问时提供提示）
@@ -183,6 +193,33 @@ public class LoginController {
         userMap.put("role", user.getRole());
         userMap.put("userType", user.getUserType());
         userMap.put("createdTime", user.getCreatedTime());
+        
+        // 如果是学生（user_type='02'），添加班级信息
+        if ("02".equals(user.getUserType())) {
+            try {
+                List<SysStudentClass> studentClasses = sysStudentClassMapper.findByStudentId(user.getId());
+                if (studentClasses != null && !studentClasses.isEmpty()) {
+                    SysStudentClass studentClass = studentClasses.get(0);
+                    Long classId = studentClass.getClassId();
+                    userMap.put("classId", classId);
+                    
+                    // 获取班级名称
+                    SysClass classInfo = sysClassMapper.findById(classId);
+                    if (classInfo != null) {
+                        userMap.put("className", classInfo.getClassName());
+                    } else {
+                        userMap.put("className", "未知班级");
+                    }
+                } else {
+                    userMap.put("classId", null);
+                    userMap.put("className", "未分配班级");
+                }
+            } catch (Exception e) {
+                System.err.println("获取学生班级信息失败: " + e.getMessage());
+                userMap.put("classId", null);
+                userMap.put("className", "未知班级");
+            }
+        }
         
         // 邮箱和手机号需要先解密再脱敏
         if (user.getEmail() != null && !user.getEmail().isEmpty()) {

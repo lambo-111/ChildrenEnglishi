@@ -87,6 +87,8 @@ public class ShiroConfig {
         filterMap.put("/api/forgot-password/**", "anon"); // 找回密码端点
         filterMap.put("/file/**", "cors,anon"); // 文件上传下载API，允许匿名访问，需要CORS支持
         filterMap.put("/api/guidance/**", "anon"); // 指导相关接口（暂时允许匿名，实际项目中应改为authc）
+        filterMap.put("/learning/leaderboard", "cors,anon"); // 排行榜接口，允许匿名访问（需要CORS支持）
+        filterMap.put("/learning/game/levels", "cors,anon"); // 游戏关卡接口，允许匿名访问（需要CORS支持）
 
         /* ===== 静态资源 ===== */
         filterMap.put("/static/**", "anon");
@@ -96,10 +98,10 @@ public class ShiroConfig {
         filterMap.put("/favicon.ico", "anon");
 
         /* ===== 需要认证 ===== */
-        filterMap.put("/learning/**", "authc");
-        filterMap.put("/parent/**", "authc");
-        filterMap.put("/teaching/**", "authc");
-        filterMap.put("/system/**", "authc");
+        filterMap.put("/learning/**", "cors,authc"); // 添加cors过滤器，确保CORS预检请求能通过
+        filterMap.put("/parent/**", "cors,authc");
+        filterMap.put("/teaching/**", "cors,authc");
+        filterMap.put("/system/**", "cors,authc");
 
         /* ===== 其余全部先过 CORS 再认证 ===== */
         filterMap.put("/**", "cors,authc");

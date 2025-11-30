@@ -565,8 +565,10 @@ export const childEnglishApi = {
     return response;
   },
 
-  async getGameLevels() {
-    const response = await api.get('/learning/game/levels');
+  async getGameLevels(difficulty = 'easy') {
+    const response = await api.get('/learning/game/levels', {
+      params: { difficulty }
+    });
     return response;
   },
 
@@ -707,6 +709,27 @@ export const childEnglishApi = {
 
     const response = await uploadApi.post('/speech/evaluate', formData);
     return response;
+  },
+
+  // 获取排行榜
+  async getLeaderboard(classId = null) {
+    try {
+      let url = '/learning/leaderboard';
+      if (classId) {
+        url += `?classId=${classId}`;
+      }
+      const response = await api.get(url);
+      return response;
+    } catch (error) {
+      console.error('获取排行榜失败:', error);
+      // 返回空数据，让前端使用本地数据
+      return {
+        code: 200,
+        data: {
+          ranking: []
+        }
+      };
+    }
   }
 };
 

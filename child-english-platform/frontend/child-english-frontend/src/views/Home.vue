@@ -113,7 +113,7 @@
               <div class="feature-icon">🎮</div>
               <h3>单词游戏</h3>
               <p>玩游戏学单词，快乐记忆</p>
-              <div class="progress">已通关: 3/10关</div>
+              <div class="progress">{{ gameProgressText }}</div>
             </div>
 
             <!-- 如果没有权限时显示提示 -->
@@ -252,7 +252,12 @@ export default {
       // 成功提示消息相关
       showSuccessMessage: false,
       successMessage: '',
-      messageType: 'success'
+      messageType: 'success',
+      gameProgress: {
+        completed: 0,
+        total: 75,
+        percentage: 0
+      }
     };
   },
   computed: {
@@ -264,11 +269,15 @@ export default {
         'learning:game:view'
       ];
       return learningPermissions.some(perm => this.userPermissions.includes(perm));
+    },
+    gameProgressText() {
+      return `已通关: ${this.gameProgress.completed}/${this.gameProgress.total}关 (${this.gameProgress.percentage}%)`;
     }
   },
   async mounted() {
     this.loadAppInfo();
     this.checkLoginStatus();
+    this.loadGameProgress();
     
     // 不再监听storage事件，因为现在使用sessionStorage，每个标签页独立会话
     // 移除storage事件监听器，确保标签页之间不会相互影响
@@ -277,6 +286,18 @@ export default {
     window.addEventListener('beforeunload', this.handleBeforeUnload);
     // 监听页面隐藏事件（切换标签页、最小化窗口等）
     document.addEventListener('visibilitychange', this.handleVisibilityChange);
+    
+    // 监听localStorage变化，更新游戏进度
+    window.addEventListener('storage', this.handleStorageChange);
+    // 定期更新游戏进度（因为localStorage变化事件可能不会在同一标签页触发）
+    this.gameProgressInterval = setInterval(() => {
+      this.loadGameProgress();
+    }, 2000);
+    
+    // 监听路由变化，从游戏页面返回时更新进度
+    this.$watch('$route', () => {
+      this.loadGameProgress();
+    });
   },
   
   beforeUnmount() {
@@ -284,6 +305,12 @@ export default {
     // 清理事件监听器
     window.removeEventListener('beforeunload', this.handleBeforeUnload);
     document.removeEventListener('visibilitychange', this.handleVisibilityChange);
+    window.removeEventListener('storage', this.handleStorageChange);
+    
+    // 清理定时器
+    if (this.gameProgressInterval) {
+      clearInterval(this.gameProgressInterval);
+    }
     
     // 组件卸载时也尝试清理在线用户记录
     this.cleanupOnlineUser();
@@ -327,9 +354,40 @@ export default {
 
         // 登录后获取用户权限
         await this.loadUserPermissions();
+        // 加载游戏进度
+        this.loadGameProgress();
       } else {
         this.user = null;
         this.userPermissions = [];
+        this.gameProgress = { completed: 0, total: 75, percentage: 0 };
+      }
+    },
+    
+    loadGameProgress() {
+      // 计算所有难度的总完成关卡数
+      let totalCompleted = 0;
+      const difficulties = ['easy', 'medium', 'hard'];
+      
+      difficulties.forEach(difficulty => {
+        const key = `game_progress_${difficulty}`;
+        const progress = JSON.parse(localStorage.getItem(key) || '{}');
+        totalCompleted += progress.completedCount || 0;
+      });
+      
+      const totalLevels = 75; // 所有模式关卡总和：20+25+30=75
+      const percentage = totalLevels > 0 ? Math.round((totalCompleted / totalLevels) * 100) : 0;
+      
+      this.gameProgress = {
+        completed: totalCompleted,
+        total: totalLevels,
+        percentage: percentage
+      };
+    },
+    
+    handleStorageChange(event) {
+      // 如果localStorage中的游戏进度发生变化，更新显示
+      if (event.key && event.key.startsWith('game_progress_')) {
+        this.loadGameProgress();
       }
     },
 
