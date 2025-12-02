@@ -33,14 +33,43 @@
     <!-- 主播放界面 -->
     <div v-if="currentTab === 'player'" class="player-container">
       <div class="player-card">
-        <!-- 封面图区域 -->
+        <!-- 封面图区域（显示歌词） -->
         <div class="cover-section">
           <div class="cover-image" :style="{ backgroundImage: `url(${currentAudio.cover || defaultCover})` }">
             <div v-if="!currentAudio.cover" class="cover-placeholder">
               <div class="cover-icon">🎵</div>
             </div>
-            <!-- 播放状态动画 -->
-            <div v-if="isPlaying" class="play-animation">
+            <!-- 歌词显示区域 -->
+            <div class="lyrics-container" v-if="currentAudio.id">
+              <div v-if="loadingLyrics" class="lyrics-loading">
+                <p>正在识别歌词...</p>
+              </div>
+              <div v-else-if="lyricsLines && lyricsLines.length > 0" class="lyrics-content" ref="lyricsContent">
+                <div
+                  v-for="(line, index) in lyricsLines"
+                  :key="index"
+                  :class="['lyrics-line', { active: isLyricsLineActive(line.time) }]"
+                  :ref="el => { if (el) lyricsLineRefs[index] = el }"
+                >
+                  {{ line.text }}
+                </div>
+              </div>
+              <div v-else-if="currentAudio.lyricsStatus === 3" class="lyrics-error">
+                <p>歌词识别失败</p>
+                <button class="retry-btn" @click="retryRecognizeLyrics">重试</button>
+              </div>
+              <div v-else class="lyrics-empty">
+                <p v-if="currentAudio.lyricsStatus === 0">暂无歌词</p>
+                <p v-else-if="currentAudio.lyricsStatus === 1">正在识别歌词...</p>
+                <p v-else-if="currentAudio.lyricsStatus === 3">歌词识别失败</p>
+                <button v-if="currentAudio.lyricsStatus === 0 || currentAudio.lyricsStatus === 3" 
+                        class="recognize-btn" @click="recognizeLyrics">
+                  识别歌词
+                </button>
+              </div>
+            </div>
+            <!-- 播放状态动画（仅在无歌词时显示） -->
+            <div v-if="isPlaying && (!lyricsLines || lyricsLines.length === 0)" class="play-animation">
               <div class="wave wave1"></div>
               <div class="wave wave2"></div>
               <div class="wave wave3"></div>
@@ -116,7 +145,13 @@
         </div>
 
         <!-- 音频列表 -->
-        <div class="audio-list">
+        <div v-if="loadingAudios" class="loading-state" style="text-align: center; padding: 40px; color: #999;">
+          <p>加载中...</p>
+        </div>
+        <div v-else-if="filteredAudios.length === 0" class="empty-state" style="text-align: center; padding: 40px; color: #999;">
+          <p>暂无音频</p>
+        </div>
+        <div v-else class="audio-list">
           <div
             v-for="audio in filteredAudios"
             :key="audio.id"
@@ -253,6 +288,8 @@
 </template>
 
 <script>
+import { childEnglishApi } from '@/api/childEnglishApi';
+
 export default {
   name: 'ListeningLearning',
   data() {
@@ -274,6 +311,10 @@ export default {
       timerId: null,
       loopMode: 'list', // 'none', 'list', 'single'
       playlist: [], // 播放列表中的音频ID
+      loadingAudios: false, // 加载音频库中
+      loadingLyrics: false, // 加载歌词中
+      lyricsLines: [], // 歌词行数组，格式：[{time: 0.0, text: "歌词内容"}]
+      lyricsLineRefs: [], // 歌词行DOM引用，用于滚动
       defaultCover: 'data:image/svg+xml;base64,PHN2ZyB3aWR0aD0iMjAwIiBoZWlnaHQ9IjIwMCIgeG1sbnM9Imh0dHA6Ly93d3cudzMub3JnLzIwMDAvc3ZnIj48cmVjdCB3aWR0aD0iMjAwIiBoZWlnaHQ9IjIwMCIgZmlsbD0iI2YwZjBmMCIvPjx0ZXh0IHg9IjUwJSIgeT0iNTAlIiBmb250LXNpemU9IjQ4IiBmaWxsPSIjY2NjIiB0ZXh0LWFuY2hvcj0ibWlkZGxlIiBkeT0iLjNlbSI+4pyFPC90ZXh0Pjwvc3ZnPg==',
       categories: [
         { value: 'all', label: '全部', icon: '📚' },
@@ -289,62 +330,7 @@ export default {
         { value: 30, label: '30分钟' },
         { value: 60, label: '1小时' }
       ],
-      allAudios: [
-        {
-          id: 1,
-          title: 'ABC字母歌',
-          url: '',
-          cover: '',
-          category: 'song',
-          difficulty: 'easy',
-          duration: 120
-        },
-        {
-          id: 2,
-          title: '小星星',
-          url: '',
-          cover: '',
-          category: 'song',
-          difficulty: 'easy',
-          duration: 95
-        },
-        {
-          id: 3,
-          title: '三只小猪',
-          url: '',
-          cover: '',
-          category: 'story',
-          difficulty: 'medium',
-          duration: 300
-        },
-        {
-          id: 4,
-          title: '数字歌',
-          url: '',
-          cover: '',
-          category: 'rhyme',
-          difficulty: 'easy',
-          duration: 85
-        },
-        {
-          id: 5,
-          title: '小红帽',
-          url: '',
-          cover: '',
-          category: 'story',
-          difficulty: 'medium',
-          duration: 450
-        },
-        {
-          id: 6,
-          title: '颜色歌',
-          url: '',
-          cover: '',
-          category: 'song',
-          difficulty: 'easy',
-          duration: 110
-        }
-      ]
+      allAudios: [] // 从后端加载的音频列表
     };
   },
   computed: {
@@ -356,7 +342,14 @@ export default {
       if (this.selectedCategory === 'all') {
         return this.allAudios;
       }
-      return this.allAudios.filter(audio => audio.category === this.selectedCategory);
+      // 映射分类值：song -> children_song, story -> story, rhyme -> nursery_rhyme
+      const categoryMap = {
+        'song': 'children_song',
+        'story': 'story',
+        'rhyme': 'nursery_rhyme'
+      };
+      const targetCategory = categoryMap[this.selectedCategory];
+      return this.allAudios.filter(audio => audio.audioType === targetCategory);
     },
     playlistAudios() {
       return this.allAudios.filter(audio => this.playlist.includes(audio.id));
@@ -375,7 +368,9 @@ export default {
       return this.playlist.length === this.allAudios.length && this.allAudios.length > 0;
     }
   },
-  mounted() {
+  async mounted() {
+    // 加载音频库数据
+    await this.loadAudioLibrary();
     // 初始化播放列表为全部音频
     this.playlist = this.allAudios.map(audio => audio.id);
     // 默认选择第一首
@@ -387,18 +382,293 @@ export default {
     this.cancelTimer();
   },
   methods: {
+    // 加载音频库数据
+    async loadAudioLibrary() {
+      this.loadingAudios = true;
+      try {
+        const response = await childEnglishApi.getAudioLibraryAudios();
+        console.log('音频库API响应:', response);
+        
+        if (response && response.code === 200 && response.data) {
+          // 将后端数据映射到前端需要的格式
+          this.allAudios = response.data.map(audio => {
+            // 映射音频类型：children_song -> song, story -> story, nursery_rhyme -> rhyme
+            const categoryMap = {
+              'children_song': 'song',
+              'story': 'story',
+              'nursery_rhyme': 'rhyme'
+            };
+            
+            // 映射难度：simple -> easy, medium -> medium, hard -> hard
+            const difficultyMap = {
+              'simple': 'easy',
+              'medium': 'medium',
+              'hard': 'hard'
+            };
+            
+            // 构建完整的音频URL
+            let audioUrl = audio.audioUrl || '';
+            if (audioUrl && !audioUrl.startsWith('http')) {
+              const baseUrl = window.location.origin.replace(':5173', ':8080').replace(':3000', ':8080');
+              if (audioUrl.startsWith('/')) {
+                audioUrl = baseUrl + audioUrl;
+              } else {
+                audioUrl = baseUrl + '/' + audioUrl;
+              }
+            }
+            
+            return {
+              id: audio.id,
+              title: audio.title || '未命名音频',
+              url: audioUrl,
+              cover: '', // 音频库暂时没有封面图
+              category: categoryMap[audio.audioType] || 'song',
+              audioType: audio.audioType, // 保留原始类型用于筛选
+              difficulty: difficultyMap[audio.difficulty] || 'easy',
+              duration: audio.duration || 0,
+              lyrics: (audio.lyrics && audio.lyrics.trim() !== '') ? audio.lyrics : null, // 歌词内容（确保null而不是空字符串）
+              lyricsStatus: audio.lyricsStatus != null ? audio.lyricsStatus : 0 // 歌词状态
+            };
+          });
+          
+          console.log('加载到的音频库列表，数量:', this.allAudios.length);
+        } else {
+          console.warn('音频库API响应异常:', response);
+          this.allAudios = [];
+        }
+      } catch (error) {
+        console.error('加载音频库失败:', error);
+        this.allAudios = [];
+      } finally {
+        this.loadingAudios = false;
+      }
+    },
     goBack() {
       this.$router.push('/');
     },
     selectAudio(audio) {
-      this.currentAudio = { ...audio };
+      console.log('=== 选择音频 ===');
+      console.log('音频ID:', audio.id);
+      console.log('音频标题:', audio.title);
+      console.log('音频对象中的lyrics:', audio.lyrics ? audio.lyrics.substring(0, 50) + '...' : 'null');
+      console.log('音频对象中的lyricsStatus:', audio.lyricsStatus);
+      
+      // 切换到播放界面
+      this.currentTab = 'player';
+      
+      // 先清空之前的歌词和引用（强制清空）
+      this.lyricsLines = [];
+      this.lyricsLineRefs = [];
+      console.log('已清空之前的歌词');
+      
+      // 选择音频（不包含lyrics，强制从API获取）
+      this.currentAudio = { 
+        id: audio.id,
+        title: audio.title,
+        url: audio.url,
+        cover: audio.cover,
+        category: audio.category,
+        audioType: audio.audioType,
+        difficulty: audio.difficulty,
+        duration: audio.duration,
+        lyrics: null, // 强制设为null，不从缓存获取
+        lyricsStatus: audio.lyricsStatus != null ? audio.lyricsStatus : 0
+      };
       this.isPlaying = false;
       this.currentTime = 0;
+      
+      // 确保音频在播放列表中
+      if (!this.playlist.includes(audio.id)) {
+        this.playlist.push(audio.id);
+      }
+      
+      // 加载歌词（总是从API获取最新数据）
+      this.loadLyrics({ id: audio.id, title: audio.title });
+      
       this.$nextTick(() => {
         if (this.$refs.audioPlayer) {
           this.$refs.audioPlayer.load();
+          // 自动开始播放
+          this.$refs.audioPlayer.play().then(() => {
+            this.isPlaying = true;
+          }).catch(error => {
+            console.error('播放失败:', error);
+            // 如果自动播放失败，用户需要手动点击播放按钮
+          });
         }
       });
+    },
+    // 加载歌词
+    async loadLyrics(audio) {
+      if (!audio || !audio.id) {
+        this.lyricsLines = [];
+        return;
+      }
+      
+      console.log('加载歌词，音频ID:', audio.id, '音频标题:', audio.title);
+      
+      // 先清空之前的歌词
+      this.lyricsLines = [];
+      
+      // 总是从API获取最新的音频信息，确保获取到正确的歌词
+      try {
+        console.log('从API获取音频信息，ID:', audio.id, '标题:', audio.title);
+        const response = await childEnglishApi.getAudioLibraryAudioById(audio.id);
+        if (response && response.code === 200 && response.data) {
+          const audioData = response.data;
+          console.log('获取到的音频数据:', {
+            id: audioData.id,
+            title: audioData.title,
+            hasLyrics: !!audioData.lyrics,
+            lyricsStatus: audioData.lyricsStatus,
+            lyricsPreview: audioData.lyrics ? audioData.lyrics.substring(0, 50) + '...' : 'null'
+          });
+          
+          // 更新当前音频对象的歌词信息
+          // 确保lyrics为null而不是空字符串
+          const hasValidLyrics = audioData.lyrics && audioData.lyrics.trim() !== '';
+          this.currentAudio.lyrics = hasValidLyrics ? audioData.lyrics : null;
+          this.currentAudio.lyricsStatus = audioData.lyricsStatus != null ? audioData.lyricsStatus : 0;
+          
+          console.log('更新currentAudio:');
+          console.log('  lyrics:', hasValidLyrics ? '有歌词（' + audioData.lyrics.length + '字符）' : 'null');
+          console.log('  lyricsStatus:', this.currentAudio.lyricsStatus);
+          
+          // 如果有歌词，解析并显示
+          if (hasValidLyrics) {
+            try {
+              const parsed = JSON.parse(audioData.lyrics);
+              console.log('解析歌词: isArray=', Array.isArray(parsed), 'length=', Array.isArray(parsed) ? parsed.length : 0);
+              
+              if (Array.isArray(parsed) && parsed.length > 0) {
+                // 强制清空并设置新歌词
+                this.lyricsLines = [];
+                this.lyricsLines = parsed;
+                console.log('✓ 歌词加载成功！');
+                console.log('  音频ID:', audioData.id);
+                console.log('  音频标题:', audioData.title);
+                console.log('  歌词行数:', this.lyricsLines.length);
+                console.log('  第一行:', parsed[0]?.text);
+                console.log('  完整歌词预览:', JSON.stringify(parsed).substring(0, 200));
+                this.$nextTick(() => {
+                  this.updateLyricsRefs();
+                });
+                return;
+              } else {
+                console.warn('✗ 歌词数据格式错误，不是数组或为空');
+                this.lyricsLines = [];
+              }
+            } catch (error) {
+              console.error('✗ 解析歌词失败:', error);
+              console.error('歌词内容预览:', audioData.lyrics?.substring(0, 200));
+              this.lyricsLines = [];
+            }
+          } else {
+            // 如果没有歌词，根据状态显示相应提示
+            console.log('✗ 音频没有歌词，状态:', audioData.lyricsStatus, '标题:', audioData.title);
+            this.lyricsLines = [];
+          }
+        } else {
+          console.warn('获取音频信息失败:', response);
+          this.lyricsLines = [];
+        }
+      } catch (error) {
+        console.error('获取音频信息异常:', error);
+        this.lyricsLines = [];
+      }
+    },
+    // 更新歌词行引用
+    updateLyricsRefs() {
+      this.$nextTick(() => {
+        if (this.$refs.lyricsContent) {
+          const lines = this.$refs.lyricsContent.querySelectorAll('.lyrics-line');
+          this.lyricsLineRefs = Array.from(lines);
+        }
+      });
+    },
+    // 判断歌词行是否激活（当前播放时间）
+    isLyricsLineActive(lineTime) {
+      if (!this.isPlaying || !this.currentAudio.duration) return false;
+      const currentTime = this.currentTime;
+      const lineIndex = this.lyricsLines.findIndex(line => line.time === lineTime);
+      if (lineIndex < 0) return false;
+      
+      const nextLine = this.lyricsLines[lineIndex + 1];
+      const endTime = nextLine ? nextLine.time : this.currentAudio.duration;
+      return currentTime >= lineTime && currentTime < endTime;
+    },
+    // 识别歌词
+    async recognizeLyrics() {
+      if (!this.currentAudio || !this.currentAudio.id) return;
+
+      this.loadingLyrics = true;
+      try {
+        console.log('开始识别歌词，音频ID:', this.currentAudio.id);
+        const response = await childEnglishApi.recognizeAudioLyrics(this.currentAudio.id);
+        if (response && response.code === 200) {
+          console.log('识别请求已发送，开始轮询状态...');
+          // 轮询检查识别状态（最多等待5分钟）
+          let pollCount = 0;
+          const maxPolls = 60; // 60次 * 5秒 = 5分钟
+          const pollInterval = setInterval(async () => {
+            pollCount++;
+            console.log(`轮询识别状态 (${pollCount}/${maxPolls})...`);
+            
+            try {
+              const audioResponse = await childEnglishApi.getAudioLibraryAudioById(this.currentAudio.id);
+              if (audioResponse && audioResponse.code === 200 && audioResponse.data) {
+                const audioData = audioResponse.data;
+                console.log('识别状态:', {
+                  lyricsStatus: audioData.lyricsStatus,
+                  hasLyrics: !!audioData.lyrics
+                });
+                
+                // 如果识别完成（成功或失败）
+                if (audioData.lyricsStatus === 2 || audioData.lyricsStatus === 3) {
+                  clearInterval(pollInterval);
+                  this.currentAudio.lyrics = audioData.lyrics;
+                  this.currentAudio.lyricsStatus = audioData.lyricsStatus;
+                  await this.loadLyrics(this.currentAudio);
+                  this.loadingLyrics = false;
+                  
+                  if (audioData.lyricsStatus === 2) {
+                    alert('歌词识别成功！');
+                  } else {
+                    alert('歌词识别失败，请检查Whisper服务是否正常运行（http://localhost:5000）');
+                  }
+                  return;
+                }
+                
+                // 如果还在识别中，继续等待
+                if (audioData.lyricsStatus === 1) {
+                  console.log('识别中，继续等待...');
+                  return;
+                }
+              }
+            } catch (error) {
+              console.error('轮询状态失败:', error);
+            }
+            
+            // 如果超过最大轮询次数，停止轮询
+            if (pollCount >= maxPolls) {
+              clearInterval(pollInterval);
+              this.loadingLyrics = false;
+              alert('识别超时，请稍后手动刷新查看结果');
+            }
+          }, 5000); // 每5秒轮询一次
+        } else {
+          this.loadingLyrics = false;
+          alert('识别失败: ' + (response?.message || '未知错误'));
+        }
+      } catch (error) {
+        console.error('识别歌词失败:', error);
+        this.loadingLyrics = false;
+        alert('识别歌词失败: ' + (error.message || '请检查Whisper服务是否运行'));
+      }
+    },
+    // 重试识别歌词
+    retryRecognizeLyrics() {
+      this.recognizeLyrics();
     },
     togglePlay() {
       if (!this.currentAudio.url) {
@@ -408,10 +678,15 @@ export default {
       }
       if (this.isPlaying) {
         this.$refs.audioPlayer.pause();
+        this.isPlaying = false;
       } else {
-        this.$refs.audioPlayer.play();
+        this.$refs.audioPlayer.play().then(() => {
+          this.isPlaying = true;
+        }).catch(error => {
+          console.error('播放失败:', error);
+          alert('播放失败，请检查音频文件');
+        });
       }
-      this.isPlaying = !this.isPlaying;
     },
     playPrevious() {
       if (this.playlistAudios.length === 0) return;
@@ -462,6 +737,36 @@ export default {
     updateProgress() {
       if (this.$refs.audioPlayer) {
         this.currentTime = this.$refs.audioPlayer.currentTime;
+        // 滚动到当前播放的歌词行
+        this.scrollToActiveLyrics();
+      }
+    },
+    // 滚动到当前激活的歌词行
+    scrollToActiveLyrics() {
+      if (!this.lyricsLines || this.lyricsLines.length === 0) return;
+      
+      // 找到当前激活的歌词行索引
+      const activeIndex = this.lyricsLines.findIndex((line, index) => {
+        const nextLine = this.lyricsLines[index + 1];
+        const endTime = nextLine ? nextLine.time : this.currentAudio.duration;
+        return this.currentTime >= line.time && this.currentTime < endTime;
+      });
+      
+      if (activeIndex >= 0 && this.lyricsLineRefs[activeIndex]) {
+        const activeLine = this.lyricsLineRefs[activeIndex];
+        const container = this.$refs.lyricsContent;
+        if (container && activeLine) {
+          // 计算需要滚动的距离，使当前行居中显示
+          const containerHeight = container.clientHeight;
+          const lineTop = activeLine.offsetTop;
+          const lineHeight = activeLine.clientHeight;
+          const scrollTop = lineTop - (containerHeight / 2) + (lineHeight / 2);
+          
+          container.scrollTo({
+            top: Math.max(0, scrollTop),
+            behavior: 'smooth'
+          });
+        }
       }
     },
     handleAudioEnded() {
@@ -667,8 +972,9 @@ export default {
 
 .cover-image {
   width: 100%;
-  max-width: 500px;
-  aspect-ratio: 1;
+  max-width: 800px;
+  min-height: 600px;
+  aspect-ratio: 4/3;
   margin: 0 auto;
   border-radius: 20px;
   background-size: cover;
@@ -693,6 +999,119 @@ export default {
   opacity: 0.7;
 }
 
+/* 歌词容器样式 */
+.lyrics-container {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-start;
+  padding: 40px 50px;
+  z-index: 10;
+}
+
+.lyrics-content {
+  width: 100%;
+  height: 100%;
+  overflow-y: auto;
+  overflow-x: hidden;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-start;
+  scroll-behavior: smooth;
+  padding: 30px 20px;
+  gap: 8px;
+}
+
+.lyrics-content::-webkit-scrollbar {
+  width: 6px;
+}
+
+.lyrics-content::-webkit-scrollbar-track {
+  background: rgba(255, 255, 255, 0.1);
+  border-radius: 3px;
+}
+
+.lyrics-content::-webkit-scrollbar-thumb {
+  background: rgba(255, 255, 255, 0.3);
+  border-radius: 3px;
+}
+
+.lyrics-content::-webkit-scrollbar-thumb:hover {
+  background: rgba(255, 255, 255, 0.5);
+}
+
+.lyrics-line {
+  color: rgba(255, 255, 255, 0.7);
+  font-size: 18px;
+  line-height: 1.8;
+  text-align: center;
+  padding: 12px 25px;
+  margin: 6px 0;
+  transition: all 0.3s ease;
+  border-radius: 8px;
+  min-height: 48px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  word-wrap: break-word;
+  word-break: break-word;
+  max-width: 100%;
+  box-sizing: border-box;
+}
+
+.lyrics-line.active {
+  color: white;
+  font-size: 24px;
+  font-weight: 600;
+  background: rgba(255, 255, 255, 0.25);
+  transform: scale(1.08);
+  box-shadow: 0 6px 16px rgba(0, 0, 0, 0.3);
+  min-height: 56px;
+  padding: 14px 30px;
+  z-index: 1;
+  position: relative;
+}
+
+.lyrics-loading,
+.lyrics-empty,
+.lyrics-error {
+  color: rgba(255, 255, 255, 0.9);
+  text-align: center;
+  padding: 20px;
+}
+
+.lyrics-loading p,
+.lyrics-empty p,
+.lyrics-error p {
+  margin: 0 0 15px 0;
+  font-size: 16px;
+}
+
+.recognize-btn,
+.retry-btn {
+  padding: 10px 20px;
+  background: rgba(255, 255, 255, 0.2);
+  color: white;
+  border: 2px solid rgba(255, 255, 255, 0.3);
+  border-radius: 8px;
+  cursor: pointer;
+  font-size: 14px;
+  transition: all 0.3s ease;
+}
+
+.recognize-btn:hover,
+.retry-btn:hover {
+  background: rgba(255, 255, 255, 0.3);
+  border-color: rgba(255, 255, 255, 0.5);
+  transform: translateY(-2px);
+}
+
 .play-animation {
   position: absolute;
   bottom: 20px;
@@ -701,6 +1120,7 @@ export default {
   display: flex;
   gap: 8px;
   align-items: flex-end;
+  z-index: 5;
 }
 
 .wave {
@@ -1359,6 +1779,28 @@ export default {
 
   .loop-btn {
     min-width: 100%;
+  }
+
+  .cover-image {
+    max-width: 100%;
+    min-height: 500px;
+    aspect-ratio: 3/4;
+  }
+
+  .lyrics-container {
+    padding: 30px 20px;
+  }
+
+  .lyrics-line {
+    font-size: 16px;
+    padding: 10px 20px;
+    min-height: 40px;
+  }
+
+  .lyrics-line.active {
+    font-size: 20px;
+    padding: 12px 25px;
+    min-height: 48px;
   }
 }
 </style>

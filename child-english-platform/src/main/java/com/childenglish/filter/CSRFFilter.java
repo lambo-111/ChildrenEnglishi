@@ -36,7 +36,9 @@ public class CSRFFilter implements Filter {
         "/api/encryption/info", // 加密信息查询，GET请求不需要验证
         "/file/", // 所有文件相关API都不需要CSRF验证（包括上传、下载、列表等）
         "/api/guidance/upload-audio", // 指导语音上传，文件上传不需要CSRF验证
-        "/api/guidance/upload-courseware" // 指导课件上传，文件上传不需要CSRF验证
+        "/api/guidance/upload-courseware", // 指导课件上传，文件上传不需要CSRF验证
+        "/carousel/", // 轮播图接口，文件上传不需要CSRF验证
+        "/audio-library/" // 音频库接口，文件上传不需要CSRF验证
     };
 
     @Override

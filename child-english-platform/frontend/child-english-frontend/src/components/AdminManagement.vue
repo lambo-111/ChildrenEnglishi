@@ -445,8 +445,14 @@
             📚 绘本审核
           </button>
           <button 
-            :class="['filter-btn', { active: reviewType === 'audio' }]"
-            @click="reviewType = 'audio'"
+            :class="['filter-btn', { active: reviewType === 'courseware-audio' }]"
+            @click="reviewType = 'courseware-audio'"
+          >
+            🎵 教师课件音频审核
+          </button>
+          <button 
+            :class="['filter-btn', { active: reviewType === 'audio-library' }]"
+            @click="reviewType = 'audio-library'"
           >
             🎵 音频审核
           </button>
@@ -494,7 +500,8 @@
           </div>
         </div>
 
-        <div v-if="reviewType === 'audio'" class="content-list">
+        <!-- 教师课件音频审核 -->
+        <div v-if="reviewType === 'courseware-audio'" class="content-list">
           <div class="content-card" v-for="item in pendingReviewItems" :key="item.id">
             <div class="content-header">
               <h3>{{ item.displayName || item.name || item.originalName || item.fileName }}</h3>
@@ -510,6 +517,31 @@
             </div>
           </div>
           <div v-if="pendingReviewItems.length === 0 && !loadingReview" class="empty-state">
+            <p>暂无待审核内容</p>
+          </div>
+        </div>
+
+        <!-- 音频库审核 -->
+        <div v-if="reviewType === 'audio-library'" class="content-list">
+          <div class="content-card" v-for="item in pendingAudioLibraryItems" :key="item.id">
+            <div class="content-header">
+              <h3>{{ item.title || '未命名音频' }}</h3>
+              <span class="content-meta">
+                类型: {{ getAudioTypeText(item.audioType) }} | 
+                难度: {{ getDifficultyText(item.difficulty) }} | 
+                大小: {{ formatFileSize(item.fileSize) }} | 
+                上传时间: {{ formatDate(item.createTime) }} | 
+                上传者: {{ item.uploadUser || '未知' }}
+              </span>
+              <p v-if="item.description" class="content-description">{{ item.description }}</p>
+            </div>
+            <div class="content-actions">
+              <button class="btn-secondary" @click="previewAudioLibraryItem(item)">👁️ 预览</button>
+              <button class="btn-success" @click="approveAudioLibraryItem(item)">✅ 通过</button>
+              <button class="btn-danger" @click="rejectAudioLibraryItem(item)">❌ 拒绝</button>
+            </div>
+          </div>
+          <div v-if="pendingAudioLibraryItems.length === 0 && !loadingAudioLibraryReview" class="empty-state">
             <p>暂无待审核内容</p>
           </div>
         </div>
@@ -899,6 +931,8 @@ export default {
       reviewType: 'courseware',
       pendingReviewItems: [],
       loadingReview: false,
+      pendingAudioLibraryItems: [], // 音频库待审核列表
+      loadingAudioLibraryReview: false, // 加载音频库审核列表中
       // 数据监控相关
       monitorData: {
         totalUsers: 0,
@@ -954,8 +988,12 @@ export default {
         this.loadMonitorData();
       }
     },
-    reviewType() {
+    reviewType(newType) {
+      if (newType === 'audio-library') {
+        this.loadPendingAudioLibraryItems();
+      } else {
       this.loadPendingReviewItems();
+      }
     }
   },
   computed: {
@@ -1686,7 +1724,9 @@ export default {
     async loadPendingReviewItems() {
       this.loadingReview = true;
       try {
-        const response = await childEnglishApi.getPendingReviewItems({ type: this.reviewType });
+        // 如果是教师课件音频审核，使用audio类型
+        const type = this.reviewType === 'courseware-audio' ? 'audio' : this.reviewType;
+        const response = await childEnglishApi.getPendingReviewItems({ type: type });
         if (response.code === 200) {
           this.pendingReviewItems = response.data.items || [];
         } else {
@@ -1699,6 +1739,108 @@ export default {
         this.pendingReviewItems = [];
       } finally {
         this.loadingReview = false;
+      }
+    },
+    // 加载音频库待审核列表
+    async loadPendingAudioLibraryItems() {
+      this.loadingAudioLibraryReview = true;
+      try {
+        const response = await childEnglishApi.getPendingAudioLibraryAudios();
+        if (response && response.code === 200 && response.data) {
+          this.pendingAudioLibraryItems = response.data;
+        } else {
+          this.pendingAudioLibraryItems = [];
+        }
+      } catch (error) {
+        console.error('加载音频库待审核列表失败:', error);
+        this.pendingAudioLibraryItems = [];
+      } finally {
+        this.loadingAudioLibraryReview = false;
+      }
+    },
+    // 获取音频类型文本
+    getAudioTypeText(audioType) {
+      const typeMap = {
+        'children_song': '儿歌',
+        'story': '故事',
+        'nursery_rhyme': '歌谣'
+      };
+      return typeMap[audioType] || audioType || '未知';
+    },
+    // 获取难度文本
+    getDifficultyText(difficulty) {
+      const difficultyMap = {
+        'simple': '简单',
+        'medium': '中等',
+        'hard': '困难'
+      };
+      return difficultyMap[difficulty] || difficulty || '未知';
+    },
+    // 预览音频库音频
+    previewAudioLibraryItem(item) {
+      const previewStore = usePreviewStore();
+      const audioUrl = item.audioUrl;
+      let fullUrl = audioUrl;
+      if (audioUrl && !audioUrl.startsWith('http')) {
+        const baseUrl = window.location.origin.replace(':5173', ':8080').replace(':3000', ':8080');
+        if (audioUrl.startsWith('/')) {
+          fullUrl = baseUrl + audioUrl;
+        } else {
+          fullUrl = baseUrl + '/' + audioUrl;
+        }
+      }
+      previewStore.showPreview({
+        url: fullUrl,
+        fileName: item.audioFileName || item.title,
+        fileType: 'audio'
+      });
+    },
+    // 审核通过音频库音频
+    async approveAudioLibraryItem(item) {
+      try {
+        const user = JSON.parse(localStorage.getItem('user') || '{}');
+        const reviewer = user.username || user.name || '管理员';
+        const response = await childEnglishApi.reviewAudioLibraryAudio(item.id, 1, null, reviewer);
+        if (response && response.code === 200) {
+          this.showSuccess('审核通过成功', 'success');
+          await this.loadPendingAudioLibraryItems();
+          await this.loadMonitorData();
+        } else {
+          this.showSuccess('审核失败: ' + (response?.message || '未知错误'), 'error');
+        }
+      } catch (error) {
+        console.error('审核失败:', error);
+        this.showSuccess('审核失败: ' + error.message, 'error');
+      }
+    },
+    // 审核拒绝音频库音频
+    async rejectAudioLibraryItem(item) {
+      const reason = await this.showInput({
+        title: '拒绝审核',
+        message: '请输入拒绝原因（可选）:',
+        placeholder: '请输入拒绝原因...',
+        confirmText: '确认拒绝',
+        cancelText: '取消'
+      });
+      
+      if (reason === null) {
+        return; // 用户取消了
+      }
+      
+      try {
+        const user = JSON.parse(localStorage.getItem('user') || '{}');
+        const reviewer = user.username || user.name || '管理员';
+        const response = await childEnglishApi.reviewAudioLibraryAudio(item.id, 2, reason || '未提供原因', reviewer);
+        if (response && response.code === 200) {
+          this.showSuccess('审核拒绝成功', 'success');
+          await this.loadPendingAudioLibraryItems();
+          await this.loadMonitorData();
+        } else {
+          this.showSuccess('操作失败: ' + (response?.message || '未知错误'), 'error');
+        }
+      } catch (error) {
+        console.error('操作失败:', error);
+        this.showSuccess('操作失败: ' + error.message, 'error');
       }
     },
 
@@ -1761,10 +1903,12 @@ export default {
       }
       
       try {
+        // 如果是教师课件音频审核，使用audio类型
+        const type = this.reviewType === 'courseware-audio' ? 'audio' : this.reviewType;
         const response = await childEnglishApi.rejectContent({
           id: item.id,
           fileName: item.fileName,
-          type: this.reviewType,
+          type: type,
           reason: reason || '未提供原因'
         });
         if (response.code === 200) {

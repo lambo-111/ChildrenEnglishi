@@ -89,6 +89,8 @@ public class ShiroConfig {
         filterMap.put("/api/guidance/**", "anon"); // 指导相关接口（暂时允许匿名，实际项目中应改为authc）
         filterMap.put("/learning/leaderboard", "cors,anon"); // 排行榜接口，允许匿名访问（需要CORS支持）
         filterMap.put("/learning/game/levels", "cors,anon"); // 游戏关卡接口，允许匿名访问（需要CORS支持）
+        filterMap.put("/carousel/**", "cors,anon"); // 轮播图接口，允许匿名访问（需要CORS支持）
+        filterMap.put("/audio-library/**", "cors,anon"); // 音频库接口，允许匿名访问（需要CORS支持）
 
         /* ===== 静态资源 ===== */
         filterMap.put("/static/**", "anon");

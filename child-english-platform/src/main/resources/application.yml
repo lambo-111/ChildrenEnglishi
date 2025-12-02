@@ -201,6 +201,35 @@ cache:
     use-key-prefix: true
     key-prefix: "childenglish:cache:"
 
+# AI模型配置
+ai:
+  # OpenAI Whisper API配置
+  openai:
+    api-key: ${OPENAI_API_KEY:}  # 从环境变量获取，格式：sk-xxx
+    model: whisper-1  # Whisper模型
+    timeout: 300000  # 5分钟超时（毫秒）
+    max-file-size: 25  # 最大文件大小（MB）
+  
+  # 百度语音识别API配置
+  baidu:
+    app-id: ${BAIDU_APP_ID:}
+    api-key: ${BAIDU_API_KEY:}
+    secret-key: ${BAIDU_SECRET_KEY:}
+  
+  # 腾讯云语音识别API配置
+  tencent:
+    secret-id: ${TENCENT_SECRET_ID:}
+    secret-key: ${TENCENT_SECRET_KEY:}
+    region: ap-beijing
+  
+  # 使用的AI服务提供商（openai/baidu/tencent/local）
+  # local = 本地Whisper（免费，推荐）
+  provider: ${AI_PROVIDER:local}
+  
+  # 本地Whisper服务配置
+  local:
+    whisper-url: ${WHISPER_SERVICE_URL:http://localhost:5000}  # Whisper服务地址
+
 # 自定义配置
 app:
   name: Child English Learning Platform

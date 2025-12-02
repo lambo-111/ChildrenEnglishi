@@ -24,8 +24,14 @@
     <!-- 主要内容 -->
     <main class="main-content">
       <div class="hero-section">
-        <h1>让英语学习变得有趣而高效</h1>
-        <p class="subtitle">智能语音识别 · 语言学协助工具 · 过关式游戏体验</p>
+        <Carousel />
+        <button 
+          class="upload-carousel-btn"
+          @click="showCarouselUpload = true"
+          title="上传轮播图"
+        >
+          📸 上传轮播图
+        </button>
       </div>
 
       <!-- 根据用户角色显示不同内容 -->
@@ -214,6 +220,17 @@
       @show-login="showLoginModal"
     />
 
+    <!-- 轮播图上传对话框 -->
+    <div v-if="showCarouselUpload" class="carousel-upload-modal" @click="showCarouselUpload = false">
+      <div class="carousel-upload-content" @click.stop>
+        <div class="carousel-upload-header">
+          <h2>上传轮播图</h2>
+          <button class="close-btn" @click="showCarouselUpload = false">×</button>
+        </div>
+        <CarouselUpload />
+      </div>
+    </div>
+
     <!-- 成功提示消息 -->
     <div v-if="showSuccessMessage" class="success-message" :class="messageType">
       <div class="success-content">
@@ -232,6 +249,8 @@ import LoginModal from '@/components/LoginModal.vue';
 import ComponentTest from '@/components/ComponentTest.vue';
 import AdminManagement from '@/components/AdminManagement.vue';
 import RegisterModal from '@/components/RegisterModal.vue';
+import Carousel from '@/components/Carousel.vue';
+import CarouselUpload from '@/components/CarouselUpload.vue';
 
 export default {
   name: 'HomePage',
@@ -239,7 +258,9 @@ export default {
     LoginModal,
     ComponentTest,
     AdminManagement,
-    RegisterModal
+    RegisterModal,
+    Carousel,
+    CarouselUpload
   },
   data() {
     return {
@@ -248,6 +269,7 @@ export default {
       showLogin: false,
       showRegister: false,
       showComponentTest: false,
+      showCarouselUpload: false,
       userPermissions: [], // 存储用户权限列表
       // 成功提示消息相关
       showSuccessMessage: false,
@@ -757,20 +779,93 @@ export default {
 .hero-section {
   text-align: center;
   margin-bottom: 50px;
-  padding: 40px 0;
+  height: 300px;
+  border-radius: 12px;
+  overflow: hidden;
+  box-shadow: 0 8px 25px rgba(0, 0, 0, 0.15);
+  position: relative;
 }
 
-.hero-section h1 {
-  color: white;
-  font-size: 2.5em;
-  margin-bottom: 10px;
-  text-shadow: 2px 2px 4px rgba(0,0,0,0.3);
+.upload-carousel-btn {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+  background: rgba(255, 255, 255, 0.9);
+  backdrop-filter: blur(10px);
+  border: 1px solid rgba(255, 255, 255, 0.3);
+  padding: 8px 16px;
+  border-radius: 6px;
+  cursor: pointer;
+  font-size: 12px;
+  z-index: 100;
+  transition: all 0.3s ease;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.1);
 }
 
-.subtitle {
-  color: #e0e0e0;
-  font-size: 1.2em;
-  font-style: italic;
+.upload-carousel-btn:hover {
+  background: rgba(255, 255, 255, 1);
+  transform: translateY(-2px);
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.15);
+}
+
+.carousel-upload-modal {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  background: rgba(0, 0, 0, 0.5);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 2000;
+  padding: 20px;
+}
+
+.carousel-upload-content {
+  background: white;
+  border-radius: 12px;
+  width: 100%;
+  max-width: 900px;
+  max-height: 90vh;
+  overflow-y: auto;
+  box-shadow: 0 10px 40px rgba(0, 0, 0, 0.2);
+}
+
+.carousel-upload-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 20px;
+  border-bottom: 1px solid #e0e0e0;
+  position: sticky;
+  top: 0;
+  background: white;
+  z-index: 10;
+}
+
+.carousel-upload-header h2 {
+  margin: 0;
+  color: #2c3e50;
+}
+
+.close-btn {
+  background: none;
+  border: none;
+  font-size: 28px;
+  cursor: pointer;
+  color: #999;
+  line-height: 1;
+  padding: 0;
+  width: 30px;
+  height: 30px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.close-btn:hover {
+  color: #333;
 }
 
 /* 角色描述 */

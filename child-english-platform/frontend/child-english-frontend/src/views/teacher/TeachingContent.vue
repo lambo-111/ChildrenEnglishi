@@ -198,8 +198,74 @@
 
     <!-- 音频管理 -->
     <div v-if="activeTab === 'audio'" class="tab-content">
+      <!-- 音频管理子标签页 -->
+      <div class="audio-sub-tabs">
+        <button
+          :class="['sub-tab-btn', { active: audioSubTab === 'library' }]"
+          @click="audioSubTab = 'library'"
+        >
+          📚 音频库上传
+        </button>
+        <button
+          :class="['sub-tab-btn', { active: audioSubTab === 'courseware' }]"
+          @click="audioSubTab = 'courseware'"
+        >
+          🎵 课件音频上传
+        </button>
+      </div>
+
+      <!-- 音频库上传 -->
+      <div v-if="audioSubTab === 'library'" class="audio-library-section">
       <div class="section-header">
-        <h2>音频上传下载</h2>
+          <h2>音频库上传</h2>
+          <div class="header-actions">
+            <button class="btn-primary" @click="showAudioLibraryUpload = true">
+              📤 上传到音频库
+            </button>
+          </div>
+        </div>
+
+        <!-- 音频库列表 -->
+        <div class="content-list" v-if="audioLibraryList && audioLibraryList.length > 0">
+          <div class="content-card" v-for="audio in audioLibraryList" :key="audio.id">
+            <div class="content-header">
+              <h3>{{ audio.title || '未命名音频' }}</h3>
+              <span class="content-meta">
+                类型: {{ getAudioTypeText(audio.audioType) }} | 
+                难度: {{ getDifficultyText(audio.difficulty) }} | 
+                大小: {{ formatFileSize(audio.fileSize) }} | 
+                上传时间: {{ formatDate(audio.createTime) }}
+                <span class="review-status" :class="getReviewStatusClass(audio.reviewStatus)">
+                  {{ getReviewStatusText(audio.reviewStatus) }}
+                </span>
+              </span>
+            </div>
+            <div class="content-actions">
+              <button class="btn-secondary" @click="previewAudioLibrary(audio)">
+                👁️ 预览
+              </button>
+              <button 
+                class="btn-danger" 
+                @click="deleteAudioLibrary(audio.id)"
+                :disabled="audio.reviewStatus !== 0"
+                :title="audio.reviewStatus === 0 ? '删除' : '已审核的音频不能删除'">
+                🗑️ 删除
+              </button>
+            </div>
+          </div>
+        </div>
+        <div v-if="(!audioLibraryList || audioLibraryList.length === 0) && !loadingAudioLibrary" class="empty-state">
+          <p>暂无音频库音频，上传后需等待管理员审核</p>
+        </div>
+        <div v-if="loadingAudioLibrary" class="loading-state">
+          <p>加载中...</p>
+        </div>
+      </div>
+
+      <!-- 课件音频上传 -->
+      <div v-if="audioSubTab === 'courseware'" class="audio-courseware-section">
+        <div class="section-header">
+          <h2>课件音频上传</h2>
         <div class="header-actions">
           <button class="btn-primary" @click="showUploadDialog = true">
             📤 上传音频
@@ -242,9 +308,6 @@
             <h3>{{ audio.displayName || audio.name || audio.originalName || audio.fileName }}</h3>
             <span class="content-meta">
               大小: {{ formatFileSize(audio.size) }} | 上传时间: {{ formatDate(audio.uploadTime) }}
-              <span class="review-status" :class="getReviewStatusClass(audio.reviewStatus)">
-                {{ getReviewStatusText(audio.reviewStatus) }}
-              </span>
             </span>
           </div>
           <div class="content-actions">
@@ -258,11 +321,7 @@
             <button class="btn-secondary" @click="previewAudio(audio)">
               👁️ 预览
             </button>
-            <button 
-              class="btn-danger" 
-              @click="deleteAudio(audio)"
-              :disabled="(audio.reviewStatus !== 0 && audio.reviewStatus !== null && audio.reviewStatus !== undefined)"
-              :title="(audio.reviewStatus === 0 || audio.reviewStatus === null || audio.reviewStatus === undefined) ? '删除' : '已审核的文件不能删除'">
+              <button class="btn-danger" @click="deleteAudio(audio)">
               🗑️ 删除
             </button>
           </div>
@@ -273,6 +332,7 @@
       </div>
       <div v-if="loadingAudios" class="loading-state">
         <p>加载中...</p>
+        </div>
       </div>
     </div>
 
@@ -585,6 +645,57 @@
         </div>
       </div>
     </div>
+
+    <!-- 音频库上传对话框 -->
+    <div v-if="showAudioLibraryUpload" class="modal-overlay" @click="showAudioLibraryUpload = false">
+      <div class="modal-content upload-modal" @click.stop style="max-width: 600px;">
+        <div class="modal-header">
+          <h3>上传到音频库</h3>
+          <button class="modal-close" @click="showAudioLibraryUpload = false">×</button>
+        </div>
+        <div class="modal-body">
+          <div class="form-group">
+            <label>音频标题 <span class="required">*</span></label>
+            <input type="text" v-model="audioLibraryForm.title" placeholder="输入音频标题" class="form-input" />
+          </div>
+          <div class="form-group">
+            <label>音频描述</label>
+            <textarea v-model="audioLibraryForm.description" placeholder="输入音频描述" class="form-textarea" rows="3"></textarea>
+          </div>
+          <div class="form-group">
+            <label>音频类型 <span class="required">*</span></label>
+            <select v-model="audioLibraryForm.audioType" class="form-input">
+              <option value="">请选择</option>
+              <option value="children_song">儿歌</option>
+              <option value="story">故事</option>
+              <option value="nursery_rhyme">歌谣</option>
+            </select>
+          </div>
+          <div class="form-group">
+            <label>难度 <span class="required">*</span></label>
+            <select v-model="audioLibraryForm.difficulty" class="form-input">
+              <option value="">请选择</option>
+              <option value="simple">简单</option>
+              <option value="medium">中等</option>
+              <option value="hard">困难</option>
+            </select>
+          </div>
+          <div class="form-group">
+            <label>音频文件 <span class="required">*</span></label>
+            <input type="file" ref="audioLibraryFileInput" accept="audio/*" @change="handleAudioLibraryFileSelect" class="form-input" />
+            <p v-if="audioLibraryForm.selectedFile" class="form-hint">
+              已选择: {{ audioLibraryForm.selectedFile.name }} ({{ formatFileSize(audioLibraryForm.selectedFile.size) }})
+            </p>
+          </div>
+          <div class="form-actions" style="margin-top: 20px; display: flex; justify-content: flex-end; gap: 10px;">
+            <button class="btn-secondary" @click="showAudioLibraryUpload = false">取消</button>
+            <button class="btn-primary" @click="submitAudioLibraryUpload" :disabled="uploadingAudioLibrary">
+              {{ uploadingAudioLibrary ? '上传中...' : '上传' }}
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
   </div>
 </template>
 
@@ -595,6 +706,7 @@ import CoursewareUploadDialog from '@/components/CoursewareUploadDialog.vue';
 import { fileService } from '@/services/fileService';
 import { childEnglishApi } from '@/api/childEnglishApi';
 import { usePreviewStore } from '@/stores/previewStore';
+import { userService } from '@/services/userService';
 
 export default {
   name: 'TeachingContent',
@@ -606,14 +718,26 @@ export default {
   data() {
     return {
       activeTab: 'courseware',
+      audioSubTab: 'library', // 音频管理子标签页：library（音频库）、courseware（课件音频）
       showBatchPanel: false,
       showUploadDialog: false,
+      showAudioLibraryUpload: false, // 显示音频库上传对话框
       batchSelectedClass: '',
       selectAll: false,
       recommendType: 'courseware',
       loadingCoursewares: false,
       loadingPicturebooks: false,
       loadingAudios: false,
+      loadingAudioLibrary: false, // 加载音频库列表
+      audioLibraryList: [], // 音频库列表
+      uploadingAudioLibrary: false, // 上传音频库音频中
+      audioLibraryForm: {
+        title: '',
+        description: '',
+        audioType: '',
+        difficulty: '',
+        selectedFile: null
+      },
       loadingClasses: false,
       loadingStudents: false,
       // 每日推荐相关数据
@@ -696,7 +820,12 @@ export default {
       } else if (newTab === 'picturebook') {
         this.loadPicturebooks();
       } else if (newTab === 'audio') {
+        // 切换到音频管理时，根据子标签页加载数据
+        if (this.audioSubTab === 'library') {
+          this.loadAudioLibrary();
+        } else {
         this.loadAudios();
+        }
       } else if (newTab === 'recommend') {
         // 切换到每日推荐时加载班级和学生列表
         this.loadClasses();
@@ -708,6 +837,14 @@ export default {
             this.$refs.richEditor.innerHTML = this.recommendationContent;
           }
         });
+      }
+    },
+    audioSubTab(newTab) {
+      // 切换音频管理子标签页时加载对应数据
+      if (newTab === 'library') {
+        this.loadAudioLibrary();
+      } else {
+        this.loadAudios();
       }
     },
     selectedClasses() {
@@ -1244,6 +1381,209 @@ export default {
         return 'status-rejected';
       }
       return '';
+    },
+    // 获取音频类型文本
+    getAudioTypeText(audioType) {
+      const typeMap = {
+        'children_song': '儿歌',
+        'story': '故事',
+        'nursery_rhyme': '歌谣'
+      };
+      return typeMap[audioType] || audioType || '未知';
+    },
+    // 获取难度文本
+    getDifficultyText(difficulty) {
+      const difficultyMap = {
+        'simple': '简单',
+        'medium': '中等',
+        'hard': '困难'
+      };
+      return difficultyMap[difficulty] || difficulty || '未知';
+    },
+    // 获取当前用户标识（统一方法，确保上传和查询使用相同的标识）
+    async getCurrentUserIdentifier() {
+      try {
+        // 首先尝试从 sessionStorage 获取（项目标准方式）
+        let user = userService.getCurrentUser();
+        
+        // 如果 sessionStorage 中没有，尝试从 API 获取
+        if (!user) {
+          try {
+            const response = await childEnglishApi.getUserInfo();
+            if (response && response.code === 200 && response.data && response.data.user) {
+              user = response.data.user;
+              // 保存到 sessionStorage 以便后续使用
+              userService.setUser(user);
+            }
+          } catch (apiError) {
+            console.warn('从API获取用户信息失败:', apiError);
+          }
+        }
+        
+        if (!user) {
+          console.warn('无法获取用户信息，用户可能未登录');
+          return '';
+        }
+        
+        // 优先级：username > name > id（转为字符串）
+        const identifier = user.username || user.name || String(user.id || '');
+        console.log('获取用户标识，用户信息:', user, '标识:', identifier);
+        return identifier;
+      } catch (error) {
+        console.error('获取用户标识失败:', error);
+        return '';
+      }
+    },
+    // 加载音频库列表
+    async loadAudioLibrary() {
+      this.loadingAudioLibrary = true;
+      try {
+        const uploadUser = await this.getCurrentUserIdentifier();
+        
+        if (!uploadUser) {
+          console.warn('无法获取用户标识，无法加载音频库');
+          this.audioLibraryList = [];
+          // 不显示错误提示，因为可能是用户未登录，这是正常情况
+          return;
+        }
+        
+        console.log('加载音频库，使用的用户标识:', uploadUser);
+        const response = await childEnglishApi.getAudioLibraryAudiosByUser(uploadUser);
+        console.log('音频库API响应:', response);
+        
+        if (response && response.code === 200 && response.data) {
+          this.audioLibraryList = response.data || [];
+          console.log('加载到的音频库列表，数量:', this.audioLibraryList.length);
+          if (this.audioLibraryList.length > 0) {
+            console.log('音频库列表详情:', this.audioLibraryList.map(a => ({
+              id: a.id,
+              title: a.title,
+              uploadUser: a.uploadUser,
+              reviewStatus: a.reviewStatus
+            })));
+          }
+        } else {
+          console.warn('音频库API响应异常:', response);
+          this.audioLibraryList = [];
+        }
+      } catch (error) {
+        console.error('加载音频库失败:', error);
+        this.audioLibraryList = [];
+      } finally {
+        this.loadingAudioLibrary = false;
+      }
+    },
+    // 预览音频库音频
+    previewAudioLibrary(audio) {
+      const previewStore = usePreviewStore();
+      const audioUrl = audio.audioUrl;
+      let fullUrl = audioUrl;
+      if (audioUrl && !audioUrl.startsWith('http')) {
+        const baseUrl = window.location.origin.replace(':5173', ':8080').replace(':3000', ':8080');
+        if (audioUrl.startsWith('/')) {
+          fullUrl = baseUrl + audioUrl;
+        } else {
+          fullUrl = baseUrl + '/' + audioUrl;
+        }
+      }
+      previewStore.showPreview({
+        url: fullUrl,
+        fileName: audio.audioFileName || audio.title,
+        fileType: 'audio'
+      });
+    },
+    // 删除音频库音频
+    async deleteAudioLibrary(id) {
+      if (!confirm('确定要删除这个音频吗？')) {
+        return;
+      }
+      try {
+        const response = await childEnglishApi.deleteAudioLibraryAudio(id);
+        if (response && response.code === 200) {
+          this.$message?.success('删除成功');
+          this.loadAudioLibrary();
+        } else {
+          this.$message?.error('删除失败');
+        }
+      } catch (error) {
+        console.error('删除音频库音频失败:', error);
+        this.$message?.error('删除失败: ' + (error.message || '未知错误'));
+      }
+    },
+    // 处理音频库文件选择
+    handleAudioLibraryFileSelect(event) {
+      const file = event.target.files[0];
+      if (file) {
+        if (!file.type.startsWith('audio/')) {
+          alert('请选择音频文件');
+          return;
+        }
+        this.audioLibraryForm.selectedFile = file;
+      }
+    },
+    // 提交音频库上传
+    async submitAudioLibraryUpload() {
+      if (!this.audioLibraryForm.title || !this.audioLibraryForm.title.trim()) {
+        alert('请输入音频标题');
+        return;
+      }
+      if (!this.audioLibraryForm.audioType) {
+        alert('请选择音频类型');
+        return;
+      }
+      if (!this.audioLibraryForm.difficulty) {
+        alert('请选择难度');
+        return;
+      }
+      if (!this.audioLibraryForm.selectedFile) {
+        alert('请选择音频文件');
+        return;
+      }
+
+      this.uploadingAudioLibrary = true;
+      try {
+        const uploadUser = await this.getCurrentUserIdentifier();
+        
+        if (!uploadUser) {
+          alert('无法获取用户信息，请重新登录');
+          this.uploadingAudioLibrary = false;
+          return;
+        }
+        
+        console.log('上传音频库，使用的用户标识:', uploadUser);
+        const response = await childEnglishApi.addAudioLibraryAudio(
+          this.audioLibraryForm.title,
+          this.audioLibraryForm.description || null,
+          this.audioLibraryForm.selectedFile,
+          this.audioLibraryForm.audioType,
+          this.audioLibraryForm.difficulty,
+          0,
+          uploadUser
+        );
+
+        if (response && response.code === 200) {
+          this.$message?.success('音频上传成功，等待管理员审核');
+          this.showAudioLibraryUpload = false;
+          this.audioLibraryForm = {
+            title: '',
+            description: '',
+            audioType: '',
+            difficulty: '',
+            selectedFile: null
+          };
+          if (this.$refs.audioLibraryFileInput) {
+            this.$refs.audioLibraryFileInput.value = '';
+          }
+          this.loadAudioLibrary();
+        } else {
+          throw new Error(response?.message || '上传失败');
+        }
+      } catch (error) {
+        console.error('上传音频库音频失败:', error);
+        this.$message?.error('上传失败: ' + (error.message || '未知错误'));
+      } finally {
+        this.uploadingAudioLibrary = false;
+      }
     },
 
     // ========== 每日推荐相关方法 ==========
@@ -1894,6 +2234,89 @@ export default {
   padding: 10px;
   border-radius: 12px;
   box-shadow: 0 4px 15px rgba(0, 0, 0, 0.1);
+}
+
+/* 音频管理子标签页 */
+.audio-sub-tabs {
+  display: flex;
+  gap: 10px;
+  margin-bottom: 20px;
+  border-bottom: 2px solid #e0e0e0;
+  padding-bottom: 10px;
+}
+
+.sub-tab-btn {
+  padding: 10px 20px;
+  border: none;
+  background: transparent;
+  color: #666;
+  font-size: 14px;
+  cursor: pointer;
+  border-radius: 6px;
+  transition: all 0.3s;
+}
+
+.sub-tab-btn:hover {
+  background: #f0f0f0;
+}
+
+.sub-tab-btn.active {
+  background: #667eea;
+  color: white;
+  font-weight: 500;
+}
+
+/* 表单样式 */
+.form-group {
+  margin-bottom: 20px;
+}
+
+.form-group label {
+  display: block;
+  margin-bottom: 8px;
+  color: #2c3e50;
+  font-weight: 500;
+  font-size: 14px;
+}
+
+.form-group .required {
+  color: #e74c3c;
+}
+
+.form-input,
+.form-textarea {
+  width: 100%;
+  padding: 10px 12px;
+  border: 1px solid #ddd;
+  border-radius: 6px;
+  font-size: 14px;
+  font-family: inherit;
+  transition: border-color 0.3s;
+  box-sizing: border-box;
+}
+
+.form-input:focus,
+.form-textarea:focus {
+  outline: none;
+  border-color: #3498db;
+}
+
+.form-textarea {
+  resize: vertical;
+  min-height: 80px;
+}
+
+.form-hint {
+  margin-top: 5px;
+  font-size: 12px;
+  color: #7f8c8d;
+}
+
+.form-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 10px;
+  margin-top: 20px;
 }
 
 .tab-btn {

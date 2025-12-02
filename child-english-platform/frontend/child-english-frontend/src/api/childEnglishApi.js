@@ -730,6 +730,137 @@ export const childEnglishApi = {
         }
       };
     }
+  },
+
+  // 轮播图相关API
+  // 获取所有启用的轮播图
+  async getCarouselSlides() {
+    const response = await api.get('/carousel/slides');
+    return response;
+  },
+
+  // 获取所有轮播图（管理员用）
+  async getAllCarouselSlides() {
+    const response = await api.get('/carousel/slides/all');
+    return response;
+  },
+
+  // 添加轮播图
+  async addCarouselSlide(title, subtitle, imageFile, displayOrder = 0) {
+    const formData = new FormData();
+    if (title) formData.append('title', title);
+    if (subtitle) formData.append('subtitle', subtitle);
+    formData.append('image', imageFile);
+    formData.append('displayOrder', displayOrder);
+
+    const response = await uploadApi.post('/carousel/slides', formData);
+    return response;
+  },
+
+  // 更新轮播图
+  async updateCarouselSlide(id, title, subtitle, imageFile, displayOrder, status) {
+    const formData = new FormData();
+    if (title !== undefined) formData.append('title', title);
+    if (subtitle !== undefined) formData.append('subtitle', subtitle);
+    if (imageFile) formData.append('image', imageFile);
+    if (displayOrder !== undefined) formData.append('displayOrder', displayOrder);
+    if (status !== undefined) formData.append('status', status);
+
+    const response = await uploadApi.put(`/carousel/slides/${id}`, formData);
+    return response;
+  },
+
+  // 删除轮播图
+  async deleteCarouselSlide(id) {
+    const response = await api.delete(`/carousel/slides/${id}`);
+    return response;
+  },
+
+  // 更新轮播图状态
+  async updateCarouselSlideStatus(id, status) {
+    const response = await api.put(`/carousel/slides/${id}/status`, null, {
+      params: { status }
+    });
+    return response;
+  },
+
+  // 音频库相关API
+  // 获取所有已审核通过的音频
+  async getAudioLibraryAudios() {
+    const response = await api.get('/audio-library/audios');
+    return response;
+  },
+
+  // 获取待审核的音频（管理员用）
+  async getPendingAudioLibraryAudios() {
+    const response = await api.get('/audio-library/audios/pending');
+    return response;
+  },
+
+  // 根据上传用户获取音频列表
+  async getAudioLibraryAudiosByUser(uploadUser) {
+    const response = await api.get(`/audio-library/audios/user/${uploadUser}`);
+    return response;
+  },
+
+  // 上传音频到音频库
+  async addAudioLibraryAudio(title, description, audioFile, audioType, difficulty, displayOrder = 0, uploadUser = null) {
+    const formData = new FormData();
+    if (title) formData.append('title', title);
+    if (description) formData.append('description', description);
+    formData.append('audio', audioFile);
+    formData.append('audioType', audioType);
+    formData.append('difficulty', difficulty);
+    formData.append('displayOrder', displayOrder);
+    if (uploadUser) formData.append('uploadUser', uploadUser);
+
+    const response = await uploadApi.post('/audio-library/audios', formData);
+    return response;
+  },
+
+  // 更新音频库音频
+  async updateAudioLibraryAudio(id, title, description, audioFile, audioType, difficulty, displayOrder, status) {
+    const formData = new FormData();
+    if (title !== undefined) formData.append('title', title);
+    if (description !== undefined) formData.append('description', description);
+    if (audioFile) formData.append('audio', audioFile);
+    if (audioType !== undefined) formData.append('audioType', audioType);
+    if (difficulty !== undefined) formData.append('difficulty', difficulty);
+    if (displayOrder !== undefined) formData.append('displayOrder', displayOrder);
+    if (status !== undefined) formData.append('status', status);
+
+    const response = await uploadApi.put(`/audio-library/audios/${id}`, formData);
+    return response;
+  },
+
+  // 删除音频库音频
+  async deleteAudioLibraryAudio(id) {
+    const response = await api.delete(`/audio-library/audios/${id}`);
+    return response;
+  },
+
+  // 审核音频库音频
+  async reviewAudioLibraryAudio(id, reviewStatus, reviewReason = null, reviewer = null) {
+    const response = await api.post(`/audio-library/audios/${id}/review`, null, {
+      params: {
+        reviewStatus,
+        reviewReason,
+        reviewer
+      }
+    });
+    return response;
+  },
+
+  // 根据ID获取音频库音频
+  async getAudioLibraryAudioById(id) {
+    const response = await api.get(`/audio-library/audios/${id}`);
+    return response;
+  },
+
+  // 识别音频歌词
+  async recognizeAudioLyrics(id) {
+    const response = await api.post(`/audio-library/audios/${id}/recognize-lyrics`);
+    return response;
   }
 };
 
