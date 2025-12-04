@@ -51,6 +51,9 @@ public class AdminController {
     @Autowired
     private com.childenglish.mapper.FileInfoMapper fileInfoMapper;
 
+    @Autowired
+    private com.childenglish.service.AudioLibraryService audioLibraryService;
+
     // 权限映射表 - 与你的数据库权限数据保持一致
     private static final Map<String, String> PERMISSION_NAME_MAP = new HashMap<>();
     static {
@@ -1201,9 +1204,23 @@ public class AdminController {
             List<Map<String, Object>> picturebooks = fileStorageService.getFileList("picturebook");
             List<Map<String, Object>> audios = fileStorageService.getFileList("audio");
             
+            // 统计音频库（磨耳朵听力音频）数量
+            int audioLibraryCount = 0;
+            try {
+                List<com.childenglish.entity.AudioLibrary> allAudioLibrary = audioLibraryService.getAllAudios();
+                if (allAudioLibrary != null) {
+                    audioLibraryCount = allAudioLibrary.size();
+                }
+            } catch (Exception e) {
+                logger.warn("统计音频库数量失败: " + e.getMessage());
+            }
+            
+            // 音频总数 = 老师课件音频 + 磨耳朵听力音频
+            int totalAudios = audios.size() + audioLibraryCount;
+            
             data.put("totalCoursewares", coursewares.size());
             data.put("totalPicturebooks", picturebooks.size());
-            data.put("totalAudios", audios.size());
+            data.put("totalAudios", totalAudios);
             
             // 审核统计 - 直接从数据库查询，确保与审核界面一致
             int approvedCount = 0;
@@ -1229,6 +1246,40 @@ public class AdminController {
                     } else if (reviewStatus == 2) {
                         rejectedCount++;
                     }
+                }
+                
+                // 统计音频库（磨耳朵听力音频）的审核状态
+                try {
+                    List<com.childenglish.entity.AudioLibrary> allAudioLibrary = audioLibraryService.getAllAudios();
+                    if (allAudioLibrary != null) {
+                        logger.debug("查询到音频库总数: {}", allAudioLibrary.size());
+                        
+                        for (com.childenglish.entity.AudioLibrary audioLibrary : allAudioLibrary) {
+                            Integer reviewStatus = audioLibrary.getReviewStatus();
+                            java.time.LocalDateTime reviewTime = audioLibrary.getReviewTime();
+                            String reviewer = audioLibrary.getReviewer();
+                            
+                            // 兼容旧数据：如果有审核时间或审核人，说明已经审核过了，即使reviewStatus是0也视为已通过
+                            boolean hasBeenReviewed = (reviewTime != null) || (reviewer != null && !reviewer.trim().isEmpty());
+                            
+                            logger.debug("音频库: {}, reviewStatus: {}, reviewTime: {}, reviewer: {}, hasBeenReviewed: {}", 
+                                audioLibrary.getTitle(), reviewStatus, reviewTime, reviewer, hasBeenReviewed);
+                            
+                            if (hasBeenReviewed && (reviewStatus == null || reviewStatus == 0)) {
+                                // 旧数据：有审核记录但状态是0，视为已通过
+                                approvedCount++;
+                                logger.debug("兼容旧数据：音频库 {} 有审核记录但状态为0，视为已通过", audioLibrary.getTitle());
+                            } else if (reviewStatus == null || reviewStatus == 0) {
+                                pendingCount++;
+                            } else if (reviewStatus == 1) {
+                                approvedCount++;
+                            } else if (reviewStatus == 2) {
+                                rejectedCount++;
+                            }
+                        }
+                    }
+                } catch (Exception e) {
+                    logger.warn("统计音频库审核数据失败: " + e.getMessage());
                 }
                 
                 logger.debug("统计结果: 待审核={}, 已通过={}, 已拒绝={}", 

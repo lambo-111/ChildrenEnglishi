@@ -33,6 +33,31 @@ public interface AudioLibraryMapper {
     })
     List<AudioLibrary> findAllApproved();
 
+    @Select("SELECT * FROM audio_library ORDER BY create_time DESC")
+    @Results({
+            @Result(property = "id", column = "id"),
+            @Result(property = "title", column = "title"),
+            @Result(property = "description", column = "description"),
+            @Result(property = "audioUrl", column = "audio_url"),
+            @Result(property = "audioFileName", column = "audio_file_name"),
+            @Result(property = "audioType", column = "audio_type"),
+            @Result(property = "difficulty", column = "difficulty"),
+            @Result(property = "duration", column = "duration"),
+            @Result(property = "fileSize", column = "file_size"),
+            @Result(property = "uploadUser", column = "upload_user"),
+            @Result(property = "reviewStatus", column = "review_status"),
+            @Result(property = "reviewReason", column = "review_reason"),
+            @Result(property = "reviewer", column = "reviewer"),
+            @Result(property = "reviewTime", column = "review_time"),
+            @Result(property = "displayOrder", column = "display_order"),
+            @Result(property = "status", column = "status"),
+            @Result(property = "lyrics", column = "lyrics"),
+            @Result(property = "lyricsStatus", column = "lyrics_status"),
+            @Result(property = "createTime", column = "create_time"),
+            @Result(property = "updateTime", column = "update_time")
+    })
+    List<AudioLibrary> findAll();
+
     @Select("SELECT * FROM audio_library WHERE review_status = 0 ORDER BY create_time DESC")
     @Results({
             @Result(property = "id", column = "id"),

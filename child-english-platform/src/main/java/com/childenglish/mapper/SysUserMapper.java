@@ -18,6 +18,7 @@ public interface SysUserMapper {
             @Result(property = "username", column = "user_name"),
             @Result(property = "nickname", column = "nick_name"),
             @Result(property = "phone", column = "phonenumber"),
+            @Result(property = "onlineTime", column = "online_time"),
             @Result(property = "role", column = "user_role"),         // 修正角色字段映射
             @Result(property = "createdTime", column = "create_time")
     })
@@ -142,10 +143,52 @@ public interface SysUserMapper {
             "user_name = #{username}, " +
             "nick_name = #{nickname}, " +
             "email = #{email}, " +
-            "phonenumber = #{phone} " +
+            "phonenumber = #{phone}, " +
+            "online_time = #{onlineTime} " +
             "WHERE user_id = #{id}")
     int updateUser(SysUser user);
-
+    
+    /**
+     * 更新家长信息（电话、邮箱、在线时间）
+     */
+    @Update("UPDATE sys_user SET " +
+            "email = #{email}, " +
+            "phonenumber = #{phone}, " +
+            "online_time = #{onlineTime} " +
+            "WHERE user_id = #{id}")
+    int updateParentInfo(@Param("id") Long id, 
+                        @Param("email") String email, 
+                        @Param("phone") String phone, 
+                        @Param("onlineTime") String onlineTime);
+    
+    /**
+     * 搜索用户（根据用户类型和关键词）
+     * 支持按昵称或用户名搜索
+     */
+    @Select("<script>" +
+            "SELECT u.*, r.role_key as user_role " +
+            "FROM sys_user u " +
+            "LEFT JOIN sys_user_role ur ON u.user_id = ur.user_id " +
+            "LEFT JOIN sys_role r ON ur.role_id = r.role_id " +
+            "WHERE u.user_type IN " +
+            "<foreach collection='userTypes' item='type' open='(' separator=',' close=')'>" +
+            "#{type}" +
+            "</foreach>" +
+            " AND (u.nick_name LIKE CONCAT('%', #{keyword}, '%') OR u.user_name LIKE CONCAT('%', #{keyword}, '%')) " +
+            "ORDER BY u.create_time DESC" +
+            "</script>")
+    @Results({
+            @Result(property = "id", column = "user_id"),
+            @Result(property = "username", column = "user_name"),
+            @Result(property = "nickname", column = "nick_name"),
+            @Result(property = "phone", column = "phonenumber"),
+            @Result(property = "onlineTime", column = "online_time"),
+            @Result(property = "role", column = "user_role"),
+            @Result(property = "createdTime", column = "create_time")
+    })
+    List<SysUser> searchByKeywordAndUserTypes(@Param("keyword") String keyword, 
+                                               @Param("userTypes") List<String> userTypes);
+    
     /**
      * 删除用户
      */

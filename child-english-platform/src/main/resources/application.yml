@@ -229,6 +229,22 @@ ai:
   # 本地Whisper服务配置
   local:
     whisper-url: ${WHISPER_SERVICE_URL:http://localhost:5000}  # Whisper服务地址
+  
+  # AI聊天模型配置（用于老师和家长联系功能）
+  chat:
+    provider: ${AI_CHAT_PROVIDER:qwen}  # qwen/deepseek/chatglm
+    qwen:
+      api-key: ${QWEN_API_KEY:}  # 通义千问API Key，从环境变量获取
+      api-url: https://dashscope.aliyuncs.com/api/v1/services/aigc/text-generation/generation
+      model: qwen-turbo  # qwen-turbo（快速）或 qwen-plus（更准确）
+      max-tokens: 2000
+      temperature: 0.7
+    deepseek:
+      api-key: ${DEEPSEEK_API_KEY:}
+      api-url: https://api.deepseek.com/v1/chat/completions
+      model: deepseek-chat
+      max-tokens: 2000
+      temperature: 0.7
 
 # 自定义配置
 app:

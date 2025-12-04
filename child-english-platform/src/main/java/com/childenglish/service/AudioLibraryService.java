@@ -29,6 +29,13 @@ public class AudioLibraryService {
     }
 
     /**
+     * 获取所有音频（用于统计）
+     */
+    public List<AudioLibrary> getAllAudios() {
+        return audioLibraryMapper.findAll();
+    }
+
+    /**
      * 根据上传用户获取音频列表
      */
     public List<AudioLibrary> getAudiosByUploadUser(String uploadUser) {

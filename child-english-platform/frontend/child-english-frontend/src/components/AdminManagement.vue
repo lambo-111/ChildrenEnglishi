@@ -427,6 +427,19 @@
       </div>
     </div>
 
+    <!-- 首页轮播图 -->
+    <div v-if="activeTab === 'carousel'" class="tab-content">
+      <div class="section-header">
+        <div>
+          <h3>🎠 首页轮播图管理</h3>
+          <p class="section-description">管理首页轮播图，可以上传、编辑和删除轮播图</p>
+        </div>
+      </div>
+      <div class="carousel-management-content">
+        <CarouselUpload />
+      </div>
+    </div>
+
     <!-- 内容审核 -->
     <div v-if="activeTab === 'review'" class="tab-content">
       <div class="section-header">
@@ -454,7 +467,7 @@
             :class="['filter-btn', { active: reviewType === 'audio-library' }]"
             @click="reviewType = 'audio-library'"
           >
-            🎵 音频审核
+            🎵 磨耳朵听力音频
           </button>
         </div>
       </div>
@@ -680,6 +693,37 @@
       </div>
     </div>
 
+    <!-- 音频类型选择对话框 -->
+    <div v-if="showAudioTypeDialog" class="custom-dialog-overlay" @click="closeAudioTypeDialog">
+      <div class="custom-dialog" @click.stop style="max-width: 500px;">
+        <div class="dialog-header">
+          <div class="dialog-icon info">
+            <span>🎵</span>
+          </div>
+          <h3 class="dialog-title">选择音频类型</h3>
+          <button class="dialog-close" @click="closeAudioTypeDialog">×</button>
+        </div>
+        <div class="dialog-body">
+          <div class="audio-type-options">
+            <button class="audio-type-btn" @click="selectAudioType('courseware-audio')">
+              <div class="audio-type-icon">🎤</div>
+              <div class="audio-type-info">
+                <h4>老师课件音频</h4>
+                <p>教师上传的课件配套音频</p>
+              </div>
+            </button>
+            <button class="audio-type-btn" @click="selectAudioType('audio-library')">
+              <div class="audio-type-icon">👂</div>
+              <div class="audio-type-info">
+                <h4>磨耳朵听力音频</h4>
+                <p>音频库中的听力学习音频</p>
+              </div>
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+
     <!-- 文件列表对话框 -->
     <div v-if="showFileListDialog" class="custom-dialog-overlay file-list-overlay" @click="closeFileListDialog">
       <div class="custom-dialog file-list-dialog" @click.stop>
@@ -687,7 +731,13 @@
           <div class="dialog-icon info">
             <span>{{ currentFileType === 'courseware' ? '📄' : currentFileType === 'picturebook' ? '📚' : '🎵' }}</span>
           </div>
-          <h3 class="dialog-title">{{ currentFileType === 'courseware' ? '课件列表' : currentFileType === 'picturebook' ? '绘本列表' : '音频列表' }}</h3>
+          <h3 class="dialog-title">{{ 
+            currentFileType === 'courseware' ? '课件列表' : 
+            currentFileType === 'picturebook' ? '绘本列表' : 
+            currentFileType === 'courseware-audio' ? '老师课件音频列表' :
+            currentFileType === 'audio-library' ? '磨耳朵听力音频列表' :
+            '音频列表' 
+          }}</h3>
           <button class="dialog-close" @click="closeFileListDialog">×</button>
         </div>
         <div class="dialog-body file-list-body">
@@ -695,7 +745,13 @@
             <p>加载中...</p>
           </div>
           <div v-else-if="fileList.length === 0" class="empty-state">
-            <p>暂无{{ currentFileType === 'courseware' ? '课件' : currentFileType === 'picturebook' ? '绘本' : '音频' }}</p>
+            <p>暂无{{ 
+              currentFileType === 'courseware' ? '课件' : 
+              currentFileType === 'picturebook' ? '绘本' : 
+              currentFileType === 'courseware-audio' ? '老师课件音频' :
+              currentFileType === 'audio-library' ? '磨耳朵听力音频' :
+              '音频' 
+            }}</p>
           </div>
           <div v-else class="file-list">
             <div v-for="file in fileList" :key="file.fileName || file.id" class="file-item" @click.stop>
@@ -705,10 +761,19 @@
                   <span>大小: {{ formatFileSize(file.size) }}</span>
                   <span>上传时间: {{ formatDate(file.uploadTime) }}</span>
                   <span v-if="file.uploadUser">上传用户: {{ file.uploadUser }}</span>
+                  <span v-if="currentFileType === 'audio-library' && file.audioType">
+                    类型: {{ getAudioTypeText(file.audioType) }}
+                  </span>
+                  <span v-if="currentFileType === 'audio-library' && file.difficulty">
+                    难度: {{ getDifficultyText(file.difficulty) }}
+                  </span>
                   <span class="review-status" :class="getReviewStatusClass(file.reviewStatus)">
                     {{ getReviewStatusText(file.reviewStatus) }}
                   </span>
                 </div>
+                <p v-if="currentFileType === 'audio-library' && file.description" class="file-description">
+                  {{ file.description }}
+                </p>
               </div>
               <div class="file-actions">
                 <button class="btn-secondary" @click.stop="previewFile(file)">
@@ -853,9 +918,13 @@ import { childEnglishApi } from '@/api/childEnglishApi';
 import { encryptPassword } from '@/utils/encryption';
 import { encrypt } from '@/utils/encryption';
 import { usePreviewStore } from '@/stores/previewStore';
+import CarouselUpload from '@/components/CarouselUpload.vue';
 
 export default {
   name: 'AdminManagement',
+  components: {
+    CarouselUpload
+  },
   data() {
     return {
       activeTab: 'users',
@@ -863,6 +932,7 @@ export default {
         { id: 'users', name: '用户管理' },
         { id: 'roles', name: '角色权限' },
         { id: 'assign', name: '角色分配' },
+        { id: 'carousel', name: '首页轮播图' },
         { id: 'review', name: '内容审核' },
         { id: 'monitor', name: '数据监控' }
       ],
@@ -967,9 +1037,11 @@ export default {
       },
       // 文件列表对话框相关
       showFileListDialog: false,
-      currentFileType: 'courseware', // 'courseware'、'picturebook' 或 'audio'
+      currentFileType: 'courseware', // 'courseware'、'picturebook'、'audio'、'courseware-audio' 或 'audio-library'
       fileList: [],
       loadingFiles: false,
+      // 音频类型选择对话框
+      showAudioTypeDialog: false,
       // 已审核内容对话框相关
       showReviewedContentDialog: false,
       reviewedContentList: [],
@@ -1965,31 +2037,77 @@ export default {
 
     // 查看文件列表
     async viewFiles(type) {
-      this.currentFileType = type;
+      if (type === 'audio') {
+        // 如果是音频，显示选择对话框
+        this.showAudioTypeDialog = true;
+      } else {
+        this.currentFileType = type;
+        this.showFileListDialog = true;
+        await this.loadFileList(type);
+      }
+    },
+    
+    // 选择音频类型
+    async selectAudioType(audioType) {
+      this.showAudioTypeDialog = false;
+      this.currentFileType = audioType;
       this.showFileListDialog = true;
-      await this.loadFileList(type);
+      await this.loadFileList(audioType);
+    },
+    
+    // 关闭音频类型选择对话框
+    closeAudioTypeDialog() {
+      this.showAudioTypeDialog = false;
     },
 
     // 加载文件列表
     async loadFileList(type) {
       this.loadingFiles = true;
       try {
-        const response = await childEnglishApi.getFileList({ type });
-        console.log('获取文件列表响应:', response);
-        
-        if (response.code === 200 && response.data) {
-          // 确保fileList是数组
-          if (Array.isArray(response.data)) {
-            this.fileList = response.data;
-          } else if (response.data.files && Array.isArray(response.data.files)) {
-            this.fileList = response.data.files;
-          } else if (response.data.list && Array.isArray(response.data.list)) {
-            this.fileList = response.data.list;
+        // 如果是音频库类型，使用不同的API
+        if (type === 'audio-library') {
+          const response = await childEnglishApi.getAudioLibraryAudios();
+          console.log('获取音频库列表响应:', response);
+          
+          if (response && response.code === 200 && response.data) {
+            // 将音频库数据转换为文件列表格式
+            this.fileList = response.data.map(audio => ({
+              id: audio.id,
+              fileName: audio.audioFileName,
+              displayName: audio.title,
+              originalName: audio.title,
+              size: audio.fileSize,
+              uploadTime: audio.createTime,
+              uploadUser: audio.uploadUser,
+              reviewStatus: audio.reviewStatus,
+              audioUrl: audio.audioUrl,
+              audioType: audio.audioType,
+              difficulty: audio.difficulty,
+              description: audio.description
+            }));
           } else {
             this.fileList = [];
           }
         } else {
-          this.fileList = [];
+          // 如果是教师课件音频，使用audio类型
+          const apiType = type === 'courseware-audio' ? 'audio' : type;
+          const response = await childEnglishApi.getFileList({ type: apiType });
+          console.log('获取文件列表响应:', response);
+          
+          if (response.code === 200 && response.data) {
+            // 确保fileList是数组
+            if (Array.isArray(response.data)) {
+              this.fileList = response.data;
+            } else if (response.data.files && Array.isArray(response.data.files)) {
+              this.fileList = response.data.files;
+            } else if (response.data.list && Array.isArray(response.data.list)) {
+              this.fileList = response.data.list;
+            } else {
+              this.fileList = [];
+            }
+          } else {
+            this.fileList = [];
+          }
         }
       } catch (error) {
         console.error('加载文件列表失败:', error);
@@ -2008,6 +2126,23 @@ export default {
 
     // 预览文件
     previewFile(file) {
+      // 如果是音频库类型，使用audioUrl预览
+      if (this.currentFileType === 'audio-library' && file.audioUrl) {
+        const audioUrl = file.audioUrl;
+        let fullUrl = audioUrl;
+        if (audioUrl && !audioUrl.startsWith('http')) {
+          const baseUrl = window.location.origin.replace(':5173', ':8080').replace(':3000', ':8080');
+          if (audioUrl.startsWith('/')) {
+            fullUrl = baseUrl + audioUrl;
+          } else {
+            fullUrl = baseUrl + '/' + audioUrl;
+          }
+        }
+        // 打开音频预览
+        window.open(fullUrl, '_blank');
+        return;
+      }
+      
       const fileName = file.fileName || file.name;
       if (!fileName) {
         this.showSuccess('文件名不存在', 'error');
@@ -2022,6 +2157,22 @@ export default {
 
     // 下载文件
     downloadFile(file) {
+      // 如果是音频库类型，使用audioUrl下载
+      if (this.currentFileType === 'audio-library' && file.audioUrl) {
+        const audioUrl = file.audioUrl;
+        let fullUrl = audioUrl;
+        if (audioUrl && !audioUrl.startsWith('http')) {
+          const baseUrl = window.location.origin.replace(':5173', ':8080').replace(':3000', ':8080');
+          if (audioUrl.startsWith('/')) {
+            fullUrl = baseUrl + audioUrl;
+          } else {
+            fullUrl = baseUrl + '/' + audioUrl;
+          }
+        }
+        window.open(fullUrl, '_blank');
+        return;
+      }
+      
       const fileName = file.fileName || file.name;
       const downloadUrl = `/file/download/${encodeURIComponent(fileName)}`;
       window.open(downloadUrl, '_blank');
@@ -2030,8 +2181,7 @@ export default {
     // 删除文件
     async deleteFile(file) {
       console.log('删除文件被调用:', file);
-      const fileName = file.fileName || file.name;
-      const displayName = file.displayName || file.originalName || fileName;
+      const displayName = file.displayName || file.originalName || file.fileName || file.title || '文件';
       
       console.log('准备显示确认对话框');
       const confirmed = await this.showConfirm({
@@ -2049,10 +2199,19 @@ export default {
         return;
       }
       
-      console.log('开始删除文件:', fileName);
       try {
-        const response = await childEnglishApi.deleteFile(fileName);
-        console.log('删除文件响应:', response);
+        let response;
+        // 如果是音频库类型，使用音频库删除API
+        if (this.currentFileType === 'audio-library' && file.id) {
+          console.log('开始删除音频库音频:', file.id);
+          response = await childEnglishApi.deleteAudioLibraryAudio(file.id);
+        } else {
+          const fileName = file.fileName || file.name;
+          console.log('开始删除文件:', fileName);
+          response = await childEnglishApi.deleteFile(fileName);
+        }
+        
+        console.log('删除响应:', response);
         if (response.code === 200) {
           this.showSuccess('文件删除成功');
           // 重新加载文件列表
@@ -2507,15 +2666,33 @@ export default {
 .section-header {
   display: flex;
   justify-content: space-between;
-  align-items: center;
+  align-items: flex-start;
   margin-bottom: 30px;
   padding-bottom: 15px;
   border-bottom: 2px solid #ecf0f1;
+  flex-wrap: wrap;
+  gap: 15px;
+}
+
+.section-header > div {
+  flex: 1;
+  min-width: 0;
 }
 
 .section-header h3 {
   color: #2c3e50;
   margin: 0;
+}
+
+.section-header p.section-description {
+  color: #7f8c8d;
+  font-size: 14px;
+  margin: 8px 0 0 0;
+  font-weight: normal;
+}
+
+.carousel-management-content {
+  margin-top: 20px;
 }
 
 .btn-primary {
@@ -3386,6 +3563,9 @@ h2 {
 .review-filters {
   display: flex;
   gap: 10px;
+  margin-left: auto;
+  flex-wrap: wrap;
+  justify-content: flex-end;
 }
 
 .filter-btn {
@@ -3947,6 +4127,57 @@ h2 {
   transform: translateY(-2px);
 }
 
+.audio-type-options {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  padding: 10px 0;
+}
+
+.audio-type-btn {
+  display: flex;
+  align-items: center;
+  gap: 20px;
+  padding: 24px;
+  background: #f8f9fa;
+  border: 2px solid #e9ecef;
+  border-radius: 12px;
+  cursor: pointer;
+  transition: all 0.3s ease;
+  text-align: left;
+  width: 100%;
+}
+
+.audio-type-btn:hover {
+  background: #ffffff;
+  border-color: #667eea;
+  box-shadow: 0 4px 12px rgba(102, 126, 234, 0.15);
+  transform: translateY(-2px);
+}
+
+.audio-type-icon {
+  font-size: 40px;
+  flex-shrink: 0;
+}
+
+.audio-type-info {
+  flex: 1;
+}
+
+.audio-type-info h4 {
+  margin: 0 0 8px 0;
+  font-size: 18px;
+  font-weight: 600;
+  color: #2c3e50;
+}
+
+.audio-type-info p {
+  margin: 0;
+  font-size: 14px;
+  color: #7f8c8d;
+  line-height: 1.5;
+}
+
 .file-info {
   flex: 1;
   min-width: 0;
@@ -3984,6 +4215,17 @@ h2 {
   height: 12px;
   background: #dee2e6;
   margin-left: 10px;
+}
+
+.file-description {
+  margin: 12px 0 0 0;
+  font-size: 14px;
+  color: #5a6c7d;
+  line-height: 1.6;
+  padding: 12px;
+  background: #f8f9fa;
+  border-radius: 8px;
+  border-left: 3px solid #667eea;
 }
 
 .file-actions {

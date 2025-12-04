@@ -154,7 +154,7 @@ api.interceptors.response.use(
     return responseData;
   },
   error => {
-    console.error('响应错误:', error.config.url, error.message);
+    console.error('响应错误:', error.config?.url, error.message);
 
     // 如果是网络错误或超时，尝试故障转移
     if (!error.response || error.code === 'ECONNABORTED') {
@@ -162,10 +162,20 @@ api.interceptors.response.use(
     }
 
     if (error.response?.status === 401) {
-      // 清除token和用户信息（只清除sessionStorage）
-      sessionStorage.removeItem('token');
-      sessionStorage.removeItem('user');
-      window.location.href = '/';
+      // 对于某些接口，401错误不应该导致跳转（比如/user/info，因为路由守卫已经验证过用户登录）
+      const url = error.config?.url || '';
+      const skipRedirectUrls = ['/user/info', '/api/message/conversations'];
+      const shouldSkipRedirect = skipRedirectUrls.some(skipUrl => url.includes(skipUrl));
+      
+      if (!shouldSkipRedirect) {
+        // 清除token和用户信息（只清除sessionStorage）
+        sessionStorage.removeItem('token');
+        sessionStorage.removeItem('user');
+        window.location.href = '/';
+      } else {
+        // 对于这些接口，只记录警告，不跳转
+        console.warn('API返回401，但跳过跳转（路由守卫已验证用户登录）:', url);
+      }
     }
     return Promise.reject(error);
   }
@@ -860,6 +870,73 @@ export const childEnglishApi = {
   // 识别音频歌词
   async recognizeAudioLyrics(id) {
     const response = await api.post(`/audio-library/audios/${id}/recognize-lyrics`);
+    return response;
+  },
+
+  // AI聊天相关API
+  // 获取AI回复建议
+  async getChatSuggestion(data) {
+    const response = await api.post('/api/chat/suggest', data);
+    return response;
+  },
+
+  // 消息相关API
+  // 发送消息
+  async sendMessage(data) {
+    const response = await api.post('/api/message/send', data);
+    return response;
+  },
+
+  // 获取对话列表
+  async getConversations() {
+    const response = await api.get('/api/message/conversations');
+    return response;
+  },
+
+  // 获取与特定用户的聊天记录
+  async getConversation(otherUserId) {
+    const response = await api.get(`/api/message/conversation/${otherUserId}`);
+    return response;
+  },
+
+  // 标记消息为已读
+  async markAsRead(senderId) {
+    const response = await api.post(`/api/message/mark-read/${senderId}`);
+    return response;
+  },
+
+  // 获取未读消息数量
+  async getUnreadCount() {
+    const response = await api.get('/api/message/unread/count');
+    return response;
+  },
+
+  // 获取新消息（轮询）
+  async getNewMessages(otherUserId, timestamp) {
+    const params = timestamp ? { timestamp } : {};
+    const response = await api.get(`/api/message/new/${otherUserId}`, { params });
+    return response;
+  },
+
+  // 搜索联系人
+  async searchContacts(keyword, userType) {
+    const params = { keyword };
+    if (userType) {
+      params.userType = userType;
+    }
+    const response = await api.get('/api/message/search', { params });
+    return response;
+  },
+
+  // 更新家长信息（电话、邮箱、在线时间）
+  async updateParentInfo(data) {
+    const response = await api.post('/parent/update-info', data);
+    return response;
+  },
+
+  // 更新老师信息（在线时间）
+  async updateTeacherInfo(data) {
+    const response = await api.post('/teacher/update-info', data);
     return response;
   }
 };

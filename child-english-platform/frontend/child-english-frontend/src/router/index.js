@@ -3,6 +3,7 @@ import Home from '@/views/Home.vue';
 import StudentManagement from '@/views/teacher/StudentManagement.vue';
 import TeachingContent from '@/views/teacher/TeachingContent.vue';
 import LearningReport from '@/views/teacher/LearningReport.vue';
+import ContactParent from '@/views/teacher/ContactParent.vue';
 import FilePreview from '@/views/FilePreview.vue';
 // 家长功能页面
 import ChildProgress from '@/views/parent/ChildProgress.vue';
@@ -36,6 +37,12 @@ const routes = [
     path: '/teacher/reports',
     name: 'LearningReport',
     component: LearningReport,
+    meta: { requiresAuth: true, role: 'teacher' }
+  },
+  {
+    path: '/teacher/contact',
+    name: 'ContactParent',
+    component: ContactParent,
     meta: { requiresAuth: true, role: 'teacher' }
   },
   {

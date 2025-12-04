@@ -1,13 +1,19 @@
 package com.childenglish.config;
 
 import com.childenglish.utils.R;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
 import org.springframework.validation.BindException;
 import org.springframework.web.HttpRequestMethodNotSupportedException;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
+import org.springframework.web.context.request.ServletWebRequest;
+import org.springframework.web.context.request.WebRequest;
 
 import javax.servlet.http.HttpServletRequest;
+import javax.servlet.http.HttpServletResponse;
+import java.io.IOException;
 import java.util.stream.Collectors;
 
 @RestControllerAdvice
@@ -136,10 +142,32 @@ public class GlobalExceptionHandler {
      * 处理运行时异常
      */
     @ExceptionHandler(RuntimeException.class)
-    public R<Object> handleRuntimeException(RuntimeException e) {
+    public Object handleRuntimeException(RuntimeException e, WebRequest request) {
         String message = e.getMessage();
         // 转义错误消息，防止XSS
         message = sanitizeErrorMessage(message);
+        
+        // 检查请求的Content-Type，如果是流式响应，直接写入响应流
+        if (request instanceof ServletWebRequest) {
+            ServletWebRequest servletRequest = (ServletWebRequest) request;
+            HttpServletResponse response = servletRequest.getResponse();
+            if (response != null) {
+                String contentType = response.getContentType();
+                // 如果是流式响应类型，直接写入错误信息
+                if (contentType != null && contentType.contains("text/event-stream")) {
+                    try {
+                        response.setStatus(HttpStatus.INTERNAL_SERVER_ERROR.value());
+                        response.setContentType(MediaType.TEXT_PLAIN_VALUE);
+                        response.getWriter().write("操作失败: " + message);
+                        response.getWriter().flush();
+                        return null; // 返回null表示已经处理了响应
+                    } catch (IOException ex) {
+                        // 如果写入失败，继续使用默认的JSON响应
+                    }
+                }
+            }
+        }
+        
         return R.error("操作失败: " + message);
     }
 }

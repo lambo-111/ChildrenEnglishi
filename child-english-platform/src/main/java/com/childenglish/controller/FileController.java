@@ -60,9 +60,13 @@ public class FileController {
             }
 
             String fileName = fileStorageService.storeFile(file, fileType);
+            
+            // 构建文件访问URL
+            String fileUrl = "/file/download/" + fileName;
 
             Map<String, Object> result = new HashMap<>();
             result.put("fileName", fileName);
+            result.put("url", fileUrl);  // 添加完整的URL，方便前端使用
             result.put("originalName", file.getOriginalFilename());
             result.put("size", file.getSize());
             result.put("contentType", file.getContentType());

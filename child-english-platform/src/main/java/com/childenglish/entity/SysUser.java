@@ -10,6 +10,7 @@ public class SysUser {
     private String nickname;      // nick_name
     private String email;
     private String phone;         // phonenumber
+    private String onlineTime;    // online_time (格式：HH:mm-HH:mm)
     private String userType;      // user_type (00,01,02,03)
     private LocalDateTime createdTime; // create_time
 
@@ -50,6 +51,9 @@ public class SysUser {
 
     public String getPhone() { return phone; }
     public void setPhone(String phone) { this.phone = phone; }
+
+    public String getOnlineTime() { return onlineTime; }
+    public void setOnlineTime(String onlineTime) { this.onlineTime = onlineTime; }
 
     public String getUserType() { return userType; }
     public void setUserType(String userType) { this.userType = userType; }

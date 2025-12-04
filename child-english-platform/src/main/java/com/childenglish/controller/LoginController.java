@@ -131,6 +131,13 @@ public class LoginController {
                 onlineUserService.recordUserLogin(user.getId(), user.getUsername(), 
                     user.getRole(), sessionId, ipAddress, userAgent);
                 
+                // 将用户信息存储到HTTP Session中，供WebSocket使用
+                session.setAttribute("currentUser", user);
+                session.setAttribute("userId", user.getId());
+                session.setAttribute("username", user.getUsername());
+                logger.debug("用户信息已存储到HTTP Session: userId={}, username={}, sessionId={}", 
+                        user.getId(), user.getUsername(), sessionId);
+                
                 // 登录成功，返回用户信息和token（邮箱和手机号脱敏处理）
                 Map<String, Object> userInfo = convertUserToSafeMap(user);
                 Map<String, Object> data = new HashMap<>();
@@ -163,21 +170,44 @@ public class LoginController {
     }
 
     @GetMapping("/user/info")
-    public R getUserInfo() {
+    public R getUserInfo(HttpServletRequest request) {
         try {
-            Subject subject = SecurityUtils.getSubject();
-            if (subject.isAuthenticated()) {
-                SysUser currentUser = (SysUser) subject.getPrincipal();
-                // 对邮箱和手机号进行脱敏处理
-                Map<String, Object> userInfo = convertUserToSafeMap(currentUser);
-                Map<String, Object> data = new HashMap<>();
-                data.put("user", userInfo);
-                return R.ok().data(data);
-            } else {
+            // 从请求头中获取JWT Token
+            String authHeader = request.getHeader("Authorization");
+            if (authHeader == null || !authHeader.startsWith("Bearer ")) {
+                logger.debug("未找到Authorization头或格式不正确");
                 return R.error("用户未登录");
             }
+            
+            String token = authHeader.substring(7); // 移除 "Bearer " 前缀
+            
+            // 验证token
+            if (!jwtUtil.validateToken(token)) {
+                logger.debug("Token验证失败");
+                return R.error("用户未登录");
+            }
+            
+            // 从token中获取用户ID
+            Long userId = jwtUtil.getUserIdFromToken(token);
+            if (userId == null) {
+                logger.debug("无法从Token中获取用户ID");
+                return R.error("用户未登录");
+            }
+            
+            // 从数据库查询用户信息
+            SysUser currentUser = sysUserMapper.findById(userId);
+            if (currentUser == null) {
+                logger.debug("用户不存在: {}", userId);
+                return R.error("用户不存在");
+            }
+            
+            // 对邮箱和手机号进行脱敏处理
+            Map<String, Object> userInfo = convertUserToSafeMap(currentUser);
+            Map<String, Object> data = new HashMap<>();
+            data.put("user", userInfo);
+            return R.ok().data(data);
         } catch (Exception e) {
-            System.err.println("获取用户信息失败: " + e.getMessage());
+            logger.error("获取用户信息失败: {}", e.getMessage(), e);
             return R.error("获取用户信息失败");
         }
     }
@@ -221,15 +251,15 @@ public class LoginController {
             }
         }
         
-        // 邮箱和手机号需要先解密再脱敏
+        // 邮箱和手机号需要先解密，返回完整信息（用户自己查看自己的信息，不脱敏）
         if (user.getEmail() != null && !user.getEmail().isEmpty()) {
             try {
                 // 尝试解密（如果是加密的）
                 String email = DataEncryptionUtils.decryptSensitiveField(user.getEmail());
-                userMap.put("email", maskEmail(email));
+                userMap.put("email", email);
             } catch (Exception e) {
-                // 如果解密失败，可能是未加密的，直接脱敏
-                userMap.put("email", maskEmail(user.getEmail()));
+                // 如果解密失败，可能是未加密的，直接使用
+                userMap.put("email", user.getEmail());
             }
         } else {
             userMap.put("email", null);
@@ -239,14 +269,17 @@ public class LoginController {
             try {
                 // 尝试解密（如果是加密的）
                 String phone = DataEncryptionUtils.decryptSensitiveField(user.getPhone());
-                userMap.put("phone", maskPhone(phone));
+                userMap.put("phone", phone);
             } catch (Exception e) {
-                // 如果解密失败，可能是未加密的，直接脱敏
-                userMap.put("phone", maskPhone(user.getPhone()));
+                // 如果解密失败，可能是未加密的，直接使用
+                userMap.put("phone", user.getPhone());
             }
         } else {
             userMap.put("phone", null);
         }
+        
+        // 在线时间
+        userMap.put("onlineTime", user.getOnlineTime() != null ? user.getOnlineTime() : "19:00-22:00");
         
         // 不返回密码
         return userMap;

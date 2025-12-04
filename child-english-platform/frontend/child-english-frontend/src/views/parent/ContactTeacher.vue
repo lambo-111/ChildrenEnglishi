@@ -7,6 +7,9 @@
       </button>
       <h1>💬 联系老师</h1>
       <div class="header-actions">
+        <button class="action-btn edit-info-btn" @click="showEditInfo = true">
+          ✏️ 修改信息
+        </button>
         <button class="action-btn search-btn" @click="showSearch = true">
           🔍 搜索老师
         </button>
@@ -20,7 +23,6 @@
         <div class="teachers-sidebar">
           <div class="sidebar-header">
             <h2>👩‍🏫 我的老师</h2>
-            <button class="add-teacher-btn" @click="showAddTeacher = true">➕</button>
           </div>
           
           <div class="teachers-list">
@@ -32,16 +34,26 @@
               @click="selectTeacher(teacher)"
             >
               <div class="teacher-avatar">
-                <img :src="teacher.avatar" :alt="teacher.name" />
                 <span v-if="teacher.unreadCount > 0" class="unread-badge">{{ teacher.unreadCount }}</span>
                 <span v-if="teacher.isOnline" class="online-dot"></span>
               </div>
               <div class="teacher-info">
-                <div class="teacher-name">{{ teacher.name }}</div>
+                <div class="teacher-name">
+                  <span v-if="teacher.isRelated" class="related-badge">*</span>
+                  {{ teacher.name }}
+                </div>
                 <div class="teacher-subject">{{ teacher.subject }}</div>
                 <div class="teacher-last-message">{{ teacher.lastMessage }}</div>
               </div>
               <div class="teacher-time">{{ teacher.lastTime }}</div>
+              <button 
+                v-if="!teacher.isRelated"
+                class="delete-btn" 
+                @click.stop="deleteTeacher(teacher)"
+                title="删除对话"
+              >
+                🗑️
+              </button>
             </div>
           </div>
         </div>
@@ -53,7 +65,6 @@
             <div class="chat-header">
               <div class="chat-teacher-info">
                 <div class="chat-avatar">
-                  <img :src="selectedTeacher.avatar" :alt="selectedTeacher.name" />
                   <span v-if="selectedTeacher.isOnline" class="online-dot"></span>
                 </div>
                 <div class="chat-info">
@@ -68,12 +79,6 @@
                 <button class="chat-action-btn" @click="showTeacherInfo = true" title="查看资料">
                   ℹ️
                 </button>
-                <button class="chat-action-btn" @click="showCallModal = true" title="语音通话">
-                  📞
-                </button>
-                <button class="chat-action-btn" @click="showVideoModal = true" title="视频通话">
-                  📹
-                </button>
               </div>
             </div>
 
@@ -85,9 +90,6 @@
                 class="message-item"
                 :class="{ 'own-message': message.isOwn }"
               >
-                <div v-if="!message.isOwn" class="message-avatar">
-                  <img :src="selectedTeacher.avatar" :alt="selectedTeacher.name" />
-                </div>
                 <div class="message-content">
                   <div class="message-header">
                     <span class="message-sender">{{ message.isOwn ? '我' : selectedTeacher.name }}</span>
@@ -100,7 +102,15 @@
                       :key="index"
                       class="attachment-item"
                     >
-                      📎 {{ attachment.name }}
+                      <template v-if="attachment.type === 'image'">
+                        <img :src="getAttachmentImageUrl(attachment)" :alt="attachment.name" class="attachment-image" @click="previewImage(getAttachmentUrl(attachment))" />
+                        <div class="attachment-name">{{ attachment.name }}</div>
+                      </template>
+                      <template v-else>
+                        <span class="file-icon">📎</span>
+                        <a :href="getAttachmentUrl(attachment)" target="_blank" class="attachment-link">{{ attachment.name }}</a>
+                        <span class="attachment-size">({{ formatFileSize(attachment.size) }})</span>
+                      </template>
                     </div>
                   </div>
                 </div>
@@ -113,10 +123,10 @@
                 <button class="toolbar-btn" @click="showEmojiPicker = !showEmojiPicker" title="表情">
                   😊
                 </button>
-                <button class="toolbar-btn" @click="showFilePicker = true" title="文件">
+                <button class="toolbar-btn" @click="triggerFileInput" title="文件">
                   📎
                 </button>
-                <button class="toolbar-btn" @click="showImagePicker = true" title="图片">
+                <button class="toolbar-btn" @click="triggerImageInput" title="图片">
                   🖼️
                 </button>
               </div>
@@ -130,6 +140,50 @@
                   {{ emoji }}
                 </span>
               </div>
+              <!-- 文件预览区域 -->
+              <div v-if="selectedFiles.length > 0 || selectedImages.length > 0" class="attachment-preview">
+                <div v-for="(file, index) in selectedFiles" :key="'file-' + index" class="attachment-preview-item">
+                  <div class="file-preview">
+                    <span class="file-icon">📄</span>
+                    <span class="file-name">{{ file.name }}</span>
+                    <span class="file-size">({{ formatFileSize(file.size) }})</span>
+                    <button class="remove-attachment" @click="removeFile(index)">×</button>
+                  </div>
+                </div>
+                <div v-for="(image, index) in selectedImages" :key="'image-' + index" class="attachment-preview-item">
+                  <div class="image-preview">
+                    <img :src="image.preview" :alt="image.name" />
+                    <div class="image-info">
+                      <span class="image-name">{{ image.name }}</span>
+                      <button class="remove-attachment" @click="removeImage(index)">×</button>
+                    </div>
+                  </div>
+                </div>
+              </div>
+              <!-- 上传进度 -->
+              <div v-if="uploading" class="upload-progress">
+                <div class="progress-bar">
+                  <div class="progress-fill" :style="{ width: uploadProgress + '%' }"></div>
+                </div>
+                <span class="progress-text">上传中... {{ uploadProgress }}%</span>
+              </div>
+              <!-- 隐藏的文件输入 -->
+              <input
+                type="file"
+                ref="fileInput"
+                @change="handleFileSelect"
+                style="display: none"
+                accept="*/*"
+                multiple
+              />
+              <input
+                type="file"
+                ref="imageInput"
+                @change="handleImageSelect"
+                style="display: none"
+                accept="image/*"
+                multiple
+              />
               <div class="input-wrapper">
                 <textarea 
                   v-model="newMessage"
@@ -139,7 +193,10 @@
                   @keydown.enter.exact.prevent="sendMessage"
                   @keydown.enter.shift.exact="newMessage += '\n'"
                 ></textarea>
-                <button class="send-btn" @click="sendMessage" :disabled="!newMessage.trim()">
+                <button class="ai-suggest-btn" @click="getAISuggestion" :disabled="!newMessage.trim() || uploading" title="AI建议">
+                  ✨
+                </button>
+                <button class="send-btn" @click="sendMessage" :disabled="(!newMessage.trim() && selectedFiles.length === 0 && selectedImages.length === 0) || uploading">
                   发送
                 </button>
               </div>
@@ -151,8 +208,8 @@
             <div class="empty-icon">💬</div>
             <h3>选择一个老师开始聊天</h3>
             <p>从左侧列表中选择一位老师，或添加新老师</p>
-            <button class="add-teacher-main-btn" @click="showAddTeacher = true">
-              ➕ 添加老师
+            <button class="add-teacher-main-btn" @click="showSearch = true">
+              🔍 搜索老师
             </button>
           </div>
         </div>
@@ -207,12 +264,12 @@
       </div>
     </div>
 
-    <!-- 添加老师弹窗 -->
-    <div v-if="showAddTeacher" class="modal-overlay" @click="showAddTeacher = false">
+    <!-- 搜索老师弹窗 -->
+    <div v-if="showSearch" class="modal-overlay" @click="showSearch = false">
       <div class="modal-content" @click.stop>
         <div class="modal-header">
-          <h3>添加老师</h3>
-          <button class="modal-close" @click="showAddTeacher = false">×</button>
+          <h3>搜索老师</h3>
+          <button class="modal-close" @click="showSearch = false">×</button>
         </div>
         <div class="modal-body">
           <div class="form-group">
@@ -220,8 +277,9 @@
             <input 
               type="text" 
               v-model="searchTeacherQuery" 
-              placeholder="输入老师姓名或ID"
+              placeholder="输入老师姓名或用户名"
               class="form-input"
+              @input="searchTeachers"
             >
           </div>
           <div class="search-results">
@@ -229,14 +287,19 @@
               v-for="teacher in searchResults" 
               :key="teacher.id"
               class="search-result-item"
-              @click="addTeacher(teacher)"
+              @click="selectTeacherFromSearch(teacher)"
             >
-              <img :src="teacher.avatar" :alt="teacher.name" class="result-avatar">
               <div class="result-info">
                 <div class="result-name">{{ teacher.name }}</div>
-                <div class="result-subject">{{ teacher.subject }}</div>
+                <div class="result-remark" v-if="teacher.remark">{{ teacher.remark }}</div>
+                <div class="result-status">
+                  <span v-if="teacher.isOnline" class="status-online">在线</span>
+                  <span v-else class="status-offline">离线</span>
+                </div>
               </div>
-              <button class="add-btn">添加</button>
+            </div>
+            <div v-if="searchTeacherQuery && searchResults.length === 0" class="no-results">
+              未找到相关老师
             </div>
           </div>
         </div>
@@ -252,21 +315,20 @@
         </div>
         <div class="modal-body">
           <div class="teacher-profile">
-            <img :src="selectedTeacher.avatar" :alt="selectedTeacher.name" class="profile-avatar">
             <h3>{{ selectedTeacher.name }}</h3>
             <p class="profile-subject">{{ selectedTeacher.subject }}</p>
             <div class="profile-info">
               <div class="info-item">
                 <span class="info-label">教学经验</span>
-                <span class="info-value">{{ selectedTeacher.experience }}年</span>
+                <span class="info-value">{{ selectedTeacher.experience || '5' }}年</span>
               </div>
               <div class="info-item">
                 <span class="info-label">学生评价</span>
-                <span class="info-value">⭐ {{ selectedTeacher.rating }}/5.0</span>
+                <span class="info-value">⭐ {{ selectedTeacher.rating || '5.0' }}/5.0</span>
               </div>
               <div class="info-item">
                 <span class="info-label">在线时间</span>
-                <span class="info-value">{{ selectedTeacher.onlineHours }}</span>
+                <span class="info-value">{{ selectedTeacher.onlineHours || '9:00-18:00' }}</span>
               </div>
             </div>
             <div class="profile-description">
@@ -277,10 +339,58 @@
         </div>
       </div>
     </div>
+
+    <!-- 修改信息弹窗 -->
+    <div v-if="showEditInfo" class="modal-overlay" @click="showEditInfo = false">
+      <div class="modal-content edit-info-modal" @click.stop>
+        <div class="modal-header">
+          <h3>修改信息</h3>
+          <button class="modal-close" @click="showEditInfo = false">×</button>
+        </div>
+        <div class="modal-body">
+          <div class="edit-form">
+            <div class="form-item">
+              <label>联系电话</label>
+              <input 
+                type="text" 
+                v-model="userInfo.phone" 
+                placeholder="请输入联系电话"
+                maxlength="20"
+              />
+            </div>
+            <div class="form-item">
+              <label>联系邮箱</label>
+              <input 
+                type="email" 
+                v-model="userInfo.email" 
+                placeholder="请输入联系邮箱"
+              />
+            </div>
+            <div class="form-item">
+              <label>在线时间</label>
+              <input 
+                type="text" 
+                v-model="userInfo.onlineTime" 
+                placeholder="格式：HH:mm-HH:mm（如：19:00-22:00）"
+                pattern="\d{2}:\d{2}-\d{2}:\d{2}"
+              />
+              <small class="form-hint">格式：HH:mm-HH:mm（如：19:00-22:00）</small>
+            </div>
+          </div>
+        </div>
+        <div class="modal-footer">
+          <button class="btn btn-cancel" @click="showEditInfo = false">取消</button>
+          <button class="btn btn-primary" @click="saveUserInfo">保存</button>
+        </div>
+      </div>
+    </div>
   </div>
 </template>
 
 <script>
+import { childEnglishApi } from '@/api/childEnglishApi';
+import websocketService from '@/utils/websocket';
+
 export default {
   name: 'ContactTeacher',
   data() {
@@ -292,8 +402,12 @@ export default {
       showFilePicker: false,
       showImagePicker: false,
       showSearch: false,
-      showCallModal: false,
-      showVideoModal: false,
+      showEditInfo: false,
+      userInfo: {
+        phone: '',
+        email: '',
+        onlineTime: '19:00-22:00'
+      },
       newMessage: '',
       expandedFaqs: [],
       searchTeacherQuery: '',
@@ -386,44 +500,547 @@ export default {
           answer: '您可以在"学习进度"页面查看详细的学习报告，也可以直接向老师询问。'
         }
       ],
-      searchResults: []
+      searchResults: [],
+      selectedFiles: [],
+      selectedImages: [],
+      uploading: false,
+      uploadProgress: 0,
+      currentUserId: null,
+      onlineStatusTimer: null
     };
   },
+  async mounted() {
+    // 获取当前用户ID并连接WebSocket
+    await this.initWebSocket();
+    // 加载用户信息
+    await this.loadUserInfo();
+    // 加载老师列表
+    this.loadTeachers();
+    // 定时刷新在线状态（每30秒）
+    this.onlineStatusTimer = setInterval(() => {
+      this.updateOnlineStatus();
+    }, 30000);
+  },
+  beforeUnmount() {
+    // 断开WebSocket连接
+    websocketService.disconnect();
+    // 清除定时器
+    if (this.onlineStatusTimer) {
+      clearInterval(this.onlineStatusTimer);
+    }
+  },
   methods: {
-    selectTeacher(teacher) {
+    async loadTeachers() {
+      this.loading = true;
+      try {
+        const response = await childEnglishApi.getConversations();
+        let relatedTeachers = [];
+        if (response && response.data && response.data.conversations) {
+          // 后端已经根据关系返回了老师列表（家长只能看到孩子的老师）
+          relatedTeachers = response.data.conversations.map(conv => ({
+            id: conv.id,
+            name: conv.name,
+            subject: '英语', // 默认科目
+            avatar: conv.avatar || `https://via.placeholder.com/50/667eea/FFFFFF?text=${conv.name ? conv.name.substring(0, 1) : 'T'}`,
+            lastMessage: conv.lastMessage || '',
+            lastTime: conv.lastTime || '',
+            unreadCount: conv.unreadCount || 0,
+            isOnline: conv.isOnline || false, // 从后端获取在线状态
+            experience: '5', // 默认5年
+            rating: '5.0', // 默认5.0星
+            onlineHours: conv.onlineTime || '9:00-18:00', // 从后端获取，默认9:00-18:00
+            description: '',
+            isRelated: conv.isRelated !== undefined ? conv.isRelated : true // 标记为有关系
+          }));
+        }
+        
+        // 从localStorage加载搜索添加的联系人
+        const savedContacts = this.loadSavedContacts();
+        const savedTeacherIds = new Set(relatedTeachers.map(t => t.id));
+        
+        // 合并搜索添加的联系人（排除已存在的）
+        for (const saved of savedContacts) {
+          if (!savedTeacherIds.has(saved.id)) {
+            relatedTeachers.push({
+              ...saved,
+              isRelated: false // 搜索添加的标记为无关系
+            });
+          }
+        }
+        
+        this.teachers = relatedTeachers;
+        
+        // 自动选择第一个联系人（如果有的话）
+        if (this.teachers.length > 0 && !this.selectedTeacher) {
+          console.log('自动选择第一个联系人:', this.teachers[0]);
+          this.selectTeacher(this.teachers[0]);
+        }
+        this.loading = false;
+      } catch (error) {
+        console.error('加载老师列表失败:', error);
+        this.teachers = [];
+        this.loading = false;
+      }
+    },
+    
+    async selectTeacher(teacher) {
       this.selectedTeacher = teacher;
-      // 清除未读消息数
-      teacher.unreadCount = 0;
-      // 滚动到底部
+      // 加载该老师的聊天记录
+      await this.loadMessages(teacher.id);
+      // 滚动到底部后，标记消息为已读
       this.$nextTick(() => {
         this.scrollToBottom();
+        // 延迟标记为已读，确保用户看到了消息
+        setTimeout(() => {
+          this.markConversationAsRead(teacher.id);
+        }, 500);
       });
     },
     
-    sendMessage() {
-      if (!this.newMessage.trim()) return;
+    // 标记对话为已读
+    async markConversationAsRead(teacherId) {
+      try {
+        console.log('📖 标记消息为已读: teacherId=', teacherId);
+        // 调用API标记消息为已读
+        await childEnglishApi.markAsRead(teacherId);
+        // 更新前端未读消息数
+        const teacher = this.teachers.find(t => t.id === teacherId);
+        if (teacher) {
+          teacher.unreadCount = 0;
+        }
+        console.log('✅ 消息已标记为已读');
+      } catch (error) {
+        console.error('❌ 标记消息为已读失败:', error);
+      }
+    },
+    
+    // 初始化WebSocket连接
+    async initWebSocket() {
+      try {
+        // 首先尝试从sessionStorage获取用户信息（路由守卫已经验证过用户已登录）
+        const userDataStr = sessionStorage.getItem('user');
+        if (userDataStr) {
+          try {
+            const userData = JSON.parse(userDataStr);
+            if (userData && userData.id) {
+              this.currentUserId = userData.id;
+              console.log('从sessionStorage获取用户ID:', this.currentUserId);
+              // 连接WebSocket
+              this.connectWebSocket();
+              return; // 成功获取用户ID，直接返回
+            }
+          } catch (parseError) {
+            console.warn('解析sessionStorage中的用户数据失败:', parseError);
+          }
+        }
+        
+        // 如果sessionStorage中没有用户信息，尝试从API获取
+        const userInfo = await childEnglishApi.getUserInfo();
+        if (userInfo && userInfo.data && userInfo.data.user) {
+          this.currentUserId = userInfo.data.user.id;
+          // 连接WebSocket
+          this.connectWebSocket();
+        } else {
+          console.warn('无法获取用户信息，但继续使用页面功能（WebSocket可能不可用）');
+          // 不跳转，允许用户继续使用页面（只是WebSocket功能不可用）
+        }
+      } catch (error) {
+        console.error('获取用户信息失败:', error);
+        // 即使API调用失败，也不跳转，因为路由守卫已经验证过用户已登录
+        // 只是WebSocket功能可能不可用，但页面其他功能仍然可以使用
+        console.warn('WebSocket初始化失败，但页面功能仍然可用');
+      }
+    },
+
+    // 连接WebSocket
+    connectWebSocket() {
+      if (!this.currentUserId) {
+        console.warn('用户ID未获取，无法连接WebSocket');
+        return;
+      }
+
+      websocketService.connect(
+        this.currentUserId,
+        (message) => {
+          this.handleWebSocketMessage(message);
+        },
+        (error) => {
+          console.error('WebSocket连接错误:', error);
+          // WebSocket连接失败不影响页面使用，会降级到HTTP API
+        }
+      );
+    },
+
+    // 处理WebSocket消息
+    handleWebSocketMessage(message) {
+      if (message.type === 'message') {
+        // 收到新消息
+        if (this.selectedTeacher && message.senderId === this.selectedTeacher.id) {
+          // 当前正在查看的对话，直接添加到消息列表
+          const newMessage = {
+            id: message.messageId,
+            text: message.content,
+            time: new Date(message.createTime).toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' }),
+            isOwn: false,
+            messageType: message.messageType
+          };
+          // 处理附件
+          if (message.attachments) {
+            try {
+              let attachments = typeof message.attachments === 'string' 
+                ? JSON.parse(message.attachments) 
+                : message.attachments;
+              
+              // 确保附件数组格式正确，并构建完整的URL
+              if (Array.isArray(attachments)) {
+                attachments = attachments.map(att => {
+                  // 如果URL是相对路径，确保以/开头
+                  if (att.url && !att.url.startsWith('http') && !att.url.startsWith('/')) {
+                    att.url = '/' + att.url;
+                  }
+                  // 如果URL是文件名，构建完整路径
+                  if (att.url && att.url.startsWith('/file/download/')) {
+                    // URL已经是完整路径，不需要修改
+                  } else if (att.url && !att.url.startsWith('http') && !att.url.startsWith('/')) {
+                    att.url = '/file/download/' + att.url;
+                  }
+                  return att;
+                });
+              }
+              
+              newMessage.attachments = attachments;
+              console.log('✅ 附件解析成功:', attachments);
+            } catch (e) {
+              console.error('❌ 解析附件失败:', e, message.attachments);
+              newMessage.attachments = [];
+            }
+          }
+          this.messages.push(newMessage);
+          this.$nextTick(() => {
+            this.scrollToBottom();
+          });
+          
+          // 当前正在查看该对话，自动标记为已读
+          this.markConversationAsRead(this.selectedTeacher.id);
+        } else {
+          // 更新对应联系人的未读消息数和最后消息
+          const teacher = this.teachers.find(t => t.id === message.senderId);
+          if (teacher) {
+            teacher.unreadCount = (teacher.unreadCount || 0) + 1;
+            teacher.lastMessage = message.content;
+            teacher.lastTime = new Date(message.createTime).toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' });
+          } else {
+            // 如果联系人不在列表中，重新加载联系人列表（可能新增了联系人）
+            console.log('收到新消息，但联系人不在列表中，重新加载联系人列表');
+            this.loadTeachers();
+          }
+        }
+      } else if (message.type === 'user_online' || message.type === 'user_offline') {
+        // 在线状态更新
+        const teacher = this.teachers.find(t => t.id === message.userId);
+        if (teacher) {
+          teacher.isOnline = message.type === 'user_online';
+        }
+        // 如果当前选中的老师状态更新，也要更新selectedTeacher
+        if (this.selectedTeacher && this.selectedTeacher.id === message.userId) {
+          this.selectedTeacher.isOnline = message.type === 'user_online';
+        }
+      } else if (message.type === 'ack') {
+        // 消息发送确认
+        console.log('消息发送成功:', message.messageId);
+      } else if (message.type === 'error') {
+        // 错误消息
+        console.error('WebSocket错误:', message.message);
+        alert(message.message);
+      }
+    },
+    
+    async loadMessages(teacherId) {
+      try {
+        console.log('📥 加载聊天记录: teacherId=', teacherId);
+        const response = await childEnglishApi.getConversation(teacherId);
+        if (response && response.data && response.data.messages) {
+          this.messages = response.data.messages;
+          console.log('✅ 聊天记录加载成功，共', this.messages.length, '条消息');
+          
+          // 注意：这里不立即清除未读消息数，等用户真正查看消息后再标记为已读
+          // 未读消息数会在markConversationAsRead中清除
+        } else {
+          this.messages = [];
+          console.log('📭 暂无聊天记录');
+        }
+        this.$nextTick(() => {
+          this.scrollToBottom();
+        });
+      } catch (error) {
+        console.error('❌ 加载聊天记录失败:', error);
+        this.messages = [];
+      }
+    },
+    
+    // 更新在线状态
+    async updateOnlineStatus() {
+      try {
+        const response = await childEnglishApi.getConversations();
+        if (response && response.data && response.data.conversations) {
+          // 更新每个老师的在线状态
+          response.data.conversations.forEach(conv => {
+            const teacher = this.teachers.find(t => t.id === conv.id);
+            if (teacher) {
+              teacher.isOnline = conv.isOnline || false;
+            }
+            // 如果当前选中的老师，也要更新selectedTeacher
+            if (this.selectedTeacher && this.selectedTeacher.id === conv.id) {
+              this.selectedTeacher.isOnline = conv.isOnline || false;
+            }
+          });
+        }
+      } catch (error) {
+        console.error('更新在线状态失败:', error);
+      }
+    },
+    
+    triggerFileInput() {
+      this.$refs.fileInput.click();
+    },
+
+    triggerImageInput() {
+      this.$refs.imageInput.click();
+    },
+
+    handleFileSelect(event) {
+      const files = Array.from(event.target.files);
+      files.forEach(file => {
+        // 检查文件大小（最大50MB）
+        if (file.size > 50 * 1024 * 1024) {
+          alert(`文件 ${file.name} 大小超过50MB限制`);
+          return;
+        }
+        this.selectedFiles.push(file);
+      });
+      // 清空input值，允许重复选择同一文件
+      event.target.value = '';
+    },
+
+    handleImageSelect(event) {
+      const files = Array.from(event.target.files);
+      files.forEach(file => {
+        // 检查是否为图片
+        if (!file.type.startsWith('image/')) {
+          alert(`文件 ${file.name} 不是图片格式`);
+          return;
+        }
+        // 检查文件大小（最大10MB）
+        if (file.size > 10 * 1024 * 1024) {
+          alert(`图片 ${file.name} 大小超过10MB限制`);
+          return;
+        }
+        // 创建预览
+        const reader = new FileReader();
+        reader.onload = (e) => {
+          this.selectedImages.push({
+            file: file,
+            name: file.name,
+            preview: e.target.result
+          });
+        };
+        reader.readAsDataURL(file);
+      });
+      // 清空input值
+      event.target.value = '';
+    },
+
+    removeFile(index) {
+      this.selectedFiles.splice(index, 1);
+    },
+
+    removeImage(index) {
+      this.selectedImages.splice(index, 1);
+    },
+
+    formatFileSize(bytes) {
+      if (bytes === 0) return '0 Bytes';
+      const k = 1024;
+      const sizes = ['Bytes', 'KB', 'MB', 'GB'];
+      const i = Math.floor(Math.log(bytes) / Math.log(k));
+      return Math.round(bytes / Math.pow(k, i) * 100) / 100 + ' ' + sizes[i];
+    },
+
+    async uploadAttachments() {
+      const attachments = [];
+      
+      // 上传文件
+      for (const file of this.selectedFiles) {
+        try {
+          this.uploading = true;
+          const response = await childEnglishApi.uploadFile(file, (progressEvent) => {
+            if (progressEvent.total) {
+              this.uploadProgress = Math.round((progressEvent.loaded * 100) / progressEvent.total);
+            }
+          });
+          
+          if (response && response.data) {
+            // 构建完整的文件URL
+            const fileUrl = response.data.url || `/file/download/${response.data.fileName}`;
+            attachments.push({
+              name: file.name || response.data.originalName,
+              url: fileUrl,
+              type: 'file',
+              size: file.size || response.data.size
+            });
+            console.log('✅ 文件上传成功:', {
+              name: file.name,
+              url: fileUrl,
+              fileName: response.data.fileName
+            });
+          }
+        } catch (error) {
+          console.error(`上传文件 ${file.name} 失败:`, error);
+          alert(`文件 ${file.name} 上传失败`);
+        }
+      }
+
+      // 上传图片
+      for (const imageData of this.selectedImages) {
+        try {
+          this.uploading = true;
+          const response = await childEnglishApi.uploadFile(imageData.file, (progressEvent) => {
+            if (progressEvent.total) {
+              this.uploadProgress = Math.round((progressEvent.loaded * 100) / progressEvent.total);
+            }
+          }, 'image');
+          
+          if (response && response.data) {
+            // 构建完整的图片URL
+            const imageUrl = response.data.url || `/file/download/${response.data.fileName}`;
+            attachments.push({
+              name: imageData.name || response.data.originalName,
+              url: imageUrl,
+              type: 'image',
+              preview: imageData.preview,  // 保留预览图（base64）
+              size: imageData.file.size || response.data.size
+            });
+            console.log('✅ 图片上传成功:', {
+              name: imageData.name,
+              url: imageUrl,
+              fileName: response.data.fileName
+            });
+          }
+        } catch (error) {
+          console.error(`上传图片 ${imageData.name} 失败:`, error);
+          alert(`图片 ${imageData.name} 上传失败`);
+        }
+      }
+
+      this.uploading = false;
+      this.uploadProgress = 0;
+      return attachments;
+    },
+
+    async sendMessage() {
+      if ((!this.newMessage.trim() && this.selectedFiles.length === 0 && this.selectedImages.length === 0) || !this.selectedTeacher) {
+        return;
+      }
+      
+      // 先上传附件
+      let attachments = [];
+      if (this.selectedFiles.length > 0 || this.selectedImages.length > 0) {
+        attachments = await this.uploadAttachments();
+      }
       
       const message = {
         id: Date.now(),
-        text: this.newMessage,
+        text: this.newMessage || (attachments.length > 0 ? '[附件]' : ''),
         time: new Date().toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' }),
-        isOwn: true
+        isOwn: true,
+        attachments: attachments
       };
       
       this.messages.push(message);
+      const messageText = this.newMessage || (attachments.length > 0 ? '[附件]' : '');
       this.newMessage = '';
       this.showEmojiPicker = false;
+      this.selectedFiles = [];
+      this.selectedImages = [];
       
-      // 模拟老师回复
-      setTimeout(() => {
-        this.messages.push({
-          id: Date.now() + 1,
-          text: '收到，我会关注一下。',
-          time: new Date().toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' }),
-          isOwn: false
-        });
-        this.scrollToBottom();
-      }, 1000);
+      // 更新最后一条消息
+      if (this.selectedTeacher) {
+        this.selectedTeacher.lastMessage = messageText;
+        this.selectedTeacher.lastTime = message.time;
+      }
+      
+      try {
+        // 准备附件JSON字符串（移除preview字段，避免数据过长）
+        let attachmentsJson = null;
+        if (attachments && attachments.length > 0) {
+          // 只保留必要的字段，移除preview（base64预览图）以减小数据大小
+          const attachmentsForDb = attachments.map(att => ({
+            name: att.name,
+            url: att.url,
+            type: att.type,
+            size: att.size
+            // 不包含preview字段，因为它是base64编码的图片，数据量很大
+          }));
+          attachmentsJson = JSON.stringify(attachmentsForDb);
+          console.log('📎 准备发送附件（已移除preview）:', attachmentsForDb.length, '个附件');
+        }
+        
+        // 验证是否选择了联系人
+        if (!this.selectedTeacher || !this.selectedTeacher.id) {
+          console.error('❌ 发送消息失败: 未选择联系人');
+          alert('请先选择要发送消息的老师');
+          this.messages.pop(); // 移除刚添加的消息
+          return;
+        }
+        
+        // 验证receiverId是否有效（不能发送给自己）
+        if (this.selectedTeacher.id === this.currentUserId) {
+          console.error('❌ 发送消息失败: 不能发送消息给自己', {
+            receiverId: this.selectedTeacher.id,
+            currentUserId: this.currentUserId
+          });
+          alert('不能发送消息给自己，请选择其他联系人');
+          this.messages.pop(); // 移除刚添加的消息
+          return;
+        }
+        
+        console.log('📤 发送消息: receiverId=', this.selectedTeacher.id, 'currentUserId=', this.currentUserId, 
+                    'selectedTeacher=', this.selectedTeacher, 
+                    'websocketConnected=', websocketService.isConnected());
+        
+        // 优先使用WebSocket发送
+        if (websocketService.isConnected()) {
+          console.log('✅ WebSocket已连接，使用WebSocket发送消息');
+          const sent = websocketService.sendMessage(
+            this.selectedTeacher.id,
+            messageText,
+            attachments && attachments.length > 0 ? 'file' : 'text',
+            attachmentsJson
+          );
+          if (!sent) {
+            // WebSocket发送失败，降级到HTTP API
+            await childEnglishApi.sendMessage({
+              receiverId: this.selectedTeacher.id,
+              content: messageText,
+              messageType: attachments && attachments.length > 0 ? 'file' : 'text',
+              attachments: attachmentsJson
+            });
+          }
+        } else {
+          // WebSocket未连接，使用HTTP API
+          await childEnglishApi.sendMessage({
+            receiverId: this.selectedTeacher.id,
+            content: messageText,
+            messageType: attachments && attachments.length > 0 ? 'file' : 'text',
+            attachments: attachmentsJson
+          });
+        }
+      } catch (error) {
+        console.error('发送消息失败:', error);
+        alert('发送消息失败，请稍后重试');
+        // 如果发送失败，从消息列表中移除刚添加的消息
+        this.messages.pop();
+      }
       
       this.scrollToBottom();
     },
@@ -466,12 +1083,274 @@ export default {
       this.sendMessage();
     },
     
-    addTeacher(teacher) {
-      // 后续实现添加老师功能
-      alert(`添加${teacher.name}功能开发中...`);
-      this.showAddTeacher = false;
+    // 加载用户信息
+    async loadUserInfo() {
+      try {
+        const response = await childEnglishApi.getUserInfo();
+        if (response && response.data && response.data.user) {
+          const user = response.data.user;
+          this.userInfo = {
+            phone: user.phone || '',
+            email: user.email || '',
+            onlineTime: user.onlineTime || '19:00-22:00'
+          };
+          console.log('✅ 用户信息加载成功:', this.userInfo);
+        }
+      } catch (error) {
+        console.error('❌ 加载用户信息失败:', error);
+        // 使用默认值
+        this.userInfo.onlineTime = '19:00-22:00';
+      }
     },
     
+    // 保存用户信息
+    async saveUserInfo() {
+      // 验证在线时间格式（允许一位或两位数字，如 9:00 或 09:00）
+      if (this.userInfo.onlineTime && !this.userInfo.onlineTime.match(/^\d{1,2}:\d{2}-\d{1,2}:\d{2}$/)) {
+        alert('在线时间格式不正确，应为：HH:mm-HH:mm（如：19:00-22:00 或 9:00-18:00）');
+        return;
+      }
+      
+      // 验证邮箱格式（如果填写了）
+      if (this.userInfo.email && !this.userInfo.email.match(/^[^\s@]+@[^\s@]+\.[^\s@]+$/)) {
+        alert('邮箱格式不正确');
+        return;
+      }
+      
+      try {
+        const response = await childEnglishApi.updateParentInfo({
+          phone: this.userInfo.phone || null,
+          email: this.userInfo.email || null,
+          onlineTime: this.userInfo.onlineTime || '19:00-22:00'
+        });
+        
+        if (response && response.code === 200) {
+          alert('信息更新成功');
+          this.showEditInfo = false;
+          // 重新加载用户信息
+          await this.loadUserInfo();
+        } else {
+          alert(response.msg || '信息更新失败');
+        }
+      } catch (error) {
+        console.error('❌ 保存用户信息失败:', error);
+        alert('信息更新失败，请稍后重试');
+      }
+    },
+    
+    // 删除对话（从列表中移除，不删除数据库记录）
+    deleteTeacher(teacher) {
+      // 有关系的联系人不能删除
+      if (teacher.isRelated) {
+        alert('有关系的联系人不能删除');
+        return;
+      }
+      
+      if (!confirm(`确定要删除与${teacher.name}的对话吗？\n（消息记录不会被删除）`)) {
+        return;
+      }
+      
+      // 如果删除的是当前选中的老师，清空选中状态
+      if (this.selectedTeacher && this.selectedTeacher.id === teacher.id) {
+        this.selectedTeacher = null;
+        this.messages = [];
+      }
+      
+      // 从列表中移除
+      const index = this.teachers.findIndex(t => t.id === teacher.id);
+      if (index > -1) {
+        this.teachers.splice(index, 1);
+        console.log('✅ 已删除对话:', teacher.name);
+      }
+      
+      // 从localStorage中删除
+      this.removeSavedContact(teacher.id);
+    },
+    
+    // 从localStorage加载保存的联系人
+    loadSavedContacts() {
+      try {
+        const saved = localStorage.getItem('parent_saved_contacts');
+        if (saved) {
+          return JSON.parse(saved);
+        }
+      } catch (error) {
+        console.error('加载保存的联系人失败:', error);
+      }
+      return [];
+    },
+    
+    // 保存联系人到localStorage
+    saveContact(teacher) {
+      try {
+        const saved = this.loadSavedContacts();
+        // 检查是否已存在
+        const exists = saved.find(t => t.id === teacher.id);
+        if (!exists) {
+          saved.push({
+            id: teacher.id,
+            name: teacher.name,
+            subject: teacher.subject || '英语',
+            experience: teacher.experience || '5',
+            rating: teacher.rating || '5.0',
+            onlineHours: teacher.onlineHours || teacher.onlineTime || '9:00-18:00'
+          });
+          localStorage.setItem('parent_saved_contacts', JSON.stringify(saved));
+          console.log('✅ 已保存联系人到localStorage:', teacher.name);
+        }
+      } catch (error) {
+        console.error('保存联系人失败:', error);
+      }
+    },
+    
+    // 从localStorage删除联系人
+    removeSavedContact(teacherId) {
+      try {
+        const saved = this.loadSavedContacts();
+        const filtered = saved.filter(t => t.id !== teacherId);
+        localStorage.setItem('parent_saved_contacts', JSON.stringify(filtered));
+        console.log('✅ 已从localStorage删除联系人:', teacherId);
+      } catch (error) {
+        console.error('删除保存的联系人失败:', error);
+      }
+    },
+    
+    // 从搜索结果中选择老师，直接打开对话框
+    async selectTeacherFromSearch(teacher) {
+      // 构建老师对象
+      const teacherObj = {
+        id: teacher.id,
+        name: teacher.name,
+        subject: '英语', // 默认科目
+        experience: '5', // 默认5年
+        rating: '5.0', // 默认5.0星
+        onlineHours: teacher.onlineTime || '9:00-18:00',
+        isOnline: teacher.isOnline || false,
+        lastMessage: '',
+        lastTime: '',
+        unreadCount: 0,
+        isRelated: false // 搜索添加的标记为无关系
+      };
+      
+      // 检查是否已经在列表中
+      const existingTeacher = this.teachers.find(t => t.id === teacher.id);
+      if (existingTeacher) {
+        // 如果已存在，直接选择
+        this.selectTeacher(existingTeacher);
+      } else {
+        // 如果不存在，添加到列表并选择
+        this.teachers.push(teacherObj);
+        // 保存到localStorage（搜索添加的联系人）
+        this.saveContact(teacherObj);
+        this.selectTeacher(teacherObj);
+      }
+      
+      // 关闭搜索弹窗
+      this.showSearch = false;
+      this.searchTeacherQuery = '';
+      this.searchResults = [];
+    },
+    
+    // 搜索老师
+    async searchTeachers() {
+      if (!this.searchTeacherQuery || this.searchTeacherQuery.trim().length === 0) {
+        this.searchResults = [];
+        return;
+      }
+      
+      try {
+        const response = await childEnglishApi.searchContacts(this.searchTeacherQuery.trim(), '03');
+        if (response && response.data && response.data.contacts) {
+          this.searchResults = response.data.contacts;
+          console.log('✅ 搜索老师成功:', this.searchResults);
+        } else {
+          this.searchResults = [];
+        }
+      } catch (error) {
+        console.error('❌ 搜索老师失败:', error);
+        this.searchResults = [];
+      }
+    },
+    
+    previewImage(url) {
+      // 打开图片预览窗口
+      const fullUrl = url.startsWith('http') ? url : (url.startsWith('/') ? `http://localhost:8080${url}` : `http://localhost:8080/${url}`);
+      window.open(fullUrl, '_blank');
+    },
+    
+    // 获取附件URL（确保是完整URL）
+    getAttachmentUrl(attachment) {
+      if (!attachment || !attachment.url) {
+        return '';
+      }
+      // 如果已经是完整URL，直接返回
+      if (attachment.url.startsWith('http')) {
+        return attachment.url;
+      }
+      // 如果是相对路径，构建完整URL
+      if (attachment.url.startsWith('/')) {
+        return `http://localhost:8080${attachment.url}`;
+      }
+      // 如果只是文件名，构建完整路径
+      return `http://localhost:8080/file/download/${attachment.url}`;
+    },
+    
+    // 获取图片显示URL（优先使用preview，否则使用url）
+    getAttachmentImageUrl(attachment) {
+      if (!attachment) {
+        return '';
+      }
+      // 如果有预览图（base64），直接使用
+      if (attachment.preview) {
+        return attachment.preview;
+      }
+      // 否则使用完整URL
+      return this.getAttachmentUrl(attachment);
+    },
+
+    formatChatHistory() {
+      // 格式化最近5条消息作为历史
+      if (!this.selectedTeacher || !this.messages || this.messages.length === 0) {
+        return '';
+      }
+      return this.messages.slice(-5).map(m => 
+        `${m.isOwn ? '我' : this.selectedTeacher.name}: ${m.text}`
+      ).join('\n');
+    },
+
+    async getAISuggestion() {
+      if (!this.newMessage.trim() || !this.selectedTeacher) {
+        return;
+      }
+      
+      if (this.uploading) {
+        alert('正在上传文件，请稍候...');
+        return;
+      }
+      
+      try {
+        const chatHistory = this.formatChatHistory();
+        const response = await childEnglishApi.getChatSuggestion({
+          message: this.newMessage,
+          history: chatHistory,
+          role: 'parent'
+        });
+        
+        if (response && response.data) {
+          // 显示AI建议，用户可以选择使用
+          const suggestion = response.data;
+          if (confirm(`AI建议回复：\n\n${suggestion}\n\n是否使用此建议？`)) {
+            this.newMessage = suggestion;
+          }
+        } else {
+          alert('获取AI建议失败，请稍后重试');
+        }
+      } catch (error) {
+        console.error('获取AI建议失败:', error);
+        alert('获取AI建议失败：' + (error.message || '请检查网络连接或AI服务配置'));
+      }
+    },
+
     goBack() {
       this.$router.push('/');
     }
@@ -689,6 +1568,35 @@ export default {
   flex-shrink: 0;
 }
 
+.delete-btn {
+  background: transparent;
+  border: none;
+  font-size: 16px;
+  cursor: pointer;
+  padding: 5px 8px;
+  border-radius: 4px;
+  opacity: 0;
+  transition: all 0.3s ease;
+  color: #e74c3c;
+  flex-shrink: 0;
+}
+
+.teacher-item:hover .delete-btn {
+  opacity: 1;
+}
+
+.delete-btn:hover {
+  background: #fee;
+  transform: scale(1.1);
+}
+
+.related-badge {
+  color: #667eea;
+  font-weight: bold;
+  font-size: 16px;
+  margin-right: 4px;
+}
+
 .chat-container {
   display: flex;
   flex-direction: column;
@@ -826,6 +1734,147 @@ export default {
 .attachment-item {
   font-size: 12px;
   margin-top: 5px;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.attachment-image {
+  max-width: 200px;
+  max-height: 200px;
+  border-radius: 8px;
+  cursor: pointer;
+  margin-top: 5px;
+}
+
+.attachment-link {
+  color: inherit;
+  text-decoration: underline;
+}
+
+.attachment-size {
+  color: rgba(255, 255, 255, 0.7);
+  font-size: 11px;
+}
+
+.file-icon {
+  font-size: 14px;
+}
+
+.attachment-preview {
+  padding: 10px;
+  background: #f8f9fa;
+  border-radius: 8px;
+  margin-bottom: 10px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.attachment-preview-item {
+  position: relative;
+}
+
+.file-preview {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 12px;
+  background: white;
+  border-radius: 8px;
+  border: 1px solid #e0e0e0;
+  font-size: 12px;
+}
+
+.file-name {
+  max-width: 150px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.file-size {
+  color: #7f8c8d;
+  font-size: 11px;
+}
+
+.image-preview {
+  position: relative;
+  border-radius: 8px;
+  overflow: hidden;
+  border: 1px solid #e0e0e0;
+}
+
+.image-preview img {
+  display: block;
+  max-width: 150px;
+  max-height: 150px;
+  object-fit: cover;
+}
+
+.image-info {
+  padding: 5px 8px;
+  background: rgba(0, 0, 0, 0.7);
+  color: white;
+  font-size: 11px;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+
+.image-name {
+  max-width: 100px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.remove-attachment {
+  background: rgba(255, 255, 255, 0.9);
+  border: none;
+  border-radius: 50%;
+  width: 20px;
+  height: 20px;
+  cursor: pointer;
+  font-size: 14px;
+  color: #e74c3c;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transition: all 0.3s ease;
+  margin-left: 5px;
+}
+
+.remove-attachment:hover {
+  background: #e74c3c;
+  color: white;
+}
+
+.upload-progress {
+  padding: 10px;
+  background: #f8f9fa;
+  border-radius: 8px;
+  margin-bottom: 10px;
+}
+
+.progress-bar {
+  width: 100%;
+  height: 8px;
+  background: #e0e0e0;
+  border-radius: 4px;
+  overflow: hidden;
+  margin-bottom: 5px;
+}
+
+.progress-fill {
+  height: 100%;
+  background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+  transition: width 0.3s ease;
+}
+
+.progress-text {
+  font-size: 12px;
+  color: #7f8c8d;
 }
 
 .message-input-area {
@@ -915,6 +1964,28 @@ export default {
 }
 
 .send-btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.ai-suggest-btn {
+  padding: 12px 16px;
+  background: linear-gradient(135deg, #f093fb 0%, #f5576c 100%);
+  color: white;
+  border: none;
+  border-radius: 10px;
+  font-size: 16px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.3s ease;
+}
+
+.ai-suggest-btn:hover:not(:disabled) {
+  transform: translateY(-2px);
+  box-shadow: 0 4px 15px rgba(245, 87, 108, 0.3);
+}
+
+.ai-suggest-btn:disabled {
   opacity: 0.5;
   cursor: not-allowed;
 }
@@ -1179,6 +2250,32 @@ export default {
   color: #7f8c8d;
 }
 
+.result-remark {
+  font-size: 12px;
+  color: #666;
+  margin-top: 3px;
+}
+
+.result-status {
+  font-size: 11px;
+  margin-top: 5px;
+}
+
+.status-online {
+  color: #27ae60;
+}
+
+.status-offline {
+  color: #95a5a6;
+}
+
+.no-results {
+  text-align: center;
+  padding: 20px;
+  color: #999;
+  font-size: 14px;
+}
+
 .add-btn {
   padding: 8px 16px;
   background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
@@ -1191,6 +2288,85 @@ export default {
 
 .teacher-info-modal {
   max-width: 400px;
+}
+
+.edit-info-modal {
+  max-width: 500px;
+}
+
+.edit-form {
+  padding: 20px 0;
+}
+
+.form-item {
+  margin-bottom: 20px;
+}
+
+.form-item label {
+  display: block;
+  margin-bottom: 8px;
+  font-weight: 500;
+  color: #333;
+}
+
+.form-item input {
+  width: 100%;
+  padding: 10px;
+  border: 1px solid #ddd;
+  border-radius: 6px;
+  font-size: 14px;
+  box-sizing: border-box;
+}
+
+.form-item input:focus {
+  outline: none;
+  border-color: #667eea;
+}
+
+.form-hint {
+  display: block;
+  margin-top: 5px;
+  font-size: 12px;
+  color: #999;
+}
+
+.modal-footer {
+  display: flex;
+  justify-content: flex-end;
+  gap: 10px;
+  padding: 15px 20px;
+  border-top: 1px solid #eee;
+}
+
+.btn {
+  padding: 8px 20px;
+  border: none;
+  border-radius: 6px;
+  font-size: 14px;
+  cursor: pointer;
+  transition: all 0.3s;
+}
+
+.btn-cancel {
+  background: #f5f5f5;
+  color: #333;
+}
+
+.btn-cancel:hover {
+  background: #e0e0e0;
+}
+
+.btn-primary {
+  background: #667eea;
+  color: white;
+}
+
+.btn-primary:hover {
+  background: #5568d3;
+}
+
+.edit-info-btn {
+  margin-right: 10px;
 }
 
 .teacher-profile {

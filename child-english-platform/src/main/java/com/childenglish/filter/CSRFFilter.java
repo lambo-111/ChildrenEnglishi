@@ -38,7 +38,8 @@ public class CSRFFilter implements Filter {
         "/api/guidance/upload-audio", // 指导语音上传，文件上传不需要CSRF验证
         "/api/guidance/upload-courseware", // 指导课件上传，文件上传不需要CSRF验证
         "/carousel/", // 轮播图接口，文件上传不需要CSRF验证
-        "/audio-library/" // 音频库接口，文件上传不需要CSRF验证
+        "/audio-library/", // 音频库接口，文件上传不需要CSRF验证
+        "/ws/" // WebSocket/SockJS端点，不需要CSRF验证
     };
 
     @Override
@@ -157,6 +158,10 @@ public class CSRFFilter implements Filter {
             if (path.startsWith(excludedPath)) {
                 return true;
             }
+        }
+        // 特殊处理：SockJS传输路径（如 /ws/187/xxx/xhr_streaming, /ws/187/xxx/xhr_send）
+        if (path.contains("/ws/") && (path.contains("/xhr_") || path.contains("/websocket"))) {
+            return true;
         }
         return false;
     }

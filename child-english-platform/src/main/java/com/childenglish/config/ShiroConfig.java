@@ -1,9 +1,13 @@
 package com.childenglish.config;
 
+import com.childenglish.filter.RestAuthenticationFilter;
 import com.childenglish.shiro.UserRealm;
+import com.childenglish.utils.JwtUtil;
 import org.apache.shiro.spring.web.ShiroFilterFactoryBean;
 import org.apache.shiro.web.mgt.DefaultWebSecurityManager;
+import org.apache.shiro.web.servlet.SimpleCookie;
 import org.apache.shiro.web.session.mgt.DefaultWebSessionManager;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.web.cors.CorsConfiguration;
@@ -16,6 +20,9 @@ import java.util.Map;
 
 @Configuration
 public class ShiroConfig {
+
+    @Autowired
+    private JwtUtil jwtUtil;
 
     @Bean
     public UserRealm userRealm() {
@@ -40,6 +47,15 @@ public class ShiroConfig {
         // 允许多会话：不限制同一用户的并发会话数
         sessionManager.setSessionIdCookieEnabled(true);
         sessionManager.setSessionIdUrlRewritingEnabled(false);
+        
+        // 配置Session Cookie
+        SimpleCookie sessionIdCookie = new SimpleCookie();
+        sessionIdCookie.setName("JSESSIONID"); // 使用标准名称
+        sessionIdCookie.setPath("/");
+        sessionIdCookie.setHttpOnly(true);
+        sessionIdCookie.setMaxAge(-1); // 浏览器关闭时过期
+        sessionManager.setSessionIdCookie(sessionIdCookie);
+        
         return sessionManager;
     }
 
@@ -51,9 +67,12 @@ public class ShiroConfig {
         shiroFilter.setLoginUrl("/login");
         shiroFilter.setUnauthorizedUrl("/unauthorized");
 
-        // 注册 CORS 过滤器
+        // 注册 CORS 过滤器和REST认证过滤器
         Map<String, Filter> filters = new LinkedHashMap<>();
         filters.put("cors", corsFilter());
+        RestAuthenticationFilter restAuthFilter = new RestAuthenticationFilter();
+        restAuthFilter.setJwtUtil(jwtUtil); // 注入JwtUtil以支持JWT Token认证
+        filters.put("restAuthc", restAuthFilter); // REST API认证过滤器
         shiroFilter.setFilters(filters);
 
         Map<String, String> filterMap = new LinkedHashMap<>();
@@ -91,6 +110,9 @@ public class ShiroConfig {
         filterMap.put("/learning/game/levels", "cors,anon"); // 游戏关卡接口，允许匿名访问（需要CORS支持）
         filterMap.put("/carousel/**", "cors,anon"); // 轮播图接口，允许匿名访问（需要CORS支持）
         filterMap.put("/audio-library/**", "cors,anon"); // 音频库接口，允许匿名访问（需要CORS支持）
+        filterMap.put("/api/message/**", "cors,restAuthc"); // 消息接口，需要认证（使用REST过滤器）
+        filterMap.put("/api/chat/**", "cors,anon"); // AI聊天接口，允许匿名访问
+        filterMap.put("/ws/**", "anon"); // WebSocket端点，允许匿名（在握手时验证）
 
         /* ===== 静态资源 ===== */
         filterMap.put("/static/**", "anon");
@@ -101,7 +123,9 @@ public class ShiroConfig {
 
         /* ===== 需要认证 ===== */
         filterMap.put("/learning/**", "cors,authc"); // 添加cors过滤器，确保CORS预检请求能通过
+        filterMap.put("/parent/update-info", "cors,restAuthc"); // 家长更新信息接口，使用REST认证
         filterMap.put("/parent/**", "cors,authc");
+        filterMap.put("/teacher/update-info", "cors,restAuthc"); // 老师更新信息接口，使用REST认证
         filterMap.put("/teaching/**", "cors,authc");
         filterMap.put("/system/**", "cors,authc");
 

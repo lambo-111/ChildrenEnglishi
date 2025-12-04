@@ -18,6 +18,7 @@ CREATE TABLE IF NOT EXISTS `sys_user` (
   `user_type` varchar(2) DEFAULT '00' COMMENT '用户类型：00=管理员, 01=家长, 02=学生, 03=教师',
   `email` varchar(500) DEFAULT '' COMMENT '邮箱（加密存储）',
   `phonenumber` varchar(500) DEFAULT '' COMMENT '手机号（加密存储）',
+  `online_time` varchar(50) DEFAULT '19:00-22:00' COMMENT '在线时间（格式：HH:mm-HH:mm）',
   `password` varchar(100) DEFAULT '' COMMENT '密码',
   `status` char(1) DEFAULT '0' COMMENT '帐号状态：0=正常, 1=停用',
   `create_time` datetime DEFAULT NULL COMMENT '创建时间',
@@ -187,6 +188,25 @@ CREATE TABLE IF NOT EXISTS `notification` (
   KEY `idx_create_time` (`create_time`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='通知/消息表';
 
+-- 消息表（家长和老师之间的聊天消息）
+CREATE TABLE IF NOT EXISTS `message` (
+  `id` bigint NOT NULL AUTO_INCREMENT COMMENT '消息ID',
+  `sender_id` bigint NOT NULL COMMENT '发送者用户ID',
+  `receiver_id` bigint NOT NULL COMMENT '接收者用户ID',
+  `content` text NOT NULL COMMENT '消息内容',
+  `message_type` varchar(20) DEFAULT 'text' COMMENT '消息类型：text=文本, image=图片, file=文件',
+  `attachments` text DEFAULT NULL COMMENT '附件信息（JSON格式）',
+  `read_status` int DEFAULT 0 COMMENT '阅读状态：0=未读, 1=已读',
+  `create_time` datetime DEFAULT CURRENT_TIMESTAMP COMMENT '创建时间',
+  `read_time` datetime DEFAULT NULL COMMENT '阅读时间',
+  PRIMARY KEY (`id`),
+  KEY `idx_sender_id` (`sender_id`),
+  KEY `idx_receiver_id` (`receiver_id`),
+  KEY `idx_create_time` (`create_time`),
+  KEY `idx_read_status` (`read_status`),
+  KEY `idx_sender_receiver` (`sender_id`, `receiver_id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='消息表';
+
 -- 轮播图表
 CREATE TABLE IF NOT EXISTS `carousel_slide` (
   `id` bigint NOT NULL AUTO_INCREMENT COMMENT '轮播图ID',
@@ -221,6 +241,8 @@ CREATE TABLE IF NOT EXISTS `audio_library` (
   `review_time` datetime DEFAULT NULL COMMENT '审核时间',
   `display_order` int DEFAULT 0 COMMENT '显示顺序（数字越小越靠前）',
   `status` int DEFAULT 1 COMMENT '状态：0=禁用, 1=启用',
+  `lyrics` text COMMENT '歌词内容（JSON格式，包含时间轴）',
+  `lyrics_status` int DEFAULT 0 COMMENT '歌词状态：0=未识别, 1=识别中, 2=已识别, 3=识别失败',
   `create_time` datetime DEFAULT CURRENT_TIMESTAMP COMMENT '创建时间',
   `update_time` datetime DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP COMMENT '更新时间',
   PRIMARY KEY (`id`),
@@ -605,7 +627,7 @@ SET c.current_students = (
 -- 第八部分：家长-幼儿关联数据初始化
 -- ============================================
 
--- 建立学生和家长的关联关系
+-- 建立学生和家长的关联关系（自动匹配 parent_{学生用户名} 格式的家长）
 INSERT INTO `parent_child_relation` (parent_id, child_id, relation_type, status, create_time, update_time)
 SELECT 
     p.user_id as parent_id,
@@ -621,6 +643,15 @@ WHERE c.user_type = '02'
     SELECT 1 FROM `parent_child_relation` pcr 
     WHERE pcr.parent_id = p.user_id AND pcr.child_id = c.user_id
   );
+
+-- 手动建立 parent_zhang 和 child_xiaoming 的关联关系（特殊测试用户）
+INSERT INTO `parent_child_relation` (parent_id, child_id, relation_type, status, create_time, update_time)
+SELECT 9, 10, 'parent', '0', NOW(), NOW()
+FROM DUAL
+WHERE NOT EXISTS (
+    SELECT 1 FROM `parent_child_relation` pcr 
+    WHERE pcr.parent_id = 9 AND pcr.child_id = 10
+);
 
 -- 更新已有关联的 status 和 relation_type（如果为 null）
 UPDATE `parent_child_relation` 
@@ -657,21 +688,6 @@ ON DUPLICATE KEY UPDATE title = VALUES(title), difficulty = VALUES(difficulty), 
 -- ============================================
 -- 第十部分：更新绘本封面图片
 -- ============================================
-
--- 更新现有绘本的封面URL（使用不同的随机图片）
-UPDATE `picture_book` SET `cover_url` = 'https://picsum.photos/seed/caterpillar/200/300' WHERE `title` = 'The Very Hungry Caterpillar';
-UPDATE `picture_book` SET `cover_url` = 'https://picsum.photos/seed/brownbear/200/300' WHERE `title` = 'Brown Bear, Brown Bear';
-UPDATE `picture_book` SET `cover_url` = 'https://picsum.photos/seed/moon/200/300' WHERE `title` = 'Goodnight Moon';
-UPDATE `picture_book` SET `cover_url` = 'https://picsum.photos/seed/greeneggs/200/300' WHERE `title` = 'Green Eggs and Ham';
-UPDATE `picture_book` SET `cover_url` = 'https://picsum.photos/seed/catinthehat/200/300' WHERE `title` = 'The Cat in the Hat';
-UPDATE `picture_book` SET `cover_url` = 'https://picsum.photos/seed/wildthings/200/300' WHERE `title` = 'Where the Wild Things Are';
-UPDATE `picture_book` SET `cover_url` = 'https://picsum.photos/seed/charlotte/200/300' WHERE `title` = 'Charlotte''s Web';
-UPDATE `picture_book` SET `cover_url` = 'https://picsum.photos/seed/treehouse/200/300' WHERE `title` = 'The Magic Tree House';
-UPDATE `picture_book` SET `cover_url` = 'https://picsum.photos/seed/harrypotter/200/300' WHERE `title` = 'Harry Potter and the Philosopher''s Stone';
-UPDATE `picture_book` SET `cover_url` = 'https://picsum.photos/seed/narnia/200/300' WHERE `title` = 'The Chronicles of Narnia';
-
--- 验证更新结果
-SELECT book_id, title, cover_url FROM picture_book WHERE cover_url IS NOT NULL AND cover_url != '';
 
 -- ============================================
 -- 初始化完成

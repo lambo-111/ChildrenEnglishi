@@ -193,7 +193,26 @@ export default {
       uploading: false,
       uploadProgress: 0,
       showSuccess: false,
-      successMessage: ''
+      successMessage: '',
+      // 默认轮播图文字列表
+      defaultSlides: [
+        {
+          title: '让英语学习变得有趣而高效',
+          subtitle: '智能语音识别 · 语言学协助工具 · 过关式游戏体验'
+        },
+        {
+          title: '磨耳朵听力训练',
+          subtitle: '通过听力训练提升英语语感，适合3-8岁孩子'
+        },
+        {
+          title: '游戏化学习体验',
+          subtitle: '在游戏中学习英语单词和语法，寓教于乐'
+        },
+        {
+          title: '家长实时监控',
+          subtitle: '实时查看孩子学习进度，零压力陪伴'
+        }
+      ]
     };
   },
   mounted() {
@@ -313,15 +332,48 @@ export default {
       this.selectedFile = null;
       this.previewImage = null;
     },
+    // 获取一个不重复的默认文字
+    getUnusedDefaultText() {
+      // 获取已有轮播图中使用的title和subtitle组合
+      const usedTexts = new Set();
+      this.slides.forEach(slide => {
+        if (slide.title && slide.subtitle) {
+          usedTexts.add(`${slide.title}|${slide.subtitle}`);
+        }
+      });
+      
+      // 从默认列表中选择一个未使用的
+      for (const defaultSlide of this.defaultSlides) {
+        const textKey = `${defaultSlide.title}|${defaultSlide.subtitle}`;
+        if (!usedTexts.has(textKey)) {
+          return { title: defaultSlide.title, subtitle: defaultSlide.subtitle };
+        }
+      }
+      
+      // 如果所有默认文字都被使用了，返回第一个（或者可以随机选择）
+      return { title: this.defaultSlides[0].title, subtitle: this.defaultSlides[0].subtitle };
+    },
+    
     async submitForm() {
+      // 如果没有输入文字，使用默认文字
+      let finalTitle = this.formData.title?.trim() || null;
+      let finalSubtitle = this.formData.subtitle?.trim() || null;
+      
+      // 如果title和subtitle都为空，使用默认文字
+      if (!finalTitle && !finalSubtitle) {
+        const defaultText = this.getUnusedDefaultText();
+        finalTitle = defaultText.title;
+        finalSubtitle = defaultText.subtitle;
+      }
+      
       // 编辑时，如果没有选择新文件，使用现有图片
       if (this.editingSlide && !this.selectedFile) {
         // 只更新文本信息，不更新图片
         try {
           const response = await childEnglishApi.updateCarouselSlide(
             this.editingSlide.id,
-            this.formData.title || null,
-            this.formData.subtitle || null,
+            finalTitle,
+            finalSubtitle,
             null, // 不更新图片
             this.formData.displayOrder,
             this.formData.status
@@ -361,8 +413,8 @@ export default {
           // 更新现有轮播图
           response = await childEnglishApi.updateCarouselSlide(
             this.editingSlide.id,
-            this.formData.title || null,
-            this.formData.subtitle || null,
+            finalTitle,
+            finalSubtitle,
             this.selectedFile,
             this.formData.displayOrder,
             this.formData.status
@@ -370,8 +422,8 @@ export default {
         } else {
           // 添加新轮播图
           response = await childEnglishApi.addCarouselSlide(
-            this.formData.title || null,
-            this.formData.subtitle || null,
+            finalTitle,
+            finalSubtitle,
             this.selectedFile,
             this.formData.displayOrder
           );
