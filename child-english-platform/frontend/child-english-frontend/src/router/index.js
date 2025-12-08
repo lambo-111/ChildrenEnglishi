@@ -7,6 +7,10 @@ import ContactParent from '@/views/teacher/ContactParent.vue';
 import FilePreview from '@/views/FilePreview.vue';
 // 家长功能页面
 import ChildProgress from '@/views/parent/ChildProgress.vue';
+import ProgressDetail from '@/views/parent/ProgressDetail.vue';
+import ModuleDetail from '@/views/parent/ModuleDetail.vue';
+import ModuleTimeDetail from '@/views/parent/ModuleTimeDetail.vue';
+import ModuleStarDetail from '@/views/parent/ModuleStarDetail.vue';
 import StudyPlan from '@/views/parent/StudyPlan.vue';
 import ContactTeacher from '@/views/parent/ContactTeacher.vue';
 // 儿童功能页面
@@ -55,6 +59,30 @@ const routes = [
     path: '/parent/progress',
     name: 'ChildProgress',
     component: ChildProgress,
+    meta: { requiresAuth: true, role: 'parent' }
+  },
+  {
+    path: '/parent/progress/:type',
+    name: 'ProgressDetail',
+    component: ProgressDetail,
+    meta: { requiresAuth: true, role: 'parent' }
+  },
+  {
+    path: '/parent/module/:module',
+    name: 'ModuleDetail',
+    component: ModuleDetail,
+    meta: { requiresAuth: true, role: 'parent' }
+  },
+  {
+    path: '/parent/module-time/:module',
+    name: 'ModuleTimeDetail',
+    component: ModuleTimeDetail,
+    meta: { requiresAuth: true, role: 'parent' }
+  },
+  {
+    path: '/parent/module-star/:module',
+    name: 'ModuleStarDetail',
+    component: ModuleStarDetail,
     meta: { requiresAuth: true, role: 'parent' }
   },
   {
