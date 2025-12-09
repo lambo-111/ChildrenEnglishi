@@ -10,7 +10,7 @@ public interface ParentChildRelationMapper {
     @Select("SELECT COUNT(*) FROM parent_child_relation WHERE parent_id = #{parentId} AND child_id = #{childId}")
     boolean existsByParentIdAndChildId(Long parentId, Long childId);
 
-    @Select("SELECT child_id FROM parent_child_relation WHERE parent_id = #{parentId}")
+    @Select("SELECT DISTINCT child_id FROM parent_child_relation WHERE parent_id = #{parentId} AND status = '0' ORDER BY child_id")
     List<Long> selectChildIdsByParentId(Long parentId);
 
     @Insert("INSERT INTO parent_child_relation(parent_id, child_id, relation_type, status, create_time, update_time) " +

@@ -34,8 +34,7 @@ public class RestAuthenticationFilter extends FormAuthenticationFilter {
 
         // 判断是否是API请求
         String requestURI = httpRequest.getRequestURI();
-        if (requestURI.startsWith("/api/") || requestURI.startsWith("/ws") || 
-            requestURI.startsWith("/parent/update-info") || requestURI.startsWith("/teacher/update-info")) {
+        if (isApiRequest(requestURI)) {
             // API请求，返回JSON错误
             httpResponse.setStatus(HttpServletResponse.SC_UNAUTHORIZED);
             httpResponse.setContentType("application/json;charset=UTF-8");
@@ -57,8 +56,7 @@ public class RestAuthenticationFilter extends FormAuthenticationFilter {
 
         // 判断是否是API请求
         String requestURI = httpRequest.getRequestURI();
-        if (requestURI.startsWith("/api/") || requestURI.startsWith("/ws") || 
-            requestURI.startsWith("/parent/update-info") || requestURI.startsWith("/teacher/update-info")) {
+        if (isApiRequest(requestURI)) {
             // API请求，返回JSON错误
             httpResponse.setStatus(HttpServletResponse.SC_UNAUTHORIZED);
             httpResponse.setContentType("application/json;charset=UTF-8");
@@ -115,6 +113,20 @@ public class RestAuthenticationFilter extends FormAuthenticationFilter {
         
         // 使用默认的Shiro认证检查
         return super.isAccessAllowed(request, response, mappedValue);
+    }
+    
+    /**
+     * 判断是否是API请求
+     */
+    private boolean isApiRequest(String requestURI) {
+        return requestURI.startsWith("/api/") || 
+               requestURI.startsWith("/ws") || 
+               requestURI.startsWith("/parent/update-info") || 
+               requestURI.startsWith("/parent/children") ||
+               requestURI.startsWith("/parent/study-plan") ||
+               requestURI.startsWith("/parent/study-plans") ||
+               requestURI.startsWith("/child/study-plans") ||
+               requestURI.startsWith("/teacher/update-info");
     }
 }
 

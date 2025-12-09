@@ -17,6 +17,7 @@ import ContactTeacher from '@/views/parent/ContactTeacher.vue';
 import ListeningLearning from '@/views/child/ListeningLearning.vue';
 import ReadingLearning from '@/views/child/ReadingLearning.vue';
 import GameLearning from '@/views/child/GameLearning.vue';
+import StudyPlanLearning from '@/views/child/StudyPlanLearning.vue';
 
 const routes = [
   {
@@ -114,6 +115,12 @@ const routes = [
     path: '/child/game',
     name: 'GameLearning',
     component: GameLearning,
+    meta: { requiresAuth: true, role: 'child' }
+  },
+  {
+    path: '/child/study-plan',
+    name: 'StudyPlanLearning',
+    component: StudyPlanLearning,
     meta: { requiresAuth: true, role: 'child' }
   }
 ];

@@ -116,6 +116,19 @@
               <div class="progress">{{ gameProgressText }}</div>
             </div>
 
+            <!-- 学习计划卡片 -->
+            <div class="feature-card study-plan-card" @click="viewStudyPlans">
+              <div class="feature-icon">📅</div>
+              <h3>学习计划</h3>
+              <p>查看家长为我制定的学习计划</p>
+              <div class="progress" v-if="studyPlans.length > 0">
+                有 {{ studyPlans.length }} 个计划
+              </div>
+              <div class="progress" v-else>
+                暂无计划
+              </div>
+            </div>
+
             <!-- 如果没有权限时显示提示 -->
             <div v-if="!hasAnyLearningPermission" class="no-permission-message">
               <div class="empty-state">
@@ -230,6 +243,7 @@
         <button class="close-success" @click="showSuccessMessage = false">×</button>
       </div>
     </div>
+
   </div>
 </template>
 
@@ -267,7 +281,8 @@ export default {
         completed: 0,
         total: 75,
         percentage: 0
-      }
+      },
+      studyPlans: [] // 学习计划列表（用于显示计划数量）
     };
   },
   computed: {
@@ -286,8 +301,12 @@ export default {
   },
   async mounted() {
     this.loadAppInfo();
-    this.checkLoginStatus();
+    await this.checkLoginStatus();
     this.loadGameProgress();
+    // 如果是学生，加载学习计划
+    if (this.user && this.user.role === 'child') {
+      await this.loadStudyPlans();
+    }
     
     // 不再监听storage事件，因为现在使用sessionStorage，每个标签页独立会话
     // 移除storage事件监听器，确保标签页之间不会相互影响
@@ -656,6 +675,26 @@ export default {
 
     contactParent() {
       this.$router.push('/teacher/contact');
+    },
+    
+    // 学生功能 - 查看学习计划
+    viewStudyPlans() {
+      this.$router.push('/child/study-plan');
+    },
+    
+    // 加载学习计划（仅用于显示计划数量）
+    async loadStudyPlans() {
+      if (!this.user || this.user.role !== 'child') return;
+      
+      try {
+        const response = await childEnglishApi.getChildStudyPlans();
+        if (response.code === 200 && response.data) {
+          this.studyPlans = response.data;
+        }
+      } catch (error) {
+        console.error('获取学习计划失败:', error);
+        this.studyPlans = [];
+      }
     }
   }
 };
@@ -1136,4 +1175,253 @@ export default {
     opacity: 1;
   }
 }
+
+/* 学习计划相关样式 */
+.study-plan-card {
+  border: 2px dashed #667eea;
+}
+
+.modal-overlay {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  background: rgba(0, 0, 0, 0.5);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 1000;
+  backdrop-filter: blur(5px);
+}
+
+.study-plan-modal {
+  background: white;
+  border-radius: 15px;
+  width: 90%;
+  max-width: 600px;
+  max-height: 90vh;
+  overflow-y: auto;
+  box-shadow: 0 20px 60px rgba(0, 0, 0, 0.3);
+}
+
+.modal-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 20px 25px;
+  border-bottom: 1px solid #e0e0e0;
+}
+
+.modal-header h3 {
+  margin: 0;
+  color: #2c3e50;
+  font-size: 20px;
+}
+
+.modal-close {
+  width: 30px;
+  height: 30px;
+  border: none;
+  background: #f5f5f5;
+  border-radius: 50%;
+  font-size: 20px;
+  cursor: pointer;
+  transition: all 0.3s ease;
+  color: #7f8c8d;
+}
+
+.modal-close:hover {
+  background: #e74c3c;
+  color: white;
+}
+
+.modal-body {
+  padding: 25px;
+}
+
+.loading-state {
+  text-align: center;
+  padding: 40px;
+  color: #7f8c8d;
+}
+
+.plans-list {
+  display: flex;
+  flex-direction: column;
+  gap: 15px;
+}
+
+.plan-item {
+  background: #f8f9fa;
+  border-radius: 10px;
+  padding: 20px;
+  border: 2px solid #e0e0e0;
+  transition: all 0.3s ease;
+}
+
+.plan-item:hover {
+  border-color: #667eea;
+  box-shadow: 0 2px 8px rgba(102, 126, 234, 0.1);
+}
+
+.plan-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 10px;
+}
+
+.plan-header h4 {
+  margin: 0;
+  color: #2c3e50;
+  font-size: 18px;
+}
+
+.plan-status {
+  padding: 4px 12px;
+  border-radius: 12px;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.plan-status.status-0 {
+  background: #d1ecf1;
+  color: #0c5460;
+}
+
+.plan-status.status-1 {
+  background: #d4edda;
+  color: #155724;
+}
+
+.plan-status.status-2 {
+  background: #f8d7da;
+  color: #721c24;
+}
+
+.plan-dates {
+  margin-bottom: 10px;
+  color: #7f8c8d;
+  font-size: 14px;
+}
+
+.plan-goals {
+  margin-top: 10px;
+  padding-top: 10px;
+  border-top: 1px solid #e0e0e0;
+}
+
+.plan-goals strong {
+  color: #2c3e50;
+  font-size: 14px;
+}
+
+.plan-goals p {
+  margin: 5px 0 0 0;
+  color: #5d6d7e;
+  line-height: 1.6;
+}
+
+.plan-actions {
+  margin-top: 15px;
+  padding-top: 15px;
+  border-top: 1px solid #e0e0e0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.image-upload-section {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.upload-image-btn {
+  padding: 8px 16px;
+  background: #f8f9fa;
+  border: 2px dashed #667eea;
+  border-radius: 8px;
+  cursor: pointer;
+  font-size: 14px;
+  color: #667eea;
+  transition: all 0.3s ease;
+  display: inline-block;
+  text-align: center;
+}
+
+.upload-image-btn:hover {
+  background: #f0f4ff;
+  border-color: #764ba2;
+}
+
+.image-preview {
+  position: relative;
+  display: inline-block;
+}
+
+.preview-img {
+  width: 60px;
+  height: 60px;
+  object-fit: cover;
+  border-radius: 8px;
+  border: 2px solid #e0e0e0;
+  cursor: pointer;
+  transition: all 0.3s ease;
+}
+
+.preview-img:hover {
+  transform: scale(1.1);
+  box-shadow: 0 4px 12px rgba(102, 126, 234, 0.3);
+  border-color: #667eea;
+}
+
+.remove-image-btn {
+  position: absolute;
+  top: -8px;
+  right: -8px;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  background: #e74c3c;
+  color: white;
+  border: none;
+  cursor: pointer;
+  font-size: 16px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  line-height: 1;
+  transition: all 0.3s ease;
+}
+
+.remove-image-btn:hover {
+  background: #c0392b;
+  transform: scale(1.1);
+}
+
+.complete-btn {
+  padding: 10px 20px;
+  background: linear-gradient(135deg, #27ae60 0%, #229954 100%);
+  color: white;
+  border: none;
+  border-radius: 8px;
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.3s ease;
+  width: 100%;
+}
+
+.complete-btn:hover:not(:disabled) {
+  transform: translateY(-2px);
+  box-shadow: 0 4px 15px rgba(39, 174, 96, 0.3);
+}
+
+.complete-btn:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
 </style>

@@ -653,6 +653,16 @@ WHERE NOT EXISTS (
     WHERE pcr.parent_id = 9 AND pcr.child_id = 10
 );
 
+-- 手动建立 parent_zhang 和 child_002（小红）的关联关系（张爸爸的第二个孩子）
+INSERT INTO `parent_child_relation` (parent_id, child_id, relation_type, status, create_time, update_time)
+SELECT 9, (SELECT user_id FROM sys_user WHERE user_name = 'child_002' LIMIT 1), 'parent', '0', NOW(), NOW()
+FROM DUAL
+WHERE EXISTS (SELECT 1 FROM sys_user WHERE user_name = 'child_002')
+  AND NOT EXISTS (
+    SELECT 1 FROM `parent_child_relation` pcr 
+    WHERE pcr.parent_id = 9 AND pcr.child_id = (SELECT user_id FROM sys_user WHERE user_name = 'child_002' LIMIT 1)
+);
+
 -- 更新已有关联的 status 和 relation_type（如果为 null）
 UPDATE `parent_child_relation` 
 SET `status` = COALESCE(`status`, '0'), 

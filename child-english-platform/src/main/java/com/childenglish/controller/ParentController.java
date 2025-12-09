@@ -1,8 +1,10 @@
 package com.childenglish.controller;
 
 import com.childenglish.entity.SysUser;
+import com.childenglish.entity.StudyPlan;
 import com.childenglish.mapper.SysUserMapper;
-import com.childenglish.utils.DataEncryptionUtils;
+import com.childenglish.service.StudyPlanService;
+import com.childenglish.service.ParentService;
 import com.childenglish.utils.JwtUtil;
 import com.childenglish.utils.R;
 import com.childenglish.utils.UserDataHelper;
@@ -12,7 +14,9 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.web.bind.annotation.*;
 
 import javax.servlet.http.HttpServletRequest;
+import java.time.LocalDate;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 
 @RestController
@@ -26,6 +30,12 @@ public class ParentController {
     
     @Autowired
     private JwtUtil jwtUtil;
+    
+    @Autowired
+    private StudyPlanService studyPlanService;
+    
+    @Autowired
+    private ParentService parentService;
 
     /**
      * 获取孩子学习进度 - 最简版本
@@ -39,15 +49,223 @@ public class ParentController {
 
         return R.ok("获取学习进度成功").data(data);
     }
-
+    
     /**
-     * 设置学习计划
+     * 获取家长的孩子列表
      */
-    @PostMapping("/study-plan")
-    public R setStudyPlan(@RequestBody Map<String, Object> plan) {
-        return R.ok("学习计划设置成功").data(plan);
+    @GetMapping("/children")
+    public R getChildren(HttpServletRequest httpRequest) {
+        try {
+            // 从请求头中获取JWT Token
+            String authHeader = httpRequest.getHeader("Authorization");
+            if (authHeader == null || !authHeader.startsWith("Bearer ")) {
+                return R.error("用户未登录");
+            }
+            
+            String token = authHeader.substring(7);
+            if (!jwtUtil.validateToken(token)) {
+                return R.error("用户未登录");
+            }
+            
+            Long parentId = jwtUtil.getUserIdFromToken(token);
+            if (parentId == null) {
+                return R.error("用户未登录");
+            }
+            
+            // 获取当前用户
+            SysUser currentUser = sysUserMapper.findById(parentId);
+            if (currentUser == null) {
+                return R.error("用户不存在");
+            }
+            
+            // 验证是否为家长
+            if (!"01".equals(currentUser.getUserType())) {
+                return R.error("只有家长可以查看孩子列表");
+            }
+            
+            // 获取孩子ID列表
+            List<Long> childIds = parentService.getAccessibleChildren(parentId);
+            logger.info("家长 {} 关联的孩子ID列表: {}", parentId, childIds);
+            
+            // 去重处理（双重保险）
+            java.util.Set<Long> uniqueChildIds = new java.util.HashSet<>(childIds);
+            logger.info("去重后的孩子ID列表: {}", uniqueChildIds);
+            
+            // 获取孩子详细信息
+            List<Map<String, Object>> children = new java.util.ArrayList<>();
+            for (Long childId : uniqueChildIds) {
+                SysUser child = sysUserMapper.findById(childId);
+                if (child != null) {
+                    Map<String, Object> childInfo = new HashMap<>();
+                    childInfo.put("id", child.getId());
+                    childInfo.put("name", child.getNickname() != null ? child.getNickname() : child.getUsername());
+                    childInfo.put("username", child.getUsername());
+                    children.add(childInfo);
+                    logger.debug("添加孩子信息: id={}, name={}, username={}", child.getId(), childInfo.get("name"), child.getUsername());
+                } else {
+                    logger.warn("孩子ID {} 对应的用户不存在", childId);
+                }
+            }
+            
+            logger.info("返回孩子列表，共 {} 个孩子", children.size());
+            return R.ok("获取孩子列表成功").data(children);
+        } catch (Exception e) {
+            logger.error("获取孩子列表失败: {}", e.getMessage(), e);
+            return R.error("获取孩子列表失败: " + e.getMessage());
+        }
     }
 
+    /**
+     * 创建学习计划
+     */
+    @PostMapping("/study-plan")
+    public R createStudyPlan(@RequestBody Map<String, Object> planData, HttpServletRequest httpRequest) {
+        try {
+            // 从请求头中获取JWT Token
+            String authHeader = httpRequest.getHeader("Authorization");
+            if (authHeader == null || !authHeader.startsWith("Bearer ")) {
+                return R.error("用户未登录");
+            }
+            
+            String token = authHeader.substring(7);
+            if (!jwtUtil.validateToken(token)) {
+                return R.error("用户未登录");
+            }
+            
+            Long parentId = jwtUtil.getUserIdFromToken(token);
+            if (parentId == null) {
+                return R.error("用户未登录");
+            }
+            
+            // 获取当前用户
+            SysUser currentUser = sysUserMapper.findById(parentId);
+            if (currentUser == null) {
+                return R.error("用户不存在");
+            }
+            
+            // 验证是否为家长
+            if (!"01".equals(currentUser.getUserType())) {
+                return R.error("只有家长可以创建学习计划");
+            }
+            
+            // 获取计划数据
+            Long childId = Long.parseLong(planData.get("childId").toString());
+            String planName = planData.get("name").toString();
+            LocalDate startDate = LocalDate.parse(planData.get("startDate").toString());
+            LocalDate endDate = LocalDate.parse(planData.get("endDate").toString());
+            String goals = planData.get("goals") != null ? planData.get("goals").toString() : "";
+            
+            // 验证家长和孩子的关系
+            if (!parentService.hasChildPermission(parentId, childId)) {
+                return R.error("您没有权限为该学生创建学习计划");
+            }
+            
+            // 创建学习计划
+            StudyPlan plan = studyPlanService.createPlan(parentId, childId, planName, startDate, endDate, goals);
+            
+            Map<String, Object> result = new HashMap<>();
+            result.put("planId", plan.getPlanId());
+            result.put("planName", plan.getPlanName());
+            result.put("startDate", plan.getStartDate());
+            result.put("endDate", plan.getEndDate());
+            result.put("goals", plan.getGoals());
+            
+            return R.ok("学习计划创建成功").data(result);
+        } catch (Exception e) {
+            logger.error("创建学习计划失败: {}", e.getMessage(), e);
+            return R.error("创建学习计划失败: " + e.getMessage());
+        }
+    }
+    
+    /**
+     * 获取家长的学习计划列表
+     */
+    @GetMapping("/study-plans")
+    public R getStudyPlans(@RequestParam(required = false) Long childId, HttpServletRequest httpRequest) {
+        try {
+            // 从请求头中获取JWT Token
+            String authHeader = httpRequest.getHeader("Authorization");
+            if (authHeader == null || !authHeader.startsWith("Bearer ")) {
+                return R.error("用户未登录");
+            }
+            
+            String token = authHeader.substring(7);
+            if (!jwtUtil.validateToken(token)) {
+                return R.error("用户未登录");
+            }
+            
+            Long parentId = jwtUtil.getUserIdFromToken(token);
+            if (parentId == null) {
+                return R.error("用户未登录");
+            }
+            
+            List<StudyPlan> plans;
+            if (childId != null) {
+                plans = studyPlanService.getPlansByParentIdAndChildId(parentId, childId);
+            } else {
+                plans = studyPlanService.getPlansByParentId(parentId);
+            }
+            
+            return R.ok("获取学习计划列表成功").data(plans);
+        } catch (Exception e) {
+            logger.error("获取学习计划列表失败: {}", e.getMessage(), e);
+            return R.error("获取学习计划列表失败: " + e.getMessage());
+        }
+    }
+
+    /**
+     * 删除学习计划
+     */
+    @DeleteMapping("/study-plans/{planId}")
+    public R deleteStudyPlan(@PathVariable Long planId, HttpServletRequest httpRequest) {
+        try {
+            // 从请求头中获取JWT Token
+            String authHeader = httpRequest.getHeader("Authorization");
+            if (authHeader == null || !authHeader.startsWith("Bearer ")) {
+                return R.error("用户未登录");
+            }
+            
+            String token = authHeader.substring(7);
+            if (!jwtUtil.validateToken(token)) {
+                return R.error("用户未登录");
+            }
+            
+            Long parentId = jwtUtil.getUserIdFromToken(token);
+            if (parentId == null) {
+                return R.error("用户未登录");
+            }
+            
+            // 获取当前用户
+            SysUser currentUser = sysUserMapper.findById(parentId);
+            if (currentUser == null) {
+                return R.error("用户不存在");
+            }
+            
+            // 验证是否为家长
+            if (!"01".equals(currentUser.getUserType())) {
+                return R.error("只有家长可以删除学习计划");
+            }
+            
+            // 验证计划是否存在且属于该家长
+            StudyPlan plan = studyPlanService.getPlanById(planId);
+            if (plan == null) {
+                return R.error("学习计划不存在");
+            }
+            
+            if (!plan.getParentId().equals(parentId)) {
+                return R.error("您没有权限删除此学习计划");
+            }
+            
+            // 删除学习计划
+            studyPlanService.deletePlan(planId);
+            
+            return R.ok("学习计划删除成功");
+        } catch (Exception e) {
+            logger.error("删除学习计划失败: {}", e.getMessage(), e);
+            return R.error("删除学习计划失败: " + e.getMessage());
+        }
+    }
+    
     /**
      * 联系老师
      */

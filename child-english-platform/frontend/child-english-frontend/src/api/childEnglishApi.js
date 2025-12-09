@@ -938,6 +938,48 @@ export const childEnglishApi = {
   async updateTeacherInfo(data) {
     const response = await api.post('/teacher/update-info', data);
     return response;
+  },
+
+  // 学习计划相关API
+  // 创建学习计划（家长）
+  async createStudyPlan(data) {
+    const response = await api.post('/parent/study-plan', data);
+    return response;
+  },
+
+  // 获取家长的学习计划列表
+  async getParentStudyPlans(childId = null) {
+    const params = childId ? { childId } : {};
+    const response = await api.get('/parent/study-plans', { params });
+    return response;
+  },
+
+  // 删除学习计划
+  async deleteStudyPlan(planId) {
+    const response = await api.delete(`/parent/study-plans/${planId}`);
+    return response;
+  },
+
+  // 获取学生的学习计划列表
+  async getChildStudyPlans() {
+    const response = await api.get('/child/study-plans');
+    return response;
+  },
+
+  // 完成学习计划（带图片上传）
+  async completeStudyPlan(planId, imageFile) {
+    const formData = new FormData();
+    if (imageFile) {
+      formData.append('image', imageFile);
+    }
+    const response = await uploadApi.post(`/child/study-plans/${planId}/complete`, formData);
+    return response;
+  },
+
+  // 获取家长的孩子列表
+  async getParentChildren() {
+    const response = await api.get('/parent/children');
+    return response;
   }
 };
 

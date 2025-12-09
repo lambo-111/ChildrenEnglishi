@@ -20,9 +20,14 @@
     <div v-if="activeTab === 'users'" class="tab-content">
       <div class="section-header">
         <h3>👥 用户管理</h3>
-        <button class="btn-primary" @click="showAddUserDialog">
-          + 添加用户
-        </button>
+        <div class="header-actions">
+          <button class="btn-secondary" @click="exportUsers">
+            📥 导出用户列表
+          </button>
+          <button class="btn-primary" @click="showAddUserDialog">
+            + 添加用户
+          </button>
+        </div>
       </div>
 
       <!-- 按角色分类的下拉表 -->
@@ -918,6 +923,7 @@ import { childEnglishApi } from '@/api/childEnglishApi';
 import { encryptPassword } from '@/utils/encryption';
 import { encrypt } from '@/utils/encryption';
 import { usePreviewStore } from '@/stores/previewStore';
+import { exportToExcel } from '@/utils/excelExport';
 import CarouselUpload from '@/components/CarouselUpload.vue';
 
 export default {
@@ -1609,6 +1615,51 @@ export default {
       };
       this.resetUserFormValidation();
       this.showUserDialog = true;
+    },
+
+    exportUsers() {
+      try {
+        // 收集所有用户数据
+        const allUsers = [];
+        Object.keys(this.usersByRole).forEach(roleKey => {
+          const roleUsers = this.getUsersByRole(roleKey);
+          const roleName = this.roleGroups.find(r => r.key === roleKey)?.name || roleKey;
+          roleUsers.forEach(user => {
+            allUsers.push({
+              id: user.id,
+              username: user.username,
+              nickname: user.nickname || '-',
+              role: roleName,
+              email: user.email || '-',
+              phone: user.phone || '-',
+              createTime: this.formatDate(user.createTime)
+            });
+          });
+        });
+
+        if (allUsers.length === 0) {
+          alert('暂无用户数据可导出');
+          return;
+        }
+
+        // 导出到 Excel
+        exportToExcel(allUsers, '用户列表', '用户数据', {
+          headers: [
+            { key: 'id', label: 'ID' },
+            { key: 'username', label: '用户名' },
+            { key: 'nickname', label: '昵称' },
+            { key: 'role', label: '角色' },
+            { key: 'email', label: '邮箱' },
+            { key: 'phone', label: '手机号' },
+            { key: 'createTime', label: '创建时间' }
+          ]
+        });
+
+        this.showSuccess('用户列表导出成功！', 'success');
+      } catch (error) {
+        console.error('导出用户列表失败:', error);
+        alert('导出失败: ' + error.message);
+      }
     },
 
     async deleteUser(user) {
@@ -2682,6 +2733,12 @@ export default {
 .section-header h3 {
   color: #2c3e50;
   margin: 0;
+}
+
+.header-actions {
+  display: flex;
+  gap: 10px;
+  align-items: center;
 }
 
 .section-header p.section-description {

@@ -10,8 +10,8 @@
         <button class="action-btn create-btn" @click="showCreatePlan = true">
           ➕ 创建计划
         </button>
-        <button class="action-btn template-btn" @click="showTemplates = true">
-          📋 使用模板
+        <button class="action-btn template-btn" @click="showPlanList = true">
+          📋 计划列表
         </button>
       </div>
     </div>
@@ -21,14 +21,22 @@
       <!-- 当前计划概览 -->
       <div class="plan-overview">
         <div class="overview-header">
-          <h2>📊 当前计划概览</h2>
+          <div class="overview-title-section">
+            <h2>📊 当前计划概览</h2>
+            <div v-if="currentPlan.name && currentPlan.name !== '暂无计划' && currentPlan.name !== '加载失败'" class="current-plan-name">
+              {{ currentPlan.name }}
+            </div>
+          </div>
           <div class="plan-selector">
             <label>选择孩子：</label>
-            <select v-model="selectedChildId" class="child-select">
+            <select v-model="selectedChildId" class="child-select" :disabled="children.length === 0" @change="onChildChange">
+              <option v-if="children.length === 0" value="">暂无孩子</option>
               <option v-for="child in children" :key="child.id" :value="child.id">
-                {{ child.name }}
+                {{ getChildDisplayName(child) }}
               </option>
             </select>
+            <span v-if="children.length === 0" class="no-children-hint">（请先关联孩子）</span>
+            <span v-else class="children-count">（共{{ children.length }}个孩子）</span>
           </div>
         </div>
         
@@ -277,19 +285,95 @@
         </div>
       </div>
     </div>
+
+    <!-- 计划列表弹窗 -->
+    <div v-if="showPlanList" class="modal-overlay" @click="showPlanList = false">
+      <div class="modal-content plan-list-modal" @click.stop>
+        <div class="modal-header">
+          <h3>📋 我的计划列表</h3>
+          <button class="modal-close" @click="showPlanList = false">×</button>
+        </div>
+        <div class="modal-body">
+          <div v-if="loadingPlans" class="loading-state">
+            <p>加载中...</p>
+          </div>
+          <div v-else-if="planList.length === 0" class="empty-state">
+            <div class="empty-icon">📭</div>
+            <h3>暂无计划</h3>
+            <p>您还没有为孩子创建学习计划</p>
+          </div>
+          <div v-else class="plans-list">
+            <div v-for="plan in planList" :key="plan.planId" class="plan-list-item">
+              <div class="plan-list-header">
+                <h4>{{ plan.planName }}</h4>
+                <div class="plan-header-actions">
+                  <span class="plan-status-badge" :class="'status-' + plan.status">
+                    {{ plan.status === '0' ? '进行中' : plan.status === '1' ? '已完成' : '已取消' }}
+                  </span>
+                  <button 
+                    class="delete-plan-btn" 
+                    @click="deletePlan(plan.planId, plan.planName)"
+                    title="删除计划"
+                  >
+                    🗑️
+                  </button>
+                </div>
+              </div>
+              <div class="plan-list-dates">
+                <span>📆 {{ formatDate(plan.startDate) }} 至 {{ formatDate(plan.endDate) }}</span>
+              </div>
+              <div v-if="plan.goals" class="plan-list-goals">
+                <strong>学习目标：</strong>
+                <p>{{ plan.goals }}</p>
+              </div>
+              <!-- 完成证明 -->
+              <div v-if="plan.status === '1' && plan.completionImage" class="completion-proof">
+                <strong>✅ 完成证明：</strong>
+                <div class="completion-image-wrapper">
+                  <img 
+                    :src="getImageUrl(plan.completionImage)" 
+                    alt="完成证明" 
+                    class="completion-image-thumb"
+                    @click="openImagePreview(getImageUrl(plan.completionImage))"
+                  >
+                  <button class="view-proof-btn" @click="openImagePreview(getImageUrl(plan.completionImage))">
+                    👁️ 查看大图
+                  </button>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+        <div class="modal-footer">
+          <button class="btn-confirm" @click="showPlanList = false">关闭</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- 图片预览模态框 -->
+    <div v-if="previewImageUrl" class="image-preview-modal-overlay" @click="closeImagePreview">
+      <div class="image-preview-modal" @click.stop>
+        <div class="image-preview-header">
+          <h3>完成证明预览</h3>
+          <button class="image-preview-close" @click="closeImagePreview">×</button>
+        </div>
+        <div class="image-preview-body">
+          <img :src="previewImageUrl" alt="完成证明" class="image-preview-large">
+        </div>
+      </div>
+    </div>
   </div>
 </template>
 
 <script>
+import { childEnglishApi } from '@/api/childEnglishApi';
+
 export default {
   name: 'StudyPlan',
   data() {
     return {
-      selectedChildId: 1,
-      children: [
-        { id: 1, name: '小明' },
-        { id: 2, name: '小红' }
-      ],
+      selectedChildId: null,
+      children: [],
       currentPlan: {
         name: '11月学习计划',
         duration: 30,
@@ -340,7 +424,12 @@ export default {
       },
       showCreatePlan: false,
       showAddTask: false,
-      showTemplates: false,
+      showPlanList: false,
+      planList: [], // 计划列表
+      loadingPlans: false,
+      notificationCheckInterval: null, // 通知检查定时器
+      previewImageUrl: null, // 预览图片URL
+      lastCheckTime: null, // 上次检查时间
       newPlan: {
         name: '',
         startDate: '',
@@ -469,14 +558,285 @@ export default {
       this.showAddTask = false;
       this.updatePlanStats();
     },
-    createPlan() {
+    async createPlan() {
       if (!this.newPlan.name || !this.newPlan.startDate || !this.newPlan.endDate) {
         alert('请填写完整信息');
         return;
       }
-      // 后续实现创建计划
-      alert('创建计划功能开发中...');
-      this.showCreatePlan = false;
+      
+      if (!this.selectedChildId) {
+        alert('请选择孩子');
+        return;
+      }
+      
+      try {
+        const planData = {
+          childId: this.selectedChildId,
+          name: this.newPlan.name,
+          startDate: this.newPlan.startDate,
+          endDate: this.newPlan.endDate,
+          goals: this.newPlan.goals || ''
+        };
+        
+        const response = await childEnglishApi.createStudyPlan(planData);
+        
+        if (response.code === 200) {
+          alert('学习计划创建成功！');
+          this.showCreatePlan = false;
+          // 重置表单
+          this.newPlan = {
+            name: '',
+            startDate: '',
+            endDate: '',
+            goals: ''
+          };
+          // 刷新计划列表和当前计划概览
+          await this.loadPlans();
+          if (this.showPlanList) {
+            await this.loadPlanList();
+          }
+        } else {
+          alert('创建计划失败：' + (response.message || '未知错误'));
+        }
+      } catch (error) {
+        console.error('创建计划失败:', error);
+        alert('创建计划失败：' + (error.response?.data?.message || error.message || '网络错误'));
+      }
+    },
+    
+    async loadChildren() {
+      try {
+        console.log('开始加载孩子列表...');
+        const response = await childEnglishApi.getParentChildren();
+        console.log('获取孩子列表响应:', response);
+        
+        if (response && response.code === 200) {
+          if (response.data && Array.isArray(response.data)) {
+            // 确保数据格式正确，包含id字段
+            this.children = response.data.map(child => ({
+              id: child.id,
+              name: child.name || child.nickname || '',
+              username: child.username || '',
+              nickname: child.nickname || child.name || ''
+            }));
+            console.log('孩子列表加载成功，共', this.children.length, '个孩子:', this.children);
+            
+            // 如果有孩子，默认选择第一个
+            if (this.children.length > 0 && !this.selectedChildId) {
+              this.selectedChildId = this.children[0].id;
+              console.log('默认选择第一个孩子:', this.selectedChildId);
+            } else if (this.children.length === 0) {
+              console.warn('没有找到关联的孩子，请先关联孩子');
+              this.selectedChildId = null;
+            }
+          } else {
+            console.warn('响应数据格式不正确:', response.data);
+            this.children = [];
+            this.selectedChildId = null;
+          }
+        } else {
+          console.error('获取孩子列表失败:', response?.message || '未知错误');
+          this.children = [];
+          this.selectedChildId = null;
+          // 如果是认证错误，不显示alert（可能token过期，会由全局错误处理）
+          if (response && response.message && !response.message.includes('登录')) {
+            alert('获取孩子列表失败：' + response.message);
+          }
+        }
+      } catch (error) {
+        console.error('获取孩子列表异常:', error);
+        this.children = [];
+        this.selectedChildId = null;
+        // 检查是否是认证错误（401或403）
+        if (error.response?.status === 401 || error.response?.status === 403) {
+          console.warn('认证失败，可能需要重新登录');
+          // 不显示alert，让全局错误处理来处理
+        } else {
+          // 显示其他错误
+          const errorMessage = error.response?.data?.message || error.message || '网络错误';
+          // 如果是登录相关的错误，不显示（可能是token过期）
+          if (!errorMessage.includes('登录') && !errorMessage.includes('POST方法')) {
+            alert('获取孩子列表失败：' + errorMessage);
+          }
+        }
+      }
+    },
+    
+    // 获取孩子显示名称
+    getChildDisplayName(child) {
+      if (child.name) {
+        return child.name;
+      } else if (child.nickname) {
+        return child.nickname;
+      } else if (child.username) {
+        return child.username;
+      }
+      return `孩子${child.id}`;
+    },
+    
+    // 孩子切换事件
+    async onChildChange() {
+      if (this.selectedChildId) {
+        // 切换孩子时重新加载计划
+        await this.loadPlans();
+        if (this.showPlanList) {
+          await this.loadPlanList();
+        }
+      }
+    },
+    
+    async loadPlans() {
+      if (!this.selectedChildId) return;
+      
+      try {
+        const response = await childEnglishApi.getParentStudyPlans(this.selectedChildId);
+        if (response.code === 200 && response.data && response.data.length > 0) {
+          // 后端返回的计划列表已经按创建时间降序排列（最新的在前）
+          // 总是显示最新创建的计划（第一个）
+          const selectedPlan = response.data[0];
+          
+          // 计算计划周期（天数）
+          const startDate = new Date(selectedPlan.startDate);
+          const endDate = new Date(selectedPlan.endDate);
+          const duration = Math.ceil((endDate - startDate) / (1000 * 60 * 60 * 24)) + 1;
+          
+          // 计算完成率（如果计划已完成，完成率为100%）
+          let completionRate = 0;
+          if (selectedPlan.status === '1') {
+            completionRate = 100;
+          } else {
+            // 对于进行中的计划，可以根据实际任务完成情况计算
+            completionRate = this.currentPlan.completionRate || 0;
+          }
+          
+          this.currentPlan = {
+            name: selectedPlan.planName,
+            duration: duration,
+            completedTasks: this.currentPlan.completedTasks || 0,
+            totalTasks: this.currentPlan.totalTasks || 0,
+            completionRate: completionRate,
+            streakDays: this.currentPlan.streakDays || 0
+          };
+        } else {
+          // 如果没有计划，重置为默认值
+          this.currentPlan = {
+            name: '暂无计划',
+            duration: 0,
+            completedTasks: 0,
+            totalTasks: 0,
+            completionRate: 0,
+            streakDays: 0
+          };
+        }
+      } catch (error) {
+        console.error('获取学习计划失败:', error);
+        // 出错时也重置为默认值
+        this.currentPlan = {
+          name: '加载失败',
+          duration: 0,
+          completedTasks: 0,
+          totalTasks: 0,
+          completionRate: 0,
+          streakDays: 0
+        };
+      }
+    },
+    
+    // 加载计划列表
+    async loadPlanList() {
+      this.loadingPlans = true;
+      try {
+        const response = await childEnglishApi.getParentStudyPlans(this.selectedChildId);
+        if (response.code === 200 && response.data) {
+          this.planList = response.data;
+          // 检查是否有新完成的计划
+          this.checkNewCompletions();
+        } else {
+          this.planList = [];
+        }
+      } catch (error) {
+        console.error('获取计划列表失败:', error);
+        this.planList = [];
+      } finally {
+        this.loadingPlans = false;
+      }
+    },
+    
+    // 检查新完成的计划
+    checkNewCompletions() {
+      if (!this.lastCheckTime) {
+        this.lastCheckTime = new Date();
+        return;
+      }
+      
+      const newCompletions = this.planList.filter(plan => {
+        if (plan.status !== '1' || !plan.completionImage) return false;
+        // 检查是否有完成证明（说明是新完成的）
+        // 使用updateTime或createTime来判断
+        const timeStr = plan.updateTime || plan.createTime;
+        if (!timeStr) return false;
+        const updateTime = new Date(timeStr);
+        return updateTime > this.lastCheckTime;
+      });
+      
+      if (newCompletions.length > 0) {
+        // 显示通知
+        const planNames = newCompletions.map(p => p.planName).join('、');
+        alert(`🎉 好消息！您的孩子完成了以下学习计划：\n${planNames}\n\n请查看计划列表查看完成证明！`);
+        this.lastCheckTime = new Date();
+      }
+    },
+    
+    // 格式化日期
+    formatDate(dateStr) {
+      if (!dateStr) return '';
+      const date = new Date(dateStr);
+      return `${date.getFullYear()}年${date.getMonth() + 1}月${date.getDate()}日`;
+    },
+    
+    // 获取图片URL
+    getImageUrl(imagePath) {
+      if (!imagePath) return '';
+      // 如果是相对路径，添加API基础URL
+      if (imagePath.startsWith('/')) {
+        const apiBaseUrl = window.location.origin.replace(':5173', ':8080');
+        return `${apiBaseUrl}${imagePath}`;
+      }
+      return imagePath;
+    },
+    
+    // 打开图片预览
+    openImagePreview(imageUrl) {
+      this.previewImageUrl = imageUrl;
+    },
+    
+    // 关闭图片预览
+    closeImagePreview() {
+      this.previewImageUrl = null;
+    },
+    
+    // 删除计划
+    async deletePlan(planId, planName) {
+      if (!confirm(`确定要删除学习计划"${planName}"吗？\n\n删除后无法恢复！`)) {
+        return;
+      }
+      
+      try {
+        const response = await childEnglishApi.deleteStudyPlan(planId);
+        
+        if (response.code === 200) {
+          alert('学习计划删除成功！');
+          // 从列表中移除
+          this.planList = this.planList.filter(plan => plan.planId !== planId);
+          // 如果删除的是当前计划，刷新计划概览
+          await this.loadPlans();
+        } else {
+          alert('删除计划失败：' + (response.message || '未知错误'));
+        }
+      } catch (error) {
+        console.error('删除计划失败:', error);
+        alert('删除计划失败：' + (error.response?.data?.message || error.message || '网络错误'));
+      }
     },
     saveSettings() {
       // 后续实现保存设置
@@ -493,8 +853,38 @@ export default {
       this.$router.push('/');
     }
   },
-  mounted() {
+  async mounted() {
     this.updatePlanStats();
+    await this.loadChildren();
+    if (this.selectedChildId) {
+      await this.loadPlans();
+    }
+    // 启动通知检查定时器（每30秒检查一次）
+    this.notificationCheckInterval = setInterval(async () => {
+      if (this.selectedChildId) {
+        await this.loadPlanList();
+      }
+    }, 30000);
+  },
+  
+  beforeUnmount() {
+    // 清理定时器
+    if (this.notificationCheckInterval) {
+      clearInterval(this.notificationCheckInterval);
+    }
+  },
+  watch: {
+    async selectedChildId(newVal) {
+      if (newVal) {
+        await this.loadPlans();
+        await this.loadPlanList();
+      }
+    },
+    async showPlanList(newVal) {
+      if (newVal && this.selectedChildId) {
+        await this.loadPlanList();
+      }
+    }
   }
 };
 </script>
@@ -588,10 +978,26 @@ export default {
   gap: 15px;
 }
 
+.overview-title-section {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
 .overview-header h2 {
   color: #2c3e50;
   font-size: 24px;
   margin: 0;
+}
+
+.current-plan-name {
+  color: #667eea;
+  font-size: 16px;
+  font-weight: 600;
+  padding: 4px 12px;
+  background: #f0f4ff;
+  border-radius: 6px;
+  display: inline-block;
 }
 
 .plan-selector {
@@ -613,6 +1019,26 @@ export default {
   color: #2c3e50;
   background: white;
   cursor: pointer;
+  min-width: 150px;
+}
+
+.child-select:disabled {
+  background: #f5f5f5;
+  cursor: not-allowed;
+  color: #999;
+}
+
+.no-children-hint {
+  margin-left: 10px;
+  color: #e74c3c;
+  font-size: 12px;
+}
+
+.children-count {
+  margin-left: 10px;
+  color: #667eea;
+  font-size: 12px;
+  font-weight: 500;
 }
 
 .overview-stats {
@@ -1243,6 +1669,291 @@ input:checked + .toggle-slider:before {
   box-shadow: 0 4px 15px rgba(102, 126, 234, 0.3);
 }
 
+/* 计划列表模态框样式 */
+.plan-list-modal {
+  max-width: 800px;
+  max-height: 90vh;
+}
+
+.loading-state,
+.empty-state {
+  text-align: center;
+  padding: 40px;
+  color: #7f8c8d;
+}
+
+.empty-icon {
+  font-size: 48px;
+  margin-bottom: 15px;
+}
+
+.empty-state h3 {
+  color: #2c3e50;
+  margin-bottom: 10px;
+}
+
+.plans-list {
+  display: flex;
+  flex-direction: column;
+  gap: 15px;
+  max-height: 60vh;
+  overflow-y: auto;
+}
+
+.plan-list-item {
+  background: #f8f9fa;
+  border-radius: 12px;
+  padding: 20px;
+  border: 2px solid #e0e0e0;
+  transition: all 0.3s ease;
+}
+
+.plan-list-item:hover {
+  border-color: #667eea;
+  box-shadow: 0 2px 8px rgba(102, 126, 234, 0.1);
+}
+
+.plan-list-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 10px;
+}
+
+.plan-header-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.plan-list-header h4 {
+  margin: 0;
+  color: #2c3e50;
+  font-size: 18px;
+}
+
+.plan-status-badge {
+  padding: 4px 12px;
+  border-radius: 12px;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.plan-status-badge.status-0 {
+  background: #d1ecf1;
+  color: #0c5460;
+}
+
+.plan-status-badge.status-1 {
+  background: #d4edda;
+  color: #155724;
+}
+
+.plan-status-badge.status-2 {
+  background: #f8d7da;
+  color: #721c24;
+}
+
+.plan-list-dates {
+  margin-bottom: 10px;
+  color: #7f8c8d;
+  font-size: 14px;
+}
+
+.plan-list-goals {
+  margin-top: 10px;
+  padding-top: 10px;
+  border-top: 1px solid #e0e0e0;
+}
+
+.plan-list-goals strong {
+  color: #2c3e50;
+  font-size: 14px;
+}
+
+.plan-list-goals p {
+  margin: 5px 0 0 0;
+  color: #5d6d7e;
+  line-height: 1.6;
+}
+
+.completion-proof {
+  margin-top: 15px;
+  padding-top: 15px;
+  border-top: 2px solid #27ae60;
+}
+
+.completion-proof strong {
+  color: #27ae60;
+  font-size: 14px;
+  display: block;
+  margin-bottom: 10px;
+}
+
+.completion-image-wrapper {
+  display: flex;
+  align-items: center;
+  gap: 15px;
+  margin-top: 10px;
+}
+
+.completion-image-thumb {
+  width: 80px;
+  height: 80px;
+  object-fit: cover;
+  border-radius: 8px;
+  border: 2px solid #27ae60;
+  cursor: pointer;
+  transition: all 0.3s ease;
+}
+
+.completion-image-thumb:hover {
+  transform: scale(1.1);
+  box-shadow: 0 4px 12px rgba(39, 174, 96, 0.3);
+}
+
+.view-proof-btn {
+  padding: 8px 16px;
+  background: #27ae60;
+  color: white;
+  border: none;
+  border-radius: 8px;
+  font-size: 14px;
+  cursor: pointer;
+  transition: all 0.3s ease;
+}
+
+.view-proof-btn:hover {
+  background: #229954;
+  transform: translateY(-2px);
+  box-shadow: 0 4px 12px rgba(39, 174, 96, 0.3);
+}
+
+.delete-plan-btn {
+  width: 32px;
+  height: 32px;
+  border: none;
+  background: #f5f5f5;
+  border-radius: 6px;
+  font-size: 16px;
+  cursor: pointer;
+  transition: all 0.3s ease;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+}
+
+.delete-plan-btn:hover {
+  background: #e74c3c;
+  color: white;
+  transform: scale(1.1);
+  box-shadow: 0 2px 8px rgba(231, 76, 60, 0.3);
+}
+
+/* 图片预览模态框样式 */
+.image-preview-modal-overlay {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  background: rgba(0, 0, 0, 0.8);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 2000;
+  backdrop-filter: blur(5px);
+  animation: fadeIn 0.3s ease;
+}
+
+.image-preview-modal {
+  background: white;
+  border-radius: 12px;
+  width: 90%;
+  max-width: 900px;
+  max-height: 90vh;
+  display: flex;
+  flex-direction: column;
+  box-shadow: 0 20px 60px rgba(0, 0, 0, 0.3);
+  animation: slideUp 0.3s ease;
+}
+
+.image-preview-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 16px 20px;
+  border-bottom: 1px solid #e0e0e0;
+}
+
+.image-preview-header h3 {
+  margin: 0;
+  color: #2c3e50;
+  font-size: 18px;
+}
+
+.image-preview-close {
+  width: 32px;
+  height: 32px;
+  border: none;
+  background: #f5f5f5;
+  border-radius: 50%;
+  font-size: 24px;
+  cursor: pointer;
+  transition: all 0.3s ease;
+  color: #7f8c8d;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  line-height: 1;
+}
+
+.image-preview-close:hover {
+  background: #e74c3c;
+  color: white;
+  transform: rotate(90deg);
+}
+
+.image-preview-body {
+  padding: 20px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: auto;
+  flex: 1;
+  background: #f8f9fa;
+}
+
+.image-preview-large {
+  max-width: 100%;
+  max-height: calc(90vh - 100px);
+  object-fit: contain;
+  border-radius: 8px;
+  box-shadow: 0 4px 20px rgba(0, 0, 0, 0.1);
+  cursor: zoom-in;
+}
+
+@keyframes fadeIn {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes slideUp {
+  from {
+    transform: translateY(30px);
+    opacity: 0;
+  }
+  to {
+    transform: translateY(0);
+    opacity: 1;
+  }
+}
+
 @media (max-width: 768px) {
   .plan-content-grid {
     grid-template-columns: 1fr;
@@ -1254,6 +1965,15 @@ input:checked + .toggle-slider:before {
 
   .settings-grid {
     grid-template-columns: 1fr;
+  }
+  
+  .plan-list-modal {
+    width: 95%;
+  }
+  
+  .completion-image-wrapper {
+    flex-direction: column;
+    align-items: flex-start;
   }
 }
 </style>
