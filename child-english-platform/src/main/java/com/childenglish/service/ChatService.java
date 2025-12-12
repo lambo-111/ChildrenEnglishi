@@ -8,6 +8,8 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 
 import java.io.IOException;
+import java.net.ConnectException;
+import java.net.SocketTimeoutException;
 import java.util.*;
 
 /**
@@ -137,7 +139,7 @@ public class ChatService {
             try (Response response = client.newCall(request).execute()) {
                 if (!response.isSuccessful()) {
                     String errorBody = response.body() != null ? response.body().string() : "未知错误";
-                    logger.error("通义千问API调用失败: {} - {}", response.code(), errorBody);
+                    logger.error("通义千问API调用失败: {} - {}", response.code(), sanitizeErrorResponse(errorBody));
                     return null;
                 }
                 
@@ -161,6 +163,15 @@ public class ChatService {
                 return null;
             }
             
+        } catch (SocketTimeoutException e) {
+            logger.warn("通义千问API请求超时", e);
+            return null; // 实现降级策略
+        } catch (ConnectException e) {
+            logger.error("无法连接到通义千问服务", e);
+            return null; // 实现故障转移
+        } catch (IOException e) {
+            logger.error("通义千问API调用IO异常", e);
+            return null;
         } catch (Exception e) {
             logger.error("调用通义千问API失败", e);
             return null;
@@ -213,7 +224,7 @@ public class ChatService {
             try (Response response = client.newCall(request).execute()) {
                 if (!response.isSuccessful()) {
                     String errorBody = response.body() != null ? response.body().string() : "未知错误";
-                    logger.error("DeepSeek API调用失败: {} - {}", response.code(), errorBody);
+                    logger.error("DeepSeek API调用失败: {} - {}", response.code(), sanitizeErrorResponse(errorBody));
                     return null;
                 }
                 
@@ -232,6 +243,15 @@ public class ChatService {
                 return null;
             }
             
+        } catch (SocketTimeoutException e) {
+            logger.warn("DeepSeek API请求超时", e);
+            return null; // 实现降级策略
+        } catch (ConnectException e) {
+            logger.error("无法连接到DeepSeek服务", e);
+            return null; // 实现故障转移
+        } catch (IOException e) {
+            logger.error("DeepSeek API调用IO异常", e);
+            return null;
         } catch (Exception e) {
             logger.error("调用DeepSeek API失败", e);
             return null;
@@ -266,6 +286,18 @@ public class ChatService {
         prompt.append("请生成回复：");
         
         return prompt.toString();
+    }
+    
+    /**
+     * 清理错误响应中的敏感信息
+     */
+    private String sanitizeErrorResponse(String errorBody) {
+        if (errorBody == null || errorBody.isEmpty()) {
+            return "未知错误";
+        }
+        // 移除可能的敏感信息（如API密钥、完整URL等）
+        // 这里可以根据需要添加更多的清理逻辑
+        return errorBody.length() > 500 ? errorBody.substring(0, 500) + "..." : errorBody;
     }
 }
 

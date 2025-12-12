@@ -1,11 +1,21 @@
 package com.childenglish.config;
 
 import com.childenglish.utils.R;
+import com.fasterxml.jackson.core.JsonProcessingException;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.dao.DataAccessException;
+import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.dao.DeadlockLoserDataAccessException;
+import org.springframework.dao.OptimisticLockingFailureException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.validation.BindException;
 import org.springframework.web.HttpRequestMethodNotSupportedException;
 import org.springframework.web.bind.MethodArgumentNotValidException;
+import org.apache.shiro.authc.AuthenticationException;
+import org.apache.shiro.authz.AuthorizationException;
+import org.apache.shiro.authz.UnauthorizedException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.context.request.ServletWebRequest;
@@ -13,11 +23,18 @@ import org.springframework.web.context.request.WebRequest;
 
 import javax.servlet.http.HttpServletRequest;
 import javax.servlet.http.HttpServletResponse;
+import java.io.FileNotFoundException;
 import java.io.IOException;
+import java.net.ConnectException;
+import java.net.SocketTimeoutException;
+import java.nio.file.FileSystemException;
+import java.time.format.DateTimeParseException;
 import java.util.stream.Collectors;
 
 @RestControllerAdvice
 public class GlobalExceptionHandler {
+
+    private static final Logger logger = LoggerFactory.getLogger(GlobalExceptionHandler.class);
 
     /**
      * HTML转义工具方法
@@ -136,6 +153,166 @@ public class GlobalExceptionHandler {
     @ExceptionHandler(NullPointerException.class)
     public R<Object> handleNullPointerException(NullPointerException e) {
         return R.error("数据不存在");
+    }
+
+    /**
+     * 处理数据库访问异常
+     */
+    @ExceptionHandler(DataAccessException.class)
+    public R<Object> handleDataAccessException(DataAccessException e) {
+        logger.error("数据库操作失败", e);
+        // 不暴露数据库细节，返回友好的错误信息
+        return R.error("数据操作失败，请稍后重试");
+    }
+
+    /**
+     * 处理数据完整性异常（唯一约束、外键约束等）
+     */
+    @ExceptionHandler(DataIntegrityViolationException.class)
+    public R<Object> handleDataIntegrityViolationException(DataIntegrityViolationException e) {
+        logger.warn("数据完整性异常", e);
+        String message = e.getMessage();
+        if (message != null) {
+            if (message.contains("UNIQUE") || message.contains("Duplicate entry")) {
+                return R.error("数据已存在，不能重复添加");
+            } else if (message.contains("FOREIGN KEY") || message.contains("foreign key constraint")) {
+                return R.error("关联数据不存在");
+            } else if (message.contains("NOT NULL") || message.contains("cannot be null")) {
+                return R.error("必填字段不能为空");
+            }
+        }
+        return R.error("数据保存失败");
+    }
+
+    /**
+     * 处理乐观锁冲突异常
+     */
+    @ExceptionHandler(OptimisticLockingFailureException.class)
+    public R<Object> handleOptimisticLockingFailureException(OptimisticLockingFailureException e) {
+        logger.warn("乐观锁冲突", e);
+        return R.error("数据已被其他用户修改，请刷新后重试");
+    }
+
+    /**
+     * 处理数据库死锁异常
+     */
+    @ExceptionHandler(DeadlockLoserDataAccessException.class)
+    public R<Object> handleDeadlockLoserDataAccessException(DeadlockLoserDataAccessException e) {
+        logger.warn("数据库死锁", e);
+        return R.error("操作冲突，请稍后重试");
+    }
+
+    /**
+     * 处理文件未找到异常
+     */
+    @ExceptionHandler(FileNotFoundException.class)
+    public R<Object> handleFileNotFoundException(FileNotFoundException e) {
+        logger.warn("文件不存在: {}", e.getMessage());
+        return R.error("文件不存在");
+    }
+
+    /**
+     * 处理IO异常（文件操作）
+     */
+    @ExceptionHandler(IOException.class)
+    public R<Object> handleIOException(IOException e) {
+        logger.error("IO操作失败", e);
+        String message = e.getMessage();
+        if (message != null && message.contains("No space left")) {
+            return R.error("存储空间不足，请联系管理员");
+        }
+        return R.error("文件操作失败，请稍后重试");
+    }
+
+    /**
+     * 处理安全异常
+     */
+    @ExceptionHandler(SecurityException.class)
+    public R<Object> handleSecurityException(SecurityException e) {
+        logger.warn("安全异常: {}", e.getMessage());
+        return R.error("操作被拒绝，请检查权限");
+    }
+
+    /**
+     * 处理文件系统异常
+     */
+    @ExceptionHandler(FileSystemException.class)
+    public R<Object> handleFileSystemException(FileSystemException e) {
+        logger.error("文件系统异常", e);
+        return R.error("文件操作失败，请稍后重试");
+    }
+
+    /**
+     * 处理网络连接异常
+     */
+    @ExceptionHandler(ConnectException.class)
+    public R<Object> handleConnectException(ConnectException e) {
+        logger.error("无法连接到外部服务", e);
+        return R.error("服务暂时不可用，请稍后重试");
+    }
+
+    /**
+     * 处理网络超时异常
+     */
+    @ExceptionHandler(SocketTimeoutException.class)
+    public R<Object> handleSocketTimeoutException(SocketTimeoutException e) {
+        logger.warn("网络请求超时", e);
+        return R.error("请求超时，请稍后重试");
+    }
+
+    /**
+     * 处理JSON序列化/反序列化异常
+     */
+    @ExceptionHandler(JsonProcessingException.class)
+    public R<Object> handleJsonProcessingException(JsonProcessingException e) {
+        logger.error("JSON处理失败", e);
+        return R.error("数据格式错误");
+    }
+
+    /**
+     * 处理数字格式异常
+     */
+    @ExceptionHandler(NumberFormatException.class)
+    public R<Object> handleNumberFormatException(NumberFormatException e) {
+        logger.warn("数字格式错误: {}", e.getMessage());
+        return R.error("参数格式错误，请输入有效的数字");
+    }
+
+    /**
+     * 处理日期时间解析异常
+     */
+    @ExceptionHandler(DateTimeParseException.class)
+    public R<Object> handleDateTimeParseException(DateTimeParseException e) {
+        logger.warn("日期时间格式错误: {}", e.getMessage());
+        return R.error("日期时间格式错误，请使用正确的格式");
+    }
+
+    /**
+     * 处理认证异常（用户未登录或认证失败）
+     */
+    @ExceptionHandler(AuthenticationException.class)
+    public R<Object> handleAuthenticationException(AuthenticationException e) {
+        logger.warn("用户认证失败: {}", e.getMessage());
+        return R.error("用户未登录或认证失败，请重新登录");
+    }
+
+    /**
+     * 处理授权异常（权限不足）
+     */
+    @ExceptionHandler({UnauthorizedException.class, AuthorizationException.class})
+    public R<Object> handleAuthorizationException(Exception e) {
+        logger.warn("用户权限不足: {}", e.getMessage());
+        return R.error("权限不足，无法访问该资源");
+    }
+
+    /**
+     * 处理内存不足错误
+     */
+    @ExceptionHandler(OutOfMemoryError.class)
+    public R<Object> handleOutOfMemoryError(OutOfMemoryError e) {
+        logger.error("内存不足", e);
+        // 建议系统管理员检查
+        return R.error("系统资源不足，请联系管理员");
     }
 
     /**

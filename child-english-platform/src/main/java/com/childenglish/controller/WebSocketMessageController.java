@@ -221,6 +221,10 @@ public class WebSocketMessageController {
                     );
                     logger.debug("✅ 消息已通过WebSocket推送给在线用户: receiverId={}, messageId={}", 
                             receiverId, message.getId());
+                } catch (org.springframework.messaging.MessagingException e) {
+                    logger.warn("⚠️ WebSocket消息推送异常（消息已保存到数据库，接收方登录后可查看）: receiverId={}, error={}", 
+                            receiverIdStr, e.getMessage());
+                    // WebSocket推送失败不影响，消息已保存到数据库，接收方登录后可以查看
                 } catch (Exception e) {
                     logger.warn("⚠️ WebSocket推送失败（消息已保存到数据库，接收方登录后可查看）: receiverId={}, error={}", 
                             receiverIdStr, e.getMessage());
@@ -245,6 +249,42 @@ public class WebSocketMessageController {
                     ack
             );
 
+        } catch (org.springframework.dao.DataAccessException e) {
+            logger.error("WebSocket发送消息失败: 数据库异常", e);
+            Map<String, Object> error = new HashMap<>();
+            error.put("type", "error");
+            error.put("message", "发送消息失败，请稍后重试");
+            // 发送错误消息给发送者（如果能够获取到用户ID）
+            try {
+                SysUser currentUser = getCurrentUserFromSession(headerAccessor);
+                if (currentUser != null) {
+                    messagingTemplate.convertAndSendToUser(
+                            currentUser.getId().toString(),
+                            "/queue/messages",
+                            error
+                    );
+                }
+            } catch (Exception ex) {
+                logger.error("发送错误消息失败: {}", ex.getMessage(), ex);
+            }
+        } catch (org.springframework.messaging.MessagingException e) {
+            logger.error("WebSocket发送消息失败: 消息传递异常", e);
+            Map<String, Object> error = new HashMap<>();
+            error.put("type", "error");
+            error.put("message", "连接异常，请刷新页面");
+            // 发送错误消息给发送者（如果能够获取到用户ID）
+            try {
+                SysUser currentUser = getCurrentUserFromSession(headerAccessor);
+                if (currentUser != null) {
+                    messagingTemplate.convertAndSendToUser(
+                            currentUser.getId().toString(),
+                            "/queue/messages",
+                            error
+                    );
+                }
+            } catch (Exception ex) {
+                logger.error("发送错误消息失败: {}", ex.getMessage(), ex);
+            }
         } catch (Exception e) {
             logger.error("WebSocket发送消息失败: {}", e.getMessage(), e);
             Map<String, Object> error = new HashMap<>();

@@ -18,6 +18,8 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.multipart.MultipartFile;
 
+import java.io.FileNotFoundException;
+import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
@@ -85,6 +87,16 @@ public class FileController {
             
             return R.ok("文件上传成功").data(result);
 
+        } catch (SecurityException e) {
+            logger.error("文件安全验证失败: {}", file != null ? file.getOriginalFilename() : "null", e);
+            return R.error("文件类型不支持或存在安全风险");
+        } catch (IOException e) {
+            logger.error("文件上传IO异常: {}", file != null ? file.getOriginalFilename() : "null", e);
+            String errorMsg = e.getMessage();
+            if (errorMsg != null && errorMsg.contains("No space left")) {
+                return R.error("存储空间不足，请联系管理员");
+            }
+            return R.error("文件上传失败，请检查文件大小和格式");
         } catch (Exception e) {
             logger.error("文件上传失败", e);
             return R.error("文件上传失败: " + (e.getMessage() != null ? e.getMessage() : e.getClass().getSimpleName()));
@@ -222,7 +234,17 @@ public class FileController {
                     .contentType(MediaType.APPLICATION_OCTET_STREAM)
                     .body(resource);
 
+        } catch (FileNotFoundException e) {
+            logger.warn("文件不存在: {}", fileName);
+            return ResponseEntity.status(404).build();
+        } catch (SecurityException e) {
+            logger.error("文件访问权限不足: {}", fileName, e);
+            return ResponseEntity.status(403).build();
+        } catch (IOException e) {
+            logger.error("文件读取失败: {}", fileName, e);
+            return ResponseEntity.status(500).build();
         } catch (Exception e) {
+            logger.error("文件下载失败: {}", fileName, e);
             return ResponseEntity.notFound().build();
         }
     }
@@ -303,6 +325,15 @@ public class FileController {
                     .contentLength(fileData.length)
                     .body(resource);
 
+        } catch (FileNotFoundException e) {
+            logger.warn("预览文件不存在: {}", fileName);
+            return ResponseEntity.notFound().build();
+        } catch (SecurityException e) {
+            logger.error("文件预览权限不足: {}", fileName, e);
+            return ResponseEntity.status(403).build();
+        } catch (IOException e) {
+            logger.error("文件预览读取失败: {}", fileName, e);
+            return ResponseEntity.status(500).build();
         } catch (Exception e) {
             logger.error("文件预览失败: {}", fileName, e);
             return ResponseEntity.notFound().build();

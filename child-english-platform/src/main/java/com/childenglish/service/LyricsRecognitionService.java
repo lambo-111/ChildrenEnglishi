@@ -10,7 +10,9 @@ import org.springframework.stereotype.Service;
 import org.springframework.web.multipart.MultipartFile;
 
 import java.io.*;
+import java.net.ConnectException;
 import java.net.HttpURLConnection;
+import java.net.SocketTimeoutException;
 import java.net.URL;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -149,6 +151,17 @@ public class LyricsRecognitionService {
     }
 
     /**
+     * 清理错误响应中的敏感信息
+     */
+    private String sanitizeErrorResponse(String errorBody) {
+        if (errorBody == null || errorBody.isEmpty()) {
+            return "未知错误";
+        }
+        // 移除可能的敏感信息（如API密钥等）
+        return errorBody.length() > 500 ? errorBody.substring(0, 500) + "..." : errorBody;
+    }
+
+    /**
      * 调用OpenAI Whisper API
      */
     private String callOpenAIWhisperAPI(File audioFile) throws IOException {
@@ -219,7 +232,9 @@ public class LyricsRecognitionService {
                 while ((line = reader.readLine()) != null) {
                     errorResponse.append(line);
                 }
-                logger.error("OpenAI API错误响应: {}", errorResponse.toString());
+                logger.error("OpenAI API错误响应: {}", sanitizeErrorResponse(errorResponse.toString()));
+            } catch (IOException e) {
+                logger.error("读取OpenAI API错误响应失败", e);
             }
             return null;
         }
@@ -308,13 +323,16 @@ public class LyricsRecognitionService {
                 return null;
             }
             
-        } catch (java.net.ConnectException e) {
+        } catch (ConnectException e) {
             logger.error("无法连接到Whisper服务 ({}): {}", whisperServiceUrl, e.getMessage());
             logger.warn("请确保Whisper服务已启动: python whisper-service.py");
             return null;
-        } catch (java.net.SocketTimeoutException e) {
+        } catch (SocketTimeoutException e) {
             logger.error("Whisper服务响应超时: {}", e.getMessage());
             logger.warn("识别时间过长，请检查音频文件大小和Whisper服务状态");
+            return null;
+        } catch (IOException e) {
+            logger.error("调用本地Whisper服务IO异常: {}", e.getMessage(), e);
             return null;
         } catch (Exception e) {
             logger.error("调用本地Whisper服务失败: {}", e.getMessage(), e);

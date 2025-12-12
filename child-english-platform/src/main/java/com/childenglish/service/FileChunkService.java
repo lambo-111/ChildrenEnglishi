@@ -14,6 +14,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.web.multipart.MultipartFile;
 
 import java.io.File;
+import java.io.FileNotFoundException;
 import java.io.IOException;
 import java.io.RandomAccessFile;
 import java.nio.file.Files;
@@ -142,9 +143,15 @@ public class FileChunkService {
             logger.info("分片状态检查: fileMd5={}, uploaded={}/{}",
                     fileMd5, uploadedChunks.size(), totalChunks);
 
+        } catch (IOException e) {
+            logger.error("检查分片状态IO异常: fileMd5={}", fileMd5, e);
+            throw new RuntimeException("检查分片状态失败: " + e.getMessage(), e);
+        } catch (org.springframework.dao.DataAccessException e) {
+            logger.error("检查分片状态数据库异常: fileMd5={}", fileMd5, e);
+            throw new RuntimeException("检查分片状态失败: 数据库操作异常", e);
         } catch (Exception e) {
             logger.error("检查分片状态失败: fileMd5={}", fileMd5, e);
-            throw new RuntimeException("检查分片状态失败: " + e.getMessage());
+            throw new RuntimeException("检查分片状态失败: " + e.getMessage(), e);
         }
 
         return result;
@@ -186,9 +193,16 @@ public class FileChunkService {
             logger.info("分片上传成功: fileMd5={}, fileName={}, chunk={}/{}, chunkSize={} bytes",
                     fileMd5, fileName, chunkNumber, totalChunks, chunk.getSize());
 
+        } catch (IOException e) {
+            logger.error("分片上传IO异常: fileMd5={}, chunk={}", fileMd5, chunkNumber, e);
+            String errorMsg = e.getMessage();
+            if (errorMsg != null && errorMsg.contains("No space left")) {
+                throw new RuntimeException("存储空间不足，请联系管理员", e);
+            }
+            throw new RuntimeException("分片上传失败: " + e.getMessage(), e);
         } catch (Exception e) {
             logger.error("分片上传失败: fileMd5={}, chunk={}", fileMd5, chunkNumber, e);
-            throw new RuntimeException("分片上传失败: " + e.getMessage());
+            throw new RuntimeException("分片上传失败: " + e.getMessage(), e);
         }
 
         return result;
@@ -199,11 +213,15 @@ public class FileChunkService {
      */
     public Map<String, Object> mergeChunks(String fileMd5, String fileName, Integer totalChunks, String uploadUser, String fileType) {
         Map<String, Object> result = new HashMap<>();
+        
+        // 在try块外部声明，以便catch块可以访问
+        String finalFileName = null;
+        Path finalFilePath = null;
 
         try {
             // 创建最终文件路径
-            String finalFileName = getFinalFileName(fileMd5, fileName);
-            Path finalFilePath = Paths.get(uploadDir, finalFileName);
+            finalFileName = getFinalFileName(fileMd5, fileName);
+            finalFilePath = Paths.get(uploadDir, finalFileName);
             
             // 检查文件是否真实存在（同时检查数据库和文件系统）
             // 只有当数据库有记录 AND 文件系统也存在文件时，才认为是完整的重复文件，拒绝上传
@@ -505,12 +523,14 @@ public class FileChunkService {
             } catch (Exception e) {
                 logger.error("❌ 保存文件信息到数据库失败: fileMd5={}, fileName={}, error={}", fileMd5, finalFileName, e.getMessage(), e);
                 // 如果数据库保存失败，删除已合并的文件和文件名映射
-                try {
-                    Files.deleteIfExists(finalFilePath);
-                    logger.warn("由于数据库保存失败，已删除合并的文件: {}", finalFilePath);
-                    // 注意：文件名映射会在文件删除时自动清理，这里不需要手动删除
-                } catch (IOException deleteEx) {
-                    logger.error("删除文件失败: {}", finalFilePath, deleteEx);
+                if (finalFilePath != null) {
+                    try {
+                        Files.deleteIfExists(finalFilePath);
+                        logger.warn("由于数据库保存失败，已删除合并的文件: {}", finalFilePath);
+                        // 注意：文件名映射会在文件删除时自动清理，这里不需要手动删除
+                    } catch (IOException deleteEx) {
+                        logger.error("删除文件失败: {}", finalFilePath, deleteEx);
+                    }
                 }
                 // 抛出异常，确保前端能收到错误信息
                 throw new RuntimeException("文件信息保存到数据库失败: " + e.getMessage(), e);
@@ -524,9 +544,57 @@ public class FileChunkService {
             logger.info("文件合并成功: fileMd5={}, originalFileName={}, finalFileName={}, filePath={}, fileSize={} bytes", 
                 fileMd5, fileName, finalFileName, finalFilePath.toAbsolutePath(), fileSize);
 
+        } catch (FileNotFoundException e) {
+            logger.error("文件合并失败: 分片文件不存在, fileMd5={}", fileMd5, e);
+            throw new RuntimeException("文件合并失败: 分片文件不存在", e);
+        } catch (IOException e) {
+            logger.error("文件合并IO异常: fileMd5={}", fileMd5, e);
+            String errorMsg = e.getMessage();
+            if (errorMsg != null && errorMsg.contains("No space left")) {
+                throw new RuntimeException("存储空间不足，请联系管理员", e);
+            }
+            // 清理已合并的部分文件
+            if (finalFilePath != null) {
+                try {
+                    Files.deleteIfExists(finalFilePath);
+                } catch (IOException cleanupEx) {
+                    logger.warn("清理合并失败的文件失败: {}", finalFilePath, cleanupEx);
+                }
+            }
+            throw new RuntimeException("文件合并失败: " + e.getMessage(), e);
+        } catch (org.springframework.dao.DataIntegrityViolationException e) {
+            logger.error("文件合并失败: 数据库完整性异常, fileMd5={}", fileMd5, e);
+            // 清理已合并的文件
+            if (finalFilePath != null) {
+                try {
+                    Files.deleteIfExists(finalFilePath);
+                } catch (IOException cleanupEx) {
+                    logger.warn("清理合并失败的文件失败: {}", finalFilePath, cleanupEx);
+                }
+            }
+            throw new RuntimeException("文件已存在，不能重复上传", e);
+        } catch (org.springframework.dao.DataAccessException e) {
+            logger.error("文件合并失败: 数据库访问异常, fileMd5={}", fileMd5, e);
+            // 清理已合并的文件
+            if (finalFilePath != null) {
+                try {
+                    Files.deleteIfExists(finalFilePath);
+                } catch (IOException cleanupEx) {
+                    logger.warn("清理合并失败的文件失败: {}", finalFilePath, cleanupEx);
+                }
+            }
+            throw new RuntimeException("文件信息保存失败，请稍后重试", e);
         } catch (Exception e) {
             logger.error("文件合并失败: fileMd5={}", fileMd5, e);
-            throw new RuntimeException("文件合并失败: " + e.getMessage());
+            // 清理已合并的文件
+            if (finalFilePath != null) {
+                try {
+                    Files.deleteIfExists(finalFilePath);
+                } catch (IOException cleanupEx) {
+                    logger.warn("清理合并失败的文件失败: {}", finalFilePath, cleanupEx);
+                }
+            }
+            throw new RuntimeException("文件合并失败: " + e.getMessage(), e);
         }
 
         return result;
@@ -622,6 +690,15 @@ public class FileChunkService {
                     .headers(headers)
                     .body(resource);
 
+        } catch (FileNotFoundException e) {
+            logger.warn("断点续传下载失败: 文件不存在, fileName={}", fileName);
+            return ResponseEntity.status(HttpStatus.NOT_FOUND).build();
+        } catch (IOException e) {
+            logger.error("断点续传下载IO异常: fileName={}", fileName, e);
+            return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR).build();
+        } catch (NumberFormatException e) {
+            logger.error("断点续传下载失败: Range头格式错误, fileName={}, rangeHeader={}", fileName, rangeHeader, e);
+            return ResponseEntity.status(HttpStatus.REQUESTED_RANGE_NOT_SATISFIABLE).build();
         } catch (Exception e) {
             logger.error("断点续传下载失败: fileName={}", fileName, e);
             return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR).build();

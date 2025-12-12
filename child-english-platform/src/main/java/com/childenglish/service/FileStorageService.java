@@ -126,8 +126,38 @@ public class FileStorageService {
 
         Path filePath = uploadPath.resolve(fileName);
 
+        // 检查磁盘空间（在保存前检查）
+        try {
+            long freeSpace = uploadPath.toFile().getFreeSpace();
+            if (freeSpace < fileBytes.length) {
+                logger.error("磁盘空间不足: 需要 {} bytes, 可用 {} bytes", fileBytes.length, freeSpace);
+                throw new IOException("存储空间不足，请联系管理员");
+            }
+        } catch (Exception e) {
+            if (e instanceof IOException) {
+                throw e;
+            }
+            logger.warn("检查磁盘空间失败: {}", e.getMessage());
+        }
+        
         // 保存文件（使用字节数组）
-        Files.write(filePath, fileBytes, StandardOpenOption.CREATE, StandardOpenOption.TRUNCATE_EXISTING);
+        try {
+            Files.write(filePath, fileBytes, StandardOpenOption.CREATE, StandardOpenOption.TRUNCATE_EXISTING);
+        } catch (IOException e) {
+            // 检查是否是磁盘空间不足
+            String errorMsg = e.getMessage();
+            if (errorMsg != null && (errorMsg.contains("No space left") || errorMsg.contains("磁盘空间不足"))) {
+                logger.error("磁盘空间不足: {}", filePath.toAbsolutePath(), e);
+                throw new IOException("存储空间不足，请联系管理员", e);
+            }
+            // 清理已上传的部分文件
+            try {
+                Files.deleteIfExists(filePath);
+            } catch (IOException cleanupEx) {
+                logger.warn("清理部分上传文件失败: {}", filePath, cleanupEx);
+            }
+            throw new IOException("文件保存失败: " + e.getMessage(), e);
+        }
         
         // 验证文件是否成功保存
         if (!Files.exists(filePath)) {
@@ -138,6 +168,12 @@ public class FileStorageService {
         long savedFileSize = Files.size(filePath);
         if (savedFileSize != fileBytes.length) {
             logger.error("文件保存失败: 大小不匹配 期望: {} bytes, 实际: {} bytes", fileBytes.length, savedFileSize);
+            // 清理不完整的文件
+            try {
+                Files.deleteIfExists(filePath);
+            } catch (IOException cleanupEx) {
+                logger.warn("清理不完整文件失败: {}", filePath, cleanupEx);
+            }
             throw new IOException("文件保存失败: 大小不匹配");
         }
 
@@ -194,6 +230,14 @@ public class FileStorageService {
                 } else {
                     logger.debug("文件已存在于数据库: fileName={}", fileName);
                 }
+            } catch (org.springframework.dao.DataIntegrityViolationException e) {
+                logger.warn("文件信息保存到数据库失败（数据完整性异常）: fileName={}, fileType={}, error={}", 
+                    fileName, fileType, e.getMessage());
+                // 数据完整性异常（如重复）不影响文件上传，文件已保存成功
+            } catch (org.springframework.dao.DataAccessException e) {
+                logger.error("文件信息保存到数据库失败（数据库访问异常）: fileName={}, fileType={}, error={}", 
+                    fileName, fileType, e.getMessage(), e);
+                // 数据库保存失败不影响文件上传，文件已保存成功
             } catch (Exception e) {
                 logger.error("保存文件信息到数据库失败: fileName={}, fileType={}, error={}", 
                     fileName, fileType, e.getMessage(), e);

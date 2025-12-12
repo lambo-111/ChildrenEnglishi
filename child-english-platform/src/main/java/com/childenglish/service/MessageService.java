@@ -130,6 +130,14 @@ public class MessageService {
             }
             
             return message;
+        } catch (org.springframework.dao.DataIntegrityViolationException e) {
+            logger.error("保存消息到数据库失败: 数据完整性异常, senderId={}, receiverId={}, error={}", 
+                    senderId, receiverId, e.getMessage(), e);
+            throw new RuntimeException("保存消息失败: 数据验证错误", e);
+        } catch (org.springframework.dao.DataAccessException e) {
+            logger.error("保存消息到数据库失败: 数据库访问异常, senderId={}, receiverId={}, error={}", 
+                    senderId, receiverId, e.getMessage(), e);
+            throw new RuntimeException("保存消息失败，请稍后重试", e);
         } catch (Exception e) {
             logger.error("保存消息到数据库失败: senderId={}, receiverId={}, content={}, error={}", 
                     senderId, receiverId, content, e.getMessage(), e);
