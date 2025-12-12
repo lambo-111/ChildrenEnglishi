@@ -2,7 +2,11 @@ package com.childenglish.controller;
 
 import com.childenglish.entity.SysUser;
 import com.childenglish.entity.StudyPlan;
+import com.childenglish.entity.SysStudentClass;
+import com.childenglish.entity.SysClass;
 import com.childenglish.mapper.SysUserMapper;
+import com.childenglish.mapper.SysStudentClassMapper;
+import com.childenglish.mapper.SysClassMapper;
 import com.childenglish.service.StudyPlanService;
 import com.childenglish.service.ParentService;
 import com.childenglish.utils.JwtUtil;
@@ -36,6 +40,12 @@ public class ParentController {
     
     @Autowired
     private ParentService parentService;
+    
+    @Autowired
+    private SysStudentClassMapper sysStudentClassMapper;
+    
+    @Autowired
+    private SysClassMapper sysClassMapper;
 
     /**
      * 获取孩子学习进度 - 最简版本
@@ -100,8 +110,44 @@ public class ParentController {
                     childInfo.put("id", child.getId());
                     childInfo.put("name", child.getNickname() != null ? child.getNickname() : child.getUsername());
                     childInfo.put("username", child.getUsername());
+                    childInfo.put("nickname", child.getNickname());
+                    
+                    // 计算年龄：从班级的年龄范围中获取
+                    Integer age = null;
+                    try {
+                        List<SysStudentClass> studentClasses = sysStudentClassMapper.findByStudentId(childId);
+                        if (studentClasses != null && !studentClasses.isEmpty()) {
+                            SysStudentClass studentClass = studentClasses.get(0);
+                            Long classId = studentClass.getClassId();
+                            if (classId != null) {
+                                SysClass classInfo = sysClassMapper.findById(classId);
+                                if (classInfo != null && classInfo.getAgeRange() != null) {
+                                    String ageRange = classInfo.getAgeRange();
+                                    // 解析年龄范围，如 "3-4岁" -> 取3和4的平均值
+                                    try {
+                                        String[] parts = ageRange.replace("岁", "").split("-");
+                                        if (parts.length == 2) {
+                                            int minAge = Integer.parseInt(parts[0].trim());
+                                            int maxAge = Integer.parseInt(parts[1].trim());
+                                            age = (minAge + maxAge) / 2;
+                                        } else if (parts.length == 1) {
+                                            // 如果只有一个数字，直接使用
+                                            age = Integer.parseInt(parts[0].trim());
+                                        }
+                                    } catch (Exception e) {
+                                        logger.debug("解析年龄范围失败: {}", ageRange, e);
+                                    }
+                                }
+                            }
+                        }
+                    } catch (Exception e) {
+                        logger.warn("获取孩子年龄失败: childId={}, error={}", childId, e.getMessage());
+                    }
+                    
+                    childInfo.put("age", age != null ? age : 0);
                     children.add(childInfo);
-                    logger.debug("添加孩子信息: id={}, name={}, username={}", child.getId(), childInfo.get("name"), child.getUsername());
+                    logger.debug("添加孩子信息: id={}, name={}, username={}, age={}", 
+                        child.getId(), childInfo.get("name"), child.getUsername(), age);
                 } else {
                     logger.warn("孩子ID {} 对应的用户不存在", childId);
                 }

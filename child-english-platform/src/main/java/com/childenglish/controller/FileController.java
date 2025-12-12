@@ -59,6 +59,14 @@ public class FileController {
                 return R.error("文件不能为空");
             }
 
+            // 检查文件大小（限制100MB）
+            long maxSize = 100 * 1024 * 1024; // 100MB
+            if (file.getSize() > maxSize) {
+                logger.warn("文件上传失败: 文件大小超过限制. fileName={}, size={} bytes, maxSize={} bytes", 
+                        file.getOriginalFilename(), file.getSize(), maxSize);
+                return R.error("文件大小不能超过100MB");
+            }
+
             String fileName = fileStorageService.storeFile(file, fileType);
             
             // 构建文件访问URL
@@ -386,7 +394,7 @@ public class FileController {
             healthInfo.put("service", "FileStorageService");
             healthInfo.put("timestamp", System.currentTimeMillis());
             healthInfo.put("uploadDir", "uploads");
-            healthInfo.put("maxFileSize", "10MB");
+            healthInfo.put("maxFileSize", "100MB");
             healthInfo.put("chunkSupport", true);
             healthInfo.put("resumeSupport", true);
 

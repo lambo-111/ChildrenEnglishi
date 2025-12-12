@@ -659,6 +659,209 @@
       </div>
     </div>
 
+    <!-- 日志管理 -->
+    <div v-if="activeTab === 'logs'" class="tab-content">
+      <div class="section-header">
+        <h3>📋 日志管理</h3>
+        <div class="header-actions">
+          <button class="btn-secondary" @click="refreshLogStatistics">🔄 刷新统计</button>
+          <button class="btn-primary" @click="queryLogs">🔍 查询日志</button>
+        </div>
+      </div>
+
+      <!-- 日志查询表单 -->
+      <div class="log-query-form">
+        <div class="form-row">
+          <div class="form-group">
+            <label>日志级别</label>
+            <select v-model="logQuery.level" class="form-control">
+              <option value="">全部级别</option>
+              <option value="TRACE">TRACE</option>
+              <option value="DEBUG">DEBUG</option>
+              <option value="INFO">INFO</option>
+              <option value="WARN">WARN</option>
+              <option value="ERROR">ERROR</option>
+            </select>
+          </div>
+          <div class="form-group">
+            <label>关键词搜索</label>
+            <input 
+              v-model="logQuery.keyword" 
+              type="text" 
+              class="form-control" 
+              placeholder="输入关键词搜索日志..."
+            />
+          </div>
+          <div class="form-group">
+            <label>开始时间</label>
+            <input 
+              v-model="logQuery.startTime" 
+              type="datetime-local" 
+              class="form-control"
+            />
+          </div>
+          <div class="form-group">
+            <label>结束时间</label>
+            <input 
+              v-model="logQuery.endTime" 
+              type="datetime-local" 
+              class="form-control"
+            />
+          </div>
+          <div class="form-group">
+            <label>返回条数</label>
+            <input 
+              v-model.number="logQuery.limit" 
+              type="number" 
+              class="form-control" 
+              min="1" 
+              max="1000"
+              placeholder="默认100"
+            />
+          </div>
+        </div>
+      </div>
+
+      <!-- 日志统计卡片 -->
+      <div class="log-statistics-cards">
+        <div class="stat-card">
+          <div class="stat-icon">📊</div>
+          <div class="stat-info">
+            <h4>总日志数</h4>
+            <p class="stat-value">{{ logStatistics.total || 0 }}</p>
+          </div>
+        </div>
+        <div class="stat-card error">
+          <div class="stat-icon">❌</div>
+          <div class="stat-info">
+            <h4>错误日志</h4>
+            <p class="stat-value">{{ logStatistics.errorCount || 0 }}</p>
+          </div>
+        </div>
+        <div class="stat-card warn">
+          <div class="stat-icon">⚠️</div>
+          <div class="stat-info">
+            <h4>警告日志</h4>
+            <p class="stat-value">{{ logStatistics.warnCount || 0 }}</p>
+          </div>
+        </div>
+        <div class="stat-card info">
+          <div class="stat-icon">ℹ️</div>
+          <div class="stat-info">
+            <h4>信息日志</h4>
+            <p class="stat-value">{{ logStatistics.infoCount || 0 }}</p>
+          </div>
+        </div>
+      </div>
+
+      <!-- 日志可视化 -->
+      <div class="log-visualization">
+        <div class="chart-card pie-chart-card">
+          <h4>日志级别分布</h4>
+          <div class="pie-chart-container">
+            <svg class="pie-chart" viewBox="0 0 200 200">
+              <circle
+                cx="100"
+                cy="100"
+                r="80"
+                fill="none"
+                stroke="#e0e0e0"
+                stroke-width="40"
+              />
+              <g v-for="(segment, index) in pieChartSegments" :key="index">
+                <circle
+                  :cx="100"
+                  :cy="100"
+                  r="80"
+                  fill="none"
+                  :stroke="segment.color"
+                  stroke-width="40"
+                  :stroke-dasharray="segment.dashArray"
+                  :stroke-dashoffset="segment.dashOffset"
+                  transform="rotate(-90 100 100)"
+                  class="pie-segment"
+                />
+              </g>
+            </svg>
+            <div class="pie-legend">
+              <div 
+                v-for="segment in pieChartSegments" 
+                :key="segment.level" 
+                class="legend-item"
+              >
+                <span 
+                  class="legend-color" 
+                  :class="segment.level ? segment.level.toLowerCase() : 'unknown'"
+                  :style="{ background: segment.color }"
+                ></span>
+                <span class="legend-label">{{ segment.level === 'OTHER' ? '其他' : segment.level }}</span>
+                <span class="legend-count">{{ segment.count }}</span>
+                <span class="legend-percentage">
+                  ({{ (segment.percentage * 100).toFixed(1) }}%)
+                </span>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- 最近错误日志 -->
+      <div class="recent-errors">
+        <h4>最近错误日志</h4>
+        <div v-if="loadingLogs" class="loading-state">
+          <p>加载中...</p>
+        </div>
+        <div v-else-if="logStatistics.recentErrors && logStatistics.recentErrors.length > 0" class="error-list">
+          <div 
+            v-for="(error, index) in logStatistics.recentErrors" 
+            :key="index" 
+            class="error-item"
+          >
+            <div class="error-time">{{ error.timestamp || '-' }}</div>
+            <div class="error-message">{{ error.message || error.rawLine || '-' }}</div>
+            <div class="error-logger">{{ error.logger || '-' }}</div>
+          </div>
+        </div>
+        <div v-else class="empty-state">
+          <p>暂无错误日志</p>
+        </div>
+      </div>
+
+      <!-- 日志列表 -->
+      <div class="log-list-section">
+        <div class="section-header">
+          <h4>日志列表</h4>
+          <div class="header-actions">
+            <span class="log-count">共 {{ logList.length }} 条</span>
+          </div>
+        </div>
+        <div v-if="loadingLogs" class="loading-state">
+          <p>加载中...</p>
+        </div>
+        <div v-else-if="logList.length === 0" class="empty-state">
+          <p>暂无日志数据，请点击"查询日志"按钮查询</p>
+        </div>
+        <div v-else class="log-list">
+          <div 
+            v-for="(log, index) in logList" 
+            :key="index" 
+            class="log-item"
+            :class="log.level ? log.level.toLowerCase() : 'unknown'"
+          >
+            <div class="log-header">
+              <span class="log-level" :class="log.level ? log.level.toLowerCase() : 'unknown'">
+                {{ log.level || 'UNKNOWN' }}
+              </span>
+              <span class="log-time">{{ log.timestamp || '-' }}</span>
+              <span class="log-thread">{{ log.thread || '-' }}</span>
+            </div>
+            <div class="log-logger">{{ log.logger || '-' }}</div>
+            <div class="log-message">{{ log.message || log.rawLine || '-' }}</div>
+          </div>
+        </div>
+      </div>
+    </div>
+
     <!-- 成功提示 -->
     <div v-if="showSuccessMessage" class="success-message" :class="messageType">
       <div class="success-content">
@@ -940,7 +1143,8 @@ export default {
         { id: 'assign', name: '角色分配' },
         { id: 'carousel', name: '首页轮播图' },
         { id: 'review', name: '内容审核' },
-        { id: 'monitor', name: '数据监控' }
+        { id: 'monitor', name: '数据监控' },
+        { id: 'logs', name: '日志管理' }
       ],
       users: [],
       usersByRole: {
@@ -1055,7 +1259,27 @@ export default {
       // 在线用户对话框相关
       showOnlineUsersDialog: false,
       onlineUsersList: [],
-      loadingOnlineUsers: false
+      loadingOnlineUsers: false,
+      // 日志管理相关
+      logQuery: {
+        level: '',
+        keyword: '',
+        startTime: '',
+        endTime: '',
+        limit: 100
+      },
+      logList: [],
+      loadingLogs: false,
+      logStatistics: {
+        total: 0,
+        levelCount: {},
+        errorCount: 0,
+        warnCount: 0,
+        infoCount: 0,
+        debugCount: 0,
+        recentErrors: [],
+        topLoggers: []
+      }
     };
   },
   watch: {
@@ -1064,6 +1288,8 @@ export default {
         this.loadPendingReviewItems();
       } else if (newTab === 'monitor') {
         this.loadMonitorData();
+      } else if (newTab === 'logs') {
+        this.refreshLogStatistics();
       }
     },
     reviewType(newType) {
@@ -1098,6 +1324,93 @@ export default {
         default:
           return '✅';
       }
+    },
+    pieChartSegments() {
+      if (!this.logStatistics.levelCount || this.logStatistics.total === 0) {
+        return [];
+      }
+
+      const levelColors = {
+        'ERROR': '#ff4757',      // 亮红色
+        'WARN': '#ffa502',       // 亮橙色
+        'INFO': '#2ed573',       // 亮绿色
+        'DEBUG': '#5352ed',      // 亮紫色
+        'TRACE': '#70a1ff',      // 亮蓝色
+        'UNKNOWN': '#ff6348',    // 亮珊瑚色
+        'OTHER': '#ffd32a'       // 亮黄色
+      };
+
+      const circumference = 2 * Math.PI * 80; // r=80
+      let currentOffset = 0;
+      const segments = [];
+      
+      // 计算所有级别的总和
+      let totalCounted = 0;
+      for (const level in this.logStatistics.levelCount) {
+        totalCounted += this.logStatistics.levelCount[level] || 0;
+      }
+
+      // 按固定顺序排列级别
+      const levelOrder = ['ERROR', 'WARN', 'INFO', 'DEBUG', 'TRACE'];
+      
+      for (const level of levelOrder) {
+        const count = this.logStatistics.levelCount[level] || 0;
+        if (count > 0) {
+          const percentage = count / this.logStatistics.total;
+          const dashLength = circumference * percentage;
+          // 不使用 gap，让扇形连续绘制
+          const gapLength = 0;
+
+          segments.push({
+            level: level,
+            count: count,
+            percentage: percentage,
+            color: levelColors[level] || levelColors['UNKNOWN'],
+            dashArray: `${dashLength} ${circumference}`,
+            dashOffset: -currentOffset
+          });
+
+          currentOffset += dashLength;
+        }
+      }
+
+      // 处理其他未列出的级别
+      for (const level in this.logStatistics.levelCount) {
+        if (!levelOrder.includes(level) && this.logStatistics.levelCount[level] > 0) {
+          const count = this.logStatistics.levelCount[level];
+          const percentage = count / this.logStatistics.total;
+          const dashLength = circumference * percentage;
+
+          segments.push({
+            level: level,
+            count: count,
+            percentage: percentage,
+            color: levelColors[level] || levelColors['UNKNOWN'],
+            dashArray: `${dashLength} ${circumference}`,
+            dashOffset: -currentOffset
+          });
+
+          currentOffset += dashLength;
+        }
+      }
+
+      // 如果总和小于 total，添加"其他"类别来填充剩余部分
+      if (totalCounted < this.logStatistics.total) {
+        const remainingCount = this.logStatistics.total - totalCounted;
+        const percentage = remainingCount / this.logStatistics.total;
+        const dashLength = circumference * percentage;
+
+        segments.push({
+          level: 'OTHER',
+          count: remainingCount,
+          percentage: percentage,
+          color: '#ffd32a',  // 亮黄色
+          dashArray: `${dashLength} ${circumference}`,
+          dashOffset: -currentOffset
+        });
+      }
+
+      return segments;
     },
     isUserFormValid() {
       if (this.editingUser) {
@@ -2084,6 +2397,94 @@ export default {
     async refreshMonitorData() {
       await this.loadMonitorData();
       this.showSuccess('数据已刷新');
+    },
+
+    // 日志管理相关方法
+    async queryLogs() {
+      try {
+        this.loadingLogs = true;
+        
+        // 格式化时间参数
+        const params = {
+          level: this.logQuery.level || undefined,
+          keyword: this.logQuery.keyword || undefined,
+          limit: this.logQuery.limit || 100
+        };
+
+        // 转换时间格式（从 datetime-local 格式转换为 yyyy-MM-dd HH:mm:ss）
+        if (this.logQuery.startTime) {
+          params.startTime = this.logQuery.startTime.replace('T', ' ').substring(0, 19);
+        }
+        if (this.logQuery.endTime) {
+          params.endTime = this.logQuery.endTime.replace('T', ' ').substring(0, 19);
+        }
+
+        const response = await childEnglishApi.queryLogs(params);
+        
+        if (response.code === 200 && response.data) {
+          // 确保每条日志都有必要的字段，避免 null/undefined
+          this.logList = (response.data.logs || []).map(log => ({
+            timestamp: log.timestamp || '-',
+            thread: log.thread || '-',
+            level: log.level || 'UNKNOWN',
+            logger: log.logger || '-',
+            message: log.message || log.rawLine || '-',
+            rawLine: log.rawLine || log.message || '-'
+          }));
+          this.showSuccess(`查询成功，共 ${this.logList.length} 条日志`);
+        } else {
+          this.logList = [];
+          this.showSuccess('查询失败: ' + (response.message || '未知错误'), 'error');
+        }
+      } catch (error) {
+        console.error('查询日志失败:', error);
+        this.showSuccess('查询日志失败: ' + error.message, 'error');
+      } finally {
+        this.loadingLogs = false;
+      }
+    },
+
+    async refreshLogStatistics() {
+      try {
+        this.loadingLogs = true;
+        
+        const params = {};
+        if (this.logQuery.startTime) {
+          params.startTime = this.logQuery.startTime.replace('T', ' ').substring(0, 19);
+        }
+        if (this.logQuery.endTime) {
+          params.endTime = this.logQuery.endTime.replace('T', ' ').substring(0, 19);
+        }
+
+        const response = await childEnglishApi.getLogStatistics(params);
+        
+        if (response.code === 200 && response.data) {
+          // 确保所有字段都有默认值，避免 null/undefined
+          this.logStatistics = {
+            total: response.data.total || 0,
+            levelCount: response.data.levelCount || {},
+            errorCount: response.data.errorCount || 0,
+            warnCount: response.data.warnCount || 0,
+            infoCount: response.data.infoCount || 0,
+            debugCount: response.data.debugCount || 0,
+            recentErrors: (response.data.recentErrors || []).map(error => ({
+              timestamp: error.timestamp || '-',
+              message: error.message || error.rawLine || '-',
+              logger: error.logger || '-',
+              level: error.level || 'UNKNOWN'
+            })),
+            topLoggers: response.data.topLoggers || []
+          };
+          this.showSuccess('统计信息已刷新');
+        } else {
+          this.showSuccess('获取统计信息失败: ' + (response.message || '未知错误'), 'error');
+        }
+      } catch (error) {
+        console.error('获取日志统计失败:', error);
+        this.showSuccess('获取日志统计失败: ' + error.message, 'error');
+      } finally {
+        this.loadingLogs = false;
+      }
     },
 
     // 查看文件列表
@@ -4409,4 +4810,396 @@ h2 {
   border-radius: 6px;
   border-left: 3px solid #e74c3c;
 }
+/* 日志管理样式 */
+.log-query-form {
+  background: white;
+  border-radius: 12px;
+  padding: 25px;
+  margin-bottom: 30px;
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.1);
+}
+
+.form-row {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  gap: 20px;
+}
+
+.form-group {
+  display: flex;
+  flex-direction: column;
+}
+
+.form-group label {
+  margin-bottom: 8px;
+  color: #2c3e50;
+  font-weight: 500;
+  font-size: 14px;
+}
+
+.form-control {
+  padding: 10px 15px;
+  border: 2px solid #e0e0e0;
+  border-radius: 8px;
+  font-size: 14px;
+  transition: all 0.3s ease;
+}
+
+.form-control:focus {
+  outline: none;
+  border-color: #667eea;
+  box-shadow: 0 0 0 3px rgba(102, 126, 234, 0.1);
+}
+
+.log-statistics-cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  gap: 20px;
+  margin-bottom: 30px;
+}
+
+.log-statistics-cards .stat-card {
+  background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+}
+
+.log-statistics-cards .stat-card.error {
+  background: linear-gradient(135deg, #e74c3c 0%, #c0392b 100%);
+}
+
+.log-statistics-cards .stat-card.warn {
+  background: linear-gradient(135deg, #f39c12 0%, #e67e22 100%);
+}
+
+.log-statistics-cards .stat-card.info {
+  background: linear-gradient(135deg, #3498db 0%, #2980b9 100%);
+}
+
+.log-visualization {
+  margin-bottom: 30px;
+}
+
+.pie-chart-card {
+  width: 100%;
+}
+
+.pie-chart-container {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 40px;
+  padding: 20px;
+  flex-wrap: wrap;
+  width: 100%;
+}
+
+.pie-chart {
+  width: 300px;
+  height: 300px;
+  flex-shrink: 0;
+}
+
+.pie-segment {
+  transition: opacity 0.3s ease;
+}
+
+.pie-segment:hover {
+  opacity: 0.8;
+}
+
+.pie-legend {
+  display: flex;
+  flex-direction: column;
+  gap: 15px;
+  min-width: 250px;
+}
+
+.legend-item {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 8px;
+  border-radius: 6px;
+  transition: all 0.3s ease;
+}
+
+.legend-item:hover {
+  background: #f8f9fa;
+  transform: translateX(5px);
+}
+
+.legend-color {
+  width: 20px;
+  height: 20px;
+  border-radius: 4px;
+  flex-shrink: 0;
+}
+
+.legend-color.error {
+  background: #ff4757;
+}
+
+.legend-color.warn {
+  background: #ffa502;
+}
+
+.legend-color.info {
+  background: #2ed573;
+}
+
+.legend-color.debug {
+  background: #5352ed;
+}
+
+.legend-color.trace {
+  background: #70a1ff;
+}
+
+.legend-color.unknown {
+  background: #ff6348;
+}
+
+.legend-color.other {
+  background: #ffd32a;
+}
+
+.legend-label {
+  font-weight: 600;
+  color: #2c3e50;
+  min-width: 60px;
+  font-size: 14px;
+}
+
+.legend-count {
+  font-weight: 600;
+  color: #667eea;
+  font-size: 14px;
+  margin-left: auto;
+}
+
+.legend-percentage {
+  font-size: 12px;
+  color: #7f8c8d;
+  min-width: 50px;
+  text-align: right;
+}
+
+.recent-errors {
+  background: white;
+  border-radius: 12px;
+  padding: 25px;
+  margin-bottom: 30px;
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.1);
+}
+
+.recent-errors h4 {
+  margin: 0 0 20px 0;
+  color: #2c3e50;
+  font-size: 18px;
+}
+
+.error-list {
+  display: flex;
+  flex-direction: column;
+  gap: 15px;
+  max-height: 400px;
+  overflow-y: auto;
+}
+
+.error-item {
+  padding: 15px;
+  background: #fff5f5;
+  border-left: 4px solid #e74c3c;
+  border-radius: 8px;
+  transition: all 0.3s ease;
+}
+
+.error-item:hover {
+  background: #ffe5e5;
+  transform: translateX(5px);
+}
+
+.error-time {
+  font-size: 12px;
+  color: #7f8c8d;
+  margin-bottom: 8px;
+}
+
+.error-message {
+  font-size: 14px;
+  color: #2c3e50;
+  margin-bottom: 8px;
+  word-break: break-all;
+}
+
+.error-logger {
+  font-size: 12px;
+  color: #95a5a6;
+  font-family: 'Courier New', monospace;
+}
+
+.log-list-section {
+  background: white;
+  border-radius: 12px;
+  padding: 25px;
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.1);
+}
+
+.log-list-section .section-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 20px;
+}
+
+.log-list-section h4 {
+  margin: 0;
+  color: #2c3e50;
+  font-size: 18px;
+}
+
+.log-count {
+  font-size: 14px;
+  color: #7f8c8d;
+}
+
+.log-list {
+  display: flex;
+  flex-direction: column;
+  gap: 15px;
+  max-height: 600px;
+  overflow-y: auto;
+}
+
+.log-item {
+  padding: 15px;
+  background: #f8f9fa;
+  border-radius: 8px;
+  border-left: 4px solid #95a5a6;
+  transition: all 0.3s ease;
+}
+
+.log-item:hover {
+  background: #e9ecef;
+  transform: translateX(5px);
+}
+
+.log-item.error {
+  border-left-color: #e74c3c;
+  background: #fff5f5;
+}
+
+.log-item.error:hover {
+  background: #ffe5e5;
+}
+
+.log-item.warn {
+  border-left-color: #f39c12;
+  background: #fffbf0;
+}
+
+.log-item.warn:hover {
+  background: #fff5e0;
+}
+
+.log-item.info {
+  border-left-color: #3498db;
+  background: #f0f8ff;
+}
+
+.log-item.info:hover {
+  background: #e0f0ff;
+}
+
+.log-item.debug {
+  border-left-color: #7f8c8d;
+  background: #f5f5f5;
+}
+
+.log-item.trace {
+  border-left-color: #95a5a6;
+  background: #fafafa;
+}
+
+.log-header {
+  display: flex;
+  align-items: center;
+  gap: 15px;
+  margin-bottom: 10px;
+  flex-wrap: wrap;
+}
+
+.log-level {
+  padding: 4px 12px;
+  border-radius: 6px;
+  font-size: 12px;
+  font-weight: 600;
+  color: white;
+}
+
+.log-level.error {
+  background: #e74c3c;
+}
+
+.log-level.warn {
+  background: #f39c12;
+}
+
+.log-level.info {
+  background: #3498db;
+}
+
+.log-level.debug {
+  background: #7f8c8d;
+}
+
+.log-level.trace {
+  background: #95a5a6;
+}
+
+.log-level.unknown {
+  background: #bdc3c7;
+}
+
+.log-time {
+  font-size: 12px;
+  color: #7f8c8d;
+  font-family: 'Courier New', monospace;
+}
+
+.log-thread {
+  font-size: 12px;
+  color: #95a5a6;
+  font-family: 'Courier New', monospace;
+}
+
+.log-logger {
+  font-size: 13px;
+  color: #2c3e50;
+  font-family: 'Courier New', monospace;
+  margin-bottom: 8px;
+  word-break: break-all;
+}
+
+.log-message {
+  font-size: 14px;
+  color: #2c3e50;
+  line-height: 1.6;
+  word-break: break-all;
+}
+
+@media (max-width: 768px) {
+  .form-row {
+    grid-template-columns: 1fr;
+  }
+
+  .log-visualization {
+    grid-template-columns: 1fr;
+  }
+
+  .log-header {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+}
 </style>
+

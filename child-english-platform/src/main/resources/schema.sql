@@ -296,6 +296,26 @@ CREATE TABLE IF NOT EXISTS `student_reading_progress` (
   KEY `idx_last_read_time` (`last_read_time`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='学生阅读进度表';
 
+-- 学习计划表
+CREATE TABLE IF NOT EXISTS `study_plan` (
+  `plan_id` bigint NOT NULL AUTO_INCREMENT COMMENT '计划ID',
+  `parent_id` bigint NOT NULL COMMENT '家长用户ID',
+  `child_id` bigint NOT NULL COMMENT '学生用户ID',
+  `plan_name` varchar(200) NOT NULL COMMENT '计划名称',
+  `start_date` date NOT NULL COMMENT '开始日期',
+  `end_date` date NOT NULL COMMENT '结束日期',
+  `goals` text COMMENT '学习目标',
+  `status` char(1) DEFAULT '0' COMMENT '状态：0=进行中, 1=已完成, 2=已取消',
+  `completion_image` varchar(500) DEFAULT NULL COMMENT '完成证明图片URL',
+  `create_time` datetime DEFAULT CURRENT_TIMESTAMP COMMENT '创建时间',
+  `update_time` datetime DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP COMMENT '更新时间',
+  PRIMARY KEY (`plan_id`),
+  KEY `idx_parent_id` (`parent_id`),
+  KEY `idx_child_id` (`child_id`),
+  KEY `idx_status` (`status`),
+  KEY `idx_dates` (`start_date`, `end_date`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='学习计划表';
+
 -- ============================================
 -- 第四部分：初始化基础数据
 -- ============================================
@@ -307,6 +327,8 @@ DELETE FROM sys_role_permission;
 DELETE FROM parent_child_relation;
 DELETE FROM sys_student_class;
 DELETE FROM sys_class;
+DELETE FROM study_plan;
+DELETE FROM student_reading_progress;
 DELETE FROM sys_user;
 DELETE FROM sys_role;
 DELETE FROM sys_menu;
@@ -698,6 +720,32 @@ ON DUPLICATE KEY UPDATE title = VALUES(title), difficulty = VALUES(difficulty), 
 -- ============================================
 -- 第十部分：更新绘本封面图片
 -- ============================================
+
+-- ============================================
+-- 第十一部分：教师推荐和指导表
+-- ============================================
+
+-- 教师推荐表（每日推荐）
+CREATE TABLE IF NOT EXISTS `teacher_recommendation` (
+  `id` bigint NOT NULL AUTO_INCREMENT COMMENT '推荐ID',
+  `teacher_id` bigint NOT NULL COMMENT '教师用户ID',
+  `student_id` bigint NOT NULL COMMENT '学生用户ID',
+  `class_id` bigint DEFAULT NULL COMMENT '班级ID',
+  `type` varchar(20) DEFAULT 'recommendation' COMMENT '类型：recommendation=每日推荐, guidance=个性化指导',
+  `content` text NOT NULL COMMENT '推荐内容（HTML格式）',
+  `resources` text COMMENT '关联资源（JSON格式：课件、绘本、音频等）',
+  `status` char(1) DEFAULT '0' COMMENT '状态：0=已发送, 1=已读, 2=已删除',
+  `read_time` datetime DEFAULT NULL COMMENT '阅读时间',
+  `create_time` datetime DEFAULT CURRENT_TIMESTAMP COMMENT '创建时间',
+  `update_time` datetime DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP COMMENT '更新时间',
+  PRIMARY KEY (`id`),
+  KEY `idx_teacher_id` (`teacher_id`),
+  KEY `idx_student_id` (`student_id`),
+  KEY `idx_class_id` (`class_id`),
+  KEY `idx_type` (`type`),
+  KEY `idx_status` (`status`),
+  KEY `idx_create_time` (`create_time`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='教师推荐和指导表';
 
 -- ============================================
 -- 初始化完成

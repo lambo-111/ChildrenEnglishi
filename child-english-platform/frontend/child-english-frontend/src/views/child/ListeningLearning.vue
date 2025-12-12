@@ -6,10 +6,22 @@
         ← 返回
       </button>
       <h1>👂 磨耳朵听力</h1>
+      <div class="header-stats">
+        <div class="stat-item clickable" @click="showLeaderboard">
+          <span class="stat-icon">⭐</span>
+          <span class="stat-value">{{ totalStars }}</span>
+        </div>
+        <div class="stat-item clickable" @click="showProgressView">
+          <span class="stat-icon">📊</span>
+          <span class="stat-value">{{ progressPercentage }}%</span>
+        </div>
+      </div>
     </div>
 
-    <!-- 标签页导航 -->
-    <div class="tabs-nav">
+    <!-- 主界面 -->
+    <div v-if="currentView === 'main'">
+      <!-- 标签页导航 -->
+      <div class="tabs-nav">
       <button
         :class="['tab-btn', { active: currentTab === 'player' }]"
         @click="currentTab = 'player'"
@@ -211,6 +223,7 @@
               <span>⏰ 将在 {{ timerMinutes }} 分钟后自动关闭</span>
               <button class="cancel-timer-btn" @click="cancelTimer">取消</button>
             </div>
+            <p class="setting-hint">💡 定时关闭设置会立即生效</p>
           </div>
         </div>
 
@@ -223,22 +236,22 @@
           <div class="setting-content">
             <div class="loop-options">
               <button
-                :class="['loop-btn', { active: loopMode === 'none' }]"
-                @click="loopMode = 'none'"
+                :class="['loop-btn', { active: tempLoopMode === 'none' }]"
+                @click="tempLoopMode = 'none'"
               >
                 <span class="loop-icon">⏭</span>
                 <span class="loop-label">顺序播放</span>
               </button>
               <button
-                :class="['loop-btn', { active: loopMode === 'list' }]"
-                @click="loopMode = 'list'"
+                :class="['loop-btn', { active: tempLoopMode === 'list' }]"
+                @click="tempLoopMode = 'list'"
               >
                 <span class="loop-icon">🔁</span>
                 <span class="loop-label">列表循环</span>
               </button>
               <button
-                :class="['loop-btn', { active: loopMode === 'single' }]"
-                @click="loopMode = 'single'"
+                :class="['loop-btn', { active: tempLoopMode === 'single' }]"
+                @click="tempLoopMode = 'single'"
               >
                 <span class="loop-icon">🔂</span>
                 <span class="loop-label">单曲循环</span>
@@ -255,22 +268,26 @@
           </div>
           <div class="setting-content">
             <div class="playlist-controls">
-              <button class="control-btn" @click="selectAllAudios">
-                {{ allSelected ? '取消全选' : '全选' }}
+              <button class="control-btn" @click="tempSelectAllAudios">
+                {{ tempAllSelected ? '取消全选' : '全选' }}
               </button>
-              <button class="control-btn" @click="clearPlaylist">清空列表</button>
+              <button class="control-btn" @click="tempClearPlaylist">清空列表</button>
             </div>
             <div class="playlist-list">
-              <div
-                v-for="audio in allAudios"
-                :key="audio.id"
-                class="playlist-item"
-              >
+              <div v-if="allAudios.length === 0" class="playlist-empty">
+                <p>暂无音频</p>
+              </div>
+              <template v-else>
+                <div
+                  v-for="audio in allAudios"
+                  :key="audio.id"
+                  class="playlist-item"
+                >
                 <label class="playlist-checkbox">
                   <input
                     type="checkbox"
-                    :checked="isInPlaylist(audio.id)"
-                    @change="togglePlaylistItem(audio.id)"
+                    :checked="isInTempPlaylist(audio.id)"
+                    @change="tempTogglePlaylistItem(audio.id)"
                   />
                   <span class="checkbox-custom"></span>
                 </label>
@@ -279,7 +296,168 @@
                   <span class="playlist-item-meta">{{ formatTime(audio.duration) }}</span>
                 </div>
               </div>
+              </template>
             </div>
+          </div>
+        </div>
+        
+        <!-- 保存按钮 -->
+        <div class="settings-footer">
+          <button class="settings-save-btn" @click="saveSettingsChanges">
+            💾 保存设置
+          </button>
+          <button class="settings-cancel-btn" @click="cancelSettingsChanges">
+            取消
+          </button>
+        </div>
+      </div>
+    </div>
+    </div>
+
+    <!-- 排行榜界面 -->
+    <div v-if="currentView === 'leaderboard'" class="leaderboard-container">
+      <div class="leaderboard-content-wrapper">
+        <div class="leaderboard-header">
+          <h2>🏆 磨耳朵听力 - 星星积分排行榜</h2>
+          <button class="close-leaderboard-btn" @click="currentView = 'main'">×</button>
+        </div>
+        
+        <div class="leaderboard-tabs">
+          <button 
+            class="tab-btn" 
+            :class="{ active: leaderboardTab === 'class' }"
+            @click="leaderboardTab = 'class'; loadLeaderboard()"
+          >
+            本班级排名
+          </button>
+          <button 
+            class="tab-btn" 
+            :class="{ active: leaderboardTab === 'all' }"
+            @click="leaderboardTab = 'all'; loadLeaderboard()"
+          >
+            全部排名
+          </button>
+        </div>
+        
+        <div v-if="loadingLeaderboard" class="loading-indicator">
+          <div class="spinner"></div>
+          <div>加载中...</div>
+        </div>
+        
+        <div v-else class="leaderboard-content">
+          <div class="ranking-list">
+            <div 
+              v-for="(student, index) in currentRanking" 
+              :key="student.id || index"
+              class="ranking-item"
+              :class="{
+                'rank-1': index === 0,
+                'rank-2': index === 1,
+                'rank-3': index === 2,
+                'current-student': currentStudent && student.id === currentStudent.id
+              }"
+            >
+              <div class="rank-number">
+                <span v-if="index < 3" class="medal">
+                  {{ index === 0 ? '🥇' : index === 1 ? '🥈' : '🥉' }}
+                </span>
+                <span v-else class="rank-text">{{ index + 1 }}</span>
+              </div>
+              <div class="student-info">
+                <div class="student-name">{{ student.name || student.username || '未知' }}</div>
+                <div v-if="student.className" class="student-class">{{ student.className }}</div>
+              </div>
+              <div class="student-stars">
+                <span class="stars-icon">⭐</span>
+                <span class="stars-value">{{ student.totalStars || 0 }}</span>
+              </div>
+            </div>
+          </div>
+          
+          <div v-if="currentRanking.length === 0" class="empty-leaderboard">
+            <div class="empty-icon">📊</div>
+            <div class="empty-text">暂无排名数据</div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- 进度视图界面 -->
+    <div v-if="currentView === 'progress'" class="progress-view-container">
+      <div class="progress-content-wrapper">
+        <div class="progress-view-header">
+          <h2>📊 磨耳朵听力 - 学习进度</h2>
+          <button class="close-progress-btn" @click="currentView = 'main'">×</button>
+        </div>
+        
+        <div class="progress-summary">
+          <div class="summary-card">
+            <div class="summary-label">总进度</div>
+            <div class="summary-value">{{ progressPercentage }}%</div>
+            <div class="summary-detail">{{ Math.floor(todayListeningTime / 60) }}/30 分钟</div>
+          </div>
+          <div class="summary-card">
+            <div class="summary-label">总星星</div>
+            <div class="summary-value">{{ totalStars }}⭐</div>
+          </div>
+          <div class="summary-card">
+            <div class="summary-label">今日学习</div>
+            <div class="summary-value">{{ Math.floor(todayListeningTime / 60) }}分钟</div>
+          </div>
+          <div class="summary-card">
+            <div class="summary-label">今日星星</div>
+            <div class="summary-value">{{ dailyStars }}⭐</div>
+          </div>
+        </div>
+        
+        <div class="progress-tabs">
+          <button 
+            class="tab-btn" 
+            :class="{ active: progressTab === 'all' }"
+            @click="progressTab = 'all'"
+          >
+            全部记录
+          </button>
+          <button 
+            class="tab-btn" 
+            :class="{ active: progressTab === 'today' }"
+            @click="progressTab = 'today'"
+          >
+            今日记录
+          </button>
+        </div>
+        
+        <div class="progress-records">
+          <div 
+            v-for="(record, index) in filteredProgressRecords" 
+            :key="index"
+            class="progress-record-card"
+          >
+            <div class="record-header">
+              <div class="record-info">
+                <div class="record-date">{{ formatDate(record.date) }}</div>
+                <div class="record-time">{{ record.listeningTime }}分钟</div>
+              </div>
+              <div class="record-status">
+                <span class="status-badge">{{ record.stars }}⭐</span>
+              </div>
+            </div>
+            
+            <div class="record-details">
+              <div class="record-item">
+                <span class="record-label">学习时长：</span>
+                <span class="record-value">{{ record.listeningTime }}分钟</span>
+              </div>
+              <div class="record-item">
+                <span class="record-label">获得星星：</span>
+                <span class="record-value">{{ record.stars }}⭐</span>
+              </div>
+            </div>
+          </div>
+          
+          <div v-if="filteredProgressRecords.length === 0" class="empty-records">
+            <div class="empty-icon">📊</div>
+            <div class="empty-text">暂无学习记录</div>
           </div>
         </div>
       </div>
@@ -289,6 +467,7 @@
 
 <script>
 import { childEnglishApi } from '@/api/childEnglishApi';
+import { userService } from '@/services/userService';
 
 export default {
   name: 'ListeningLearning',
@@ -309,8 +488,11 @@ export default {
       selectedCategory: 'all',
       timerMinutes: 0,
       timerId: null,
-      loopMode: 'list', // 'none', 'list', 'single'
-      playlist: [], // 播放列表中的音频ID
+      loopMode: 'list', // 'none', 'list', 'single' - 实际应用的循环模式
+      playlist: [], // 播放列表中的音频ID - 实际应用的播放列表
+      // 临时设置（用户选择但未保存）
+      tempLoopMode: 'list', // 临时循环模式
+      tempPlaylist: [], // 临时播放列表
       loadingAudios: false, // 加载音频库中
       loadingLyrics: false, // 加载歌词中
       lyricsLines: [], // 歌词行数组，格式：[{time: 0.0, text: "歌词内容"}]
@@ -330,10 +512,36 @@ export default {
         { value: 30, label: '30分钟' },
         { value: 60, label: '1小时' }
       ],
-      allAudios: [] // 从后端加载的音频列表
+      allAudios: [], // 从后端加载的音频列表
+      // 星星和进度相关
+      totalStars: 0, // 总星星数
+      progressPercentage: 0, // 进度百分比
+      todayListeningTime: 0, // 今天累计听力时间（秒）
+      dailyStars: 0, // 今天获得的星星数
+      listeningTimer: null, // 听力计时器
+      hasGivenEntryStar: false, // 今天是否已经给过进入的1颗星
+      // 排行榜和进度视图
+      currentView: 'main', // main, leaderboard, progress
+      leaderboardTab: 'class', // class, all
+      classRanking: [], // 本班级排名
+      allRanking: [], // 全部排名
+      currentStudent: null, // 当前学生信息
+      loadingLeaderboard: false, // 加载排行榜中
+      progressTab: 'all', // all, today
+      progressRecords: [] // 学习记录
     };
   },
   computed: {
+    currentRanking() {
+      return this.leaderboardTab === 'class' ? this.classRanking : this.allRanking;
+    },
+    filteredProgressRecords() {
+      if (this.progressTab === 'today') {
+        const today = new Date().toDateString();
+        return this.progressRecords.filter(record => record.date === today);
+      }
+      return this.progressRecords;
+    },
     progressPercent() {
       if (!this.currentAudio.duration) return 0;
       return (this.currentTime / this.currentAudio.duration) * 100;
@@ -366,22 +574,226 @@ export default {
     },
     allSelected() {
       return this.playlist.length === this.allAudios.length && this.allAudios.length > 0;
+    },
+    tempAllSelected() {
+      return this.tempPlaylist.length === this.allAudios.length && this.allAudios.length > 0;
+    }
+  },
+  watch: {
+    // 当切换到设置标签时，初始化临时设置
+    currentTab(newTab) {
+      if (newTab === 'settings') {
+        this.tempLoopMode = this.loopMode;
+        this.tempPlaylist = [...this.playlist];
+      }
     }
   },
   async mounted() {
     // 加载音频库数据
     await this.loadAudioLibrary();
-    // 初始化播放列表为全部音频
-    this.playlist = this.allAudios.map(audio => audio.id);
+    // 加载设置（循环模式、播放列表）
+    this.loadSettings();
+    // 如果播放列表为空，初始化播放列表为全部音频
+    if (this.playlist.length === 0 && this.allAudios.length > 0) {
+      this.playlist = this.allAudios.map(audio => audio.id);
+      this.saveSettings();
+    }
     // 默认选择第一首
     if (this.allAudios.length > 0) {
       this.selectAudio(this.allAudios[0]);
     }
+    // 加载星星和进度数据
+    this.loadStarsAndProgress();
+    // 开始监听学习时间
+    this.startListeningSession();
   },
   beforeUnmount() {
     this.cancelTimer();
+    // 停止听力计时
+    this.stopListeningSession();
   },
   methods: {
+    // 加载星星和进度数据
+    loadStarsAndProgress() {
+      const storageKey = 'listening_stars_progress';
+      const data = JSON.parse(localStorage.getItem(storageKey) || '{}');
+      
+      // 检查是否是今天的数据
+      const today = new Date().toDateString();
+      
+      // 如果日期变化了，需要将昨天的数据保存到历史记录
+      if (data.date && data.date !== today) {
+        // 初始化历史记录数组（如果不存在）
+        if (!data.history) {
+          data.history = [];
+        }
+        
+        // 检查历史记录中是否已有昨天的记录
+        const yesterdayRecord = data.history.find(r => r.date === data.date);
+        if (!yesterdayRecord && (data.todayListeningTime > 0 || data.dailyStars > 0)) {
+          // 将昨天的数据添加到历史记录
+          data.history.push({
+            date: data.date,
+            listeningTime: Math.floor((data.todayListeningTime || 0) / 60), // 转换为分钟
+            stars: data.dailyStars || 0
+          });
+          
+          // 按日期排序（最新的在前）
+          data.history.sort((a, b) => {
+            const dateA = new Date(a.date);
+            const dateB = new Date(b.date);
+            return dateB - dateA;
+          });
+          
+          // 保存更新后的数据（包含历史记录）
+          const updatedData = {
+            date: today, // 更新为今天的日期
+            totalStars: data.totalStars || 0,
+            todayListeningTime: 0, // 今天的学习时间重置为0
+            dailyStars: 0, // 今天的星星数重置为0
+            hasGivenEntryStar: false, // 今天还没有给过进入的1颗星
+            history: data.history // 保存历史记录
+          };
+          localStorage.setItem(storageKey, JSON.stringify(updatedData));
+        }
+        
+        // 重置今天的记录
+        this.totalStars = data.totalStars || 0; // 保留历史总星星数
+        this.todayListeningTime = 0;
+        this.dailyStars = 0;
+        this.hasGivenEntryStar = false; // 今天还没有给过进入的1颗星
+      } else {
+        // 是今天的数据，恢复今天的记录
+        this.totalStars = data.totalStars || 0;
+        this.todayListeningTime = data.todayListeningTime || 0;
+        this.dailyStars = data.dailyStars || 0;
+        this.hasGivenEntryStar = data.hasGivenEntryStar || false; // 是否已经给过进入的1颗星
+      }
+      
+      // 计算进度百分比（基于今天的学习时间，30分钟为100%）
+      const targetMinutes = 30;
+      const currentMinutes = this.todayListeningTime / 60;
+      this.progressPercentage = Math.min(100, Math.round((currentMinutes / targetMinutes) * 100));
+    },
+    
+    // 保存星星和进度数据
+    saveStarsAndProgress() {
+      const storageKey = 'listening_stars_progress';
+      const today = new Date().toDateString();
+      
+      // 加载现有数据
+      const existingData = JSON.parse(localStorage.getItem(storageKey) || '{}');
+      
+      // 如果今天的数据已经存在，更新它；否则创建新数据
+      let data = {
+        date: today,
+        totalStars: this.totalStars,
+        todayListeningTime: this.todayListeningTime,
+        dailyStars: this.dailyStars,
+        hasGivenEntryStar: this.hasGivenEntryStar,
+        // 保存历史记录数组
+        history: existingData.history || []
+      };
+      
+      // 如果日期变化了，将昨天的数据保存到历史记录中
+      if (existingData.date && existingData.date !== today) {
+        // 检查历史记录中是否已有昨天的记录
+        const yesterdayRecord = data.history.find(r => r.date === existingData.date);
+        if (!yesterdayRecord && (existingData.todayListeningTime > 0 || existingData.dailyStars > 0)) {
+          // 将昨天的数据添加到历史记录
+          data.history.push({
+            date: existingData.date,
+            listeningTime: Math.floor(existingData.todayListeningTime / 60), // 转换为分钟
+            stars: existingData.dailyStars || 0
+          });
+        }
+      }
+      
+      // 更新今天的记录（如果今天已有历史记录，更新它）
+      const todayRecordIndex = data.history.findIndex(r => r.date === today);
+      if (todayRecordIndex >= 0) {
+        data.history[todayRecordIndex] = {
+          date: today,
+          listeningTime: Math.floor(this.todayListeningTime / 60),
+          stars: this.dailyStars
+        };
+      } else {
+        // 如果今天还没有记录，且今天有学习，添加今天的记录
+        if (this.todayListeningTime > 0 || this.dailyStars > 0) {
+          data.history.push({
+            date: today,
+            listeningTime: Math.floor(this.todayListeningTime / 60),
+            stars: this.dailyStars
+          });
+        }
+      }
+      
+      // 按日期排序（最新的在前）
+      data.history.sort((a, b) => {
+        const dateA = new Date(a.date);
+        const dateB = new Date(b.date);
+        return dateB - dateA;
+      });
+      
+      localStorage.setItem(storageKey, JSON.stringify(data));
+    },
+    
+    // 开始听力会话
+    startListeningSession() {
+      // 如果今天还没有给过进入的1颗星，给1颗星
+      if (!this.hasGivenEntryStar) {
+        // 今天第一次进入，给1颗星
+        this.totalStars += 1;
+        this.dailyStars = 1;
+        this.hasGivenEntryStar = true;
+        this.saveStarsAndProgress();
+      }
+      
+      // 开始计时器，每秒更新一次
+      this.listeningTimer = setInterval(() => {
+        if (this.isPlaying) {
+          // 只有在播放时才累计时间
+          this.todayListeningTime += 1; // 每秒增加1秒
+          
+          // 根据学习时长计算应该获得的星星数（包括进入的1颗星）
+          const minutes = this.todayListeningTime / 60;
+          let newDailyStars = 1; // 至少1颗星（进入时已给）
+          
+          if (minutes >= 30) {
+            newDailyStars = 10; // 进入1颗 + 学习9颗
+          } else if (minutes >= 10) {
+            newDailyStars = 5; // 进入1颗 + 学习4颗
+          } else if (minutes >= 5) {
+            newDailyStars = 3; // 进入1颗 + 学习2颗
+          }
+          // 如果 < 5分钟，保持1颗星（只有进入的1颗）
+          
+          // 如果星星数增加了，更新总星星数
+          if (newDailyStars > this.dailyStars) {
+            const starsToAdd = newDailyStars - this.dailyStars;
+            this.totalStars += starsToAdd;
+            this.dailyStars = newDailyStars;
+            this.saveStarsAndProgress();
+          }
+          
+          // 更新进度百分比
+          const targetMinutes = 30;
+          this.progressPercentage = Math.min(100, Math.round((minutes / targetMinutes) * 100));
+          
+          // 保存数据
+          this.saveStarsAndProgress();
+        }
+      }, 1000); // 每秒更新一次
+    },
+    
+    // 停止听力会话
+    stopListeningSession() {
+      if (this.listeningTimer) {
+        clearInterval(this.listeningTimer);
+        this.listeningTimer = null;
+      }
+      this.sessionStartTime = null;
+    },
     // 加载音频库数据
     async loadAudioLibrary() {
       this.loadingAudios = true;
@@ -444,7 +856,11 @@ export default {
       }
     },
     goBack() {
-      this.$router.push('/');
+      if (this.currentView === 'leaderboard' || this.currentView === 'progress') {
+        this.currentView = 'main';
+      } else {
+        this.$router.push('/');
+      }
     },
     selectAudio(audio) {
       console.log('=== 选择音频 ===');
@@ -488,13 +904,27 @@ export default {
       this.$nextTick(() => {
         if (this.$refs.audioPlayer) {
           this.$refs.audioPlayer.load();
-          // 自动开始播放
-          this.$refs.audioPlayer.play().then(() => {
-            this.isPlaying = true;
-          }).catch(error => {
-            console.error('播放失败:', error);
-            // 如果自动播放失败，用户需要手动点击播放按钮
-          });
+          
+          // 监听loadedmetadata事件，更新时长
+          const updateDuration = () => {
+            if (this.$refs.audioPlayer && this.$refs.audioPlayer.duration) {
+              const duration = this.$refs.audioPlayer.duration;
+              this.currentAudio.duration = duration;
+              
+              // 更新allAudios数组中对应音频的duration
+              const audioIndex = this.allAudios.findIndex(a => a.id === audio.id);
+              if (audioIndex >= 0 && duration > 0) {
+                this.allAudios[audioIndex].duration = duration;
+              }
+              
+              // 移除事件监听器
+              this.$refs.audioPlayer.removeEventListener('loadedmetadata', updateDuration);
+            }
+          };
+          
+          this.$refs.audioPlayer.addEventListener('loadedmetadata', updateDuration);
+          
+          // 不再自动播放，用户需要手动点击播放按钮
         }
       });
     },
@@ -689,40 +1119,68 @@ export default {
       }
     },
     playPrevious() {
-      if (this.playlistAudios.length === 0) return;
+      if (this.playlistAudios.length === 0) {
+        // 如果播放列表为空，停止播放
+        this.stopPlayback();
+        return;
+      }
       let newIndex;
       if (this.currentIndex <= 0) {
         if (this.loopMode === 'list') {
           newIndex = this.playlistAudios.length - 1;
         } else {
+          // 顺序播放模式下，已经是第一首，停止播放
+          this.stopPlayback();
           return;
         }
       } else {
         newIndex = this.currentIndex - 1;
       }
+      const wasPlaying = this.isPlaying;
       this.selectAudio(this.playlistAudios[newIndex]);
-      if (this.isPlaying) {
+      // 如果之前正在播放，继续播放
+      if (wasPlaying) {
         this.$nextTick(() => {
-          this.$refs.audioPlayer.play();
+          if (this.$refs.audioPlayer) {
+            this.$refs.audioPlayer.play().then(() => {
+              this.isPlaying = true;
+            }).catch(error => {
+              console.error('播放失败:', error);
+            });
+          }
         });
       }
     },
     playNext() {
-      if (this.playlistAudios.length === 0) return;
+      if (this.playlistAudios.length === 0) {
+        // 如果播放列表为空，停止播放
+        this.stopPlayback();
+        return;
+      }
       let newIndex;
       if (this.currentIndex >= this.playlistAudios.length - 1) {
         if (this.loopMode === 'list') {
           newIndex = 0;
         } else {
+          // 顺序播放模式下，已经是最后一首，停止播放
+          this.stopPlayback();
           return;
         }
       } else {
         newIndex = this.currentIndex + 1;
       }
+      const wasPlaying = this.isPlaying;
       this.selectAudio(this.playlistAudios[newIndex]);
-      if (this.isPlaying) {
+      // 如果之前正在播放，继续播放
+      if (wasPlaying) {
         this.$nextTick(() => {
-          this.$refs.audioPlayer.play();
+          if (this.$refs.audioPlayer) {
+            this.$refs.audioPlayer.play().then(() => {
+              this.isPlaying = true;
+            }).catch(error => {
+              console.error('播放失败:', error);
+            });
+          }
         });
       }
     },
@@ -770,29 +1228,65 @@ export default {
       }
     },
     handleAudioEnded() {
+      // 先保存当前播放状态，因为playNext需要知道之前是否在播放
+      const wasPlaying = this.isPlaying;
       this.isPlaying = false;
+      
       if (this.loopMode === 'single') {
         // 单曲循环
-        this.$refs.audioPlayer.currentTime = 0;
-        this.$refs.audioPlayer.play();
-        this.isPlaying = true;
-      } else {
-        // 播放下一首
-        this.playNext();
-        if (this.isPlaying) {
-          this.$nextTick(() => {
-            this.$refs.audioPlayer.play();
+        if (this.$refs.audioPlayer) {
+          this.$refs.audioPlayer.currentTime = 0;
+          this.$refs.audioPlayer.play().then(() => {
+            this.isPlaying = true;
+          }).catch(error => {
+            console.error('单曲循环播放失败:', error);
           });
+        }
+      } else if (this.loopMode === 'list') {
+        // 列表循环模式：自动播放下一首
+        if (this.playlistAudios.length > 0) {
+          let newIndex;
+          if (this.currentIndex >= this.playlistAudios.length - 1) {
+            // 如果是最后一首，循环到第一首
+            newIndex = 0;
+          } else {
+            // 否则播放下一首
+            newIndex = this.currentIndex + 1;
+          }
+          
+          // 选择下一首并自动播放
+          this.selectAudio(this.playlistAudios[newIndex]);
+          this.$nextTick(() => {
+            if (this.$refs.audioPlayer) {
+              this.$refs.audioPlayer.play().then(() => {
+                this.isPlaying = true;
+              }).catch(error => {
+                console.error('播放下一首失败:', error);
+              });
+            }
+          });
+        }
+      } else {
+        // 顺序播放模式（none）：播放下一首，如果已经是最后一首则停止
+        if (wasPlaying) {
+          this.playNext();
         }
       }
     },
     handleLoadedMetadata() {
-      if (this.$refs.audioPlayer) {
-        this.currentAudio.duration = this.$refs.audioPlayer.duration;
+      if (this.$refs.audioPlayer && this.currentAudio.id) {
+        const duration = this.$refs.audioPlayer.duration;
+        this.currentAudio.duration = duration;
+        
+        // 同时更新allAudios数组中对应音频的duration
+        const audioIndex = this.allAudios.findIndex(a => a.id === this.currentAudio.id);
+        if (audioIndex >= 0 && duration > 0) {
+          this.allAudios[audioIndex].duration = duration;
+        }
       }
     },
     formatTime(seconds) {
-      if (!seconds || isNaN(seconds)) return '00:00';
+      if (!seconds || isNaN(seconds) || seconds === 0) return '--:--';
       const mins = Math.floor(seconds / 60);
       const secs = Math.floor(seconds % 60);
       return `${mins.toString().padStart(2, '0')}:${secs.toString().padStart(2, '0')}`;
@@ -838,13 +1332,34 @@ export default {
       const index = this.playlist.indexOf(audioId);
       if (index > -1) {
         this.playlist.splice(index, 1);
-        // 如果当前播放的音频被移除，播放下一首
+        // 如果当前播放的音频被移除，尝试播放下一首
         if (this.currentAudio.id === audioId) {
-          this.playNext();
+          if (this.playlistAudios.length > 0) {
+            // 如果播放列表中还有音频，播放下一首
+            this.playNext();
+          } else {
+            // 如果播放列表为空，停止播放
+            this.stopPlayback();
+            this.currentAudio = {
+              id: null,
+              title: '',
+              url: '',
+              cover: '',
+              category: '',
+              difficulty: 'easy',
+              duration: 0
+            };
+          }
         }
       } else {
         this.playlist.push(audioId);
       }
+      this.saveSettings();
+    },
+    // 设置循环模式
+    setLoopMode(mode) {
+      this.loopMode = mode;
+      this.saveSettings();
     },
     isInPlaylist(audioId) {
       return this.playlist.includes(audioId);
@@ -855,6 +1370,7 @@ export default {
       } else {
         this.playlist = this.allAudios.map(audio => audio.id);
       }
+      this.saveSettings();
     },
     clearPlaylist() {
       if (confirm('确定要清空播放列表吗？')) {
@@ -869,6 +1385,315 @@ export default {
           difficulty: 'easy',
           duration: 0
         };
+        this.saveSettings();
+      }
+    },
+    // 保存设置到localStorage
+    saveSettings() {
+      try {
+        const settings = {
+          loopMode: this.loopMode,
+          playlist: this.playlist
+        };
+        localStorage.setItem('listening_settings', JSON.stringify(settings));
+      } catch (error) {
+        console.warn('保存设置失败:', error);
+      }
+    },
+    // 从localStorage加载设置
+    loadSettings() {
+      try {
+        const settingsStr = localStorage.getItem('listening_settings');
+        if (settingsStr) {
+          const settings = JSON.parse(settingsStr);
+          if (settings.loopMode) {
+            this.loopMode = settings.loopMode;
+          }
+          if (settings.playlist && Array.isArray(settings.playlist)) {
+            // 过滤掉不存在的音频ID（防止音频被删除后导致的问题）
+            const validPlaylist = settings.playlist.filter(audioId => 
+              this.allAudios.some(audio => audio.id === audioId)
+            );
+            this.playlist = validPlaylist;
+            // 如果过滤后的列表与原始列表不同，保存更新后的列表
+            if (validPlaylist.length !== settings.playlist.length) {
+              this.saveSettings();
+            }
+          }
+        }
+        // 初始化临时设置
+        this.tempLoopMode = this.loopMode;
+        this.tempPlaylist = [...this.playlist];
+      } catch (error) {
+        console.warn('加载设置失败:', error);
+        // 初始化临时设置
+        this.tempLoopMode = this.loopMode;
+        this.tempPlaylist = [...this.playlist];
+      }
+    },
+    // 临时切换播放列表项
+    tempTogglePlaylistItem(audioId) {
+      const index = this.tempPlaylist.indexOf(audioId);
+      if (index > -1) {
+        this.tempPlaylist.splice(index, 1);
+      } else {
+        this.tempPlaylist.push(audioId);
+      }
+    },
+    // 临时全选/取消全选
+    tempSelectAllAudios() {
+      if (this.tempAllSelected) {
+        this.tempPlaylist = [];
+      } else {
+        this.tempPlaylist = this.allAudios.map(audio => audio.id);
+      }
+    },
+    // 临时清空播放列表
+    tempClearPlaylist() {
+      this.tempPlaylist = [];
+    },
+    // 检查是否在临时播放列表中
+    isInTempPlaylist(audioId) {
+      return this.tempPlaylist.includes(audioId);
+    },
+    // 保存设置更改
+    saveSettingsChanges() {
+      // 应用循环模式
+      this.loopMode = this.tempLoopMode;
+      
+      // 应用播放列表
+      const oldPlaylist = [...this.playlist];
+      this.playlist = [...this.tempPlaylist];
+      
+      // 如果当前播放的音频不在新播放列表中，需要处理
+      if (this.currentAudio.id && !this.tempPlaylist.includes(this.currentAudio.id)) {
+        if (this.playlistAudios.length > 0) {
+          // 如果播放列表中还有音频，播放第一首
+          this.selectAudio(this.playlistAudios[0]);
+        } else {
+          // 如果播放列表为空，停止播放
+          this.stopPlayback();
+          this.currentAudio = {
+            id: null,
+            title: '',
+            url: '',
+            cover: '',
+            category: '',
+            difficulty: 'easy',
+            duration: 0
+          };
+        }
+      }
+      
+      // 保存到localStorage
+      this.saveSettings();
+      
+      // 提示保存成功
+      alert('设置已保存！');
+    },
+    // 取消设置更改
+    cancelSettingsChanges() {
+      // 恢复临时设置为当前设置
+      this.tempLoopMode = this.loopMode;
+      this.tempPlaylist = [...this.playlist];
+    },
+    // 显示排行榜
+    showLeaderboard() {
+      console.log('点击了星星积分按钮');
+      this.currentView = 'leaderboard';
+      this.loadLeaderboard();
+    },
+    // 显示进度视图
+    showProgressView() {
+      console.log('点击了进度按钮');
+      this.currentView = 'progress';
+      this.loadProgressRecords();
+    },
+    // 加载排行榜
+    async loadLeaderboard() {
+      this.loadingLeaderboard = true;
+      try {
+        // 获取当前学生信息
+        let user = userService.getCurrentUser();
+        this.currentStudent = user;
+        
+        // 获取当前学生的班级信息
+        let classId = null;
+        
+        // 如果是本班级排名，必须获取classId
+        if (this.leaderboardTab === 'class') {
+          if (user) {
+            classId = user.classId || 
+                     user.class_id || 
+                     user.assignedClassId || 
+                     (user.childInfo && user.childInfo.assignedClassId) ||
+                     null;
+            
+            // 如果前端没有classId，从后端获取用户信息
+            if (!classId) {
+              try {
+                const userInfoResponse = await childEnglishApi.getUserInfo();
+                if (userInfoResponse && userInfoResponse.code === 200 && userInfoResponse.data) {
+                  const updatedUser = userInfoResponse.data.user;
+                  classId = updatedUser.classId || updatedUser.class_id || null;
+                  if (classId) {
+                    user.classId = classId;
+                    user.className = updatedUser.className || user.className;
+                    userService.setUser(user);
+                    this.currentStudent = user;
+                  }
+                }
+              } catch (error) {
+                console.warn('获取用户信息失败:', error);
+              }
+            }
+          }
+          
+          if (!classId) {
+            console.warn('无法获取班级ID，将显示全部排名');
+            this.leaderboardTab = 'all';
+          }
+        }
+        
+        // 如果是本班级排名，传递classId；如果是全部排名，传递null
+        const requestClassId = this.leaderboardTab === 'class' ? classId : null;
+        
+        // 从后端获取排行榜数据
+        try {
+          const response = await childEnglishApi.getLeaderboard(requestClassId);
+          if (response && response.code === 200 && response.data) {
+            // 处理后端返回的数据
+            let ranking = response.data.ranking || [];
+            
+            // 从localStorage获取当前用户的星星积分（磨耳朵听力）
+            const storageKey = 'listening_stars_progress';
+            const data = JSON.parse(localStorage.getItem(storageKey) || '{}');
+            const currentUserStars = data.totalStars || 0;
+            
+            // 合并星星积分到学生数据，没有星星积分的默认为0
+            ranking = ranking.map(student => {
+              // 如果是当前用户，使用实际的星星积分
+              if (user && student.id === user.id) {
+                return {
+                  ...student,
+                  totalStars: currentUserStars
+                };
+              }
+              // 其他学生默认为0（因为星星积分存储在localStorage，只能获取当前用户的）
+              return {
+                ...student,
+                totalStars: 0
+              };
+            });
+            
+            // 按星星积分排序（积分高的在前）
+            ranking.sort((a, b) => (b.totalStars || 0) - (a.totalStars || 0));
+            
+            if (this.leaderboardTab === 'class') {
+              this.classRanking = ranking;
+            } else {
+              this.allRanking = ranking;
+            }
+          } else {
+            // 如果后端没有数据，使用本地数据（至少显示当前用户）
+            this.loadLocalLeaderboard();
+          }
+        } catch (error) {
+          console.warn('获取排行榜失败，使用本地数据:', error);
+          // 使用本地数据（至少显示当前用户）
+          this.loadLocalLeaderboard();
+        }
+      } catch (error) {
+        console.error('加载排行榜失败:', error);
+        this.loadLocalLeaderboard();
+      } finally {
+        this.loadingLeaderboard = false;
+      }
+    },
+    // 加载本地排行榜数据（备用方案）
+    loadLocalLeaderboard() {
+      const user = userService.getCurrentUser();
+      const storageKey = 'listening_stars_progress';
+      const data = JSON.parse(localStorage.getItem(storageKey) || '{}');
+      const currentUserStars = data.totalStars || 0;
+      
+      const ranking = [];
+      if (user) {
+        ranking.push({
+          id: user.id,
+          name: user.name || user.username || '我',
+          className: user.className || '未知班级',
+          totalStars: currentUserStars
+        });
+      }
+      
+      // 按星星积分排序
+      ranking.sort((a, b) => (b.totalStars || 0) - (a.totalStars || 0));
+      
+      if (this.leaderboardTab === 'class') {
+        this.classRanking = ranking;
+      } else {
+        this.allRanking = ranking;
+      }
+    },
+    // 加载进度记录
+    loadProgressRecords() {
+      // 从localStorage读取所有学习记录
+      const storageKey = 'listening_stars_progress';
+      const data = JSON.parse(localStorage.getItem(storageKey) || '{}');
+      
+      // 构建记录列表
+      this.progressRecords = [];
+      
+      // 加载历史记录
+      if (data.history && Array.isArray(data.history)) {
+        this.progressRecords = data.history.map(record => ({
+          date: record.date,
+          listeningTime: record.listeningTime || 0,
+          stars: record.stars || 0
+        }));
+      }
+      
+      // 添加今天的记录（如果今天有学习但历史记录中没有）
+      const today = new Date().toDateString();
+      const todayRecord = this.progressRecords.find(r => r.date === today);
+      if (!todayRecord && (this.todayListeningTime > 0 || this.dailyStars > 0)) {
+        this.progressRecords.unshift({
+          date: today,
+          listeningTime: Math.floor(this.todayListeningTime / 60),
+          stars: this.dailyStars
+        });
+      } else if (todayRecord) {
+        // 如果今天已有记录，更新它
+        todayRecord.listeningTime = Math.floor(this.todayListeningTime / 60);
+        todayRecord.stars = this.dailyStars;
+      }
+      
+      // 按日期排序（最新的在前）
+      this.progressRecords.sort((a, b) => {
+        const dateA = new Date(a.date);
+        const dateB = new Date(b.date);
+        return dateB - dateA;
+      });
+    },
+    // 格式化日期
+    formatDate(dateString) {
+      if (!dateString) return '';
+      const date = new Date(dateString);
+      const today = new Date();
+      const yesterday = new Date(today);
+      yesterday.setDate(yesterday.getDate() - 1);
+      
+      if (date.toDateString() === today.toDateString()) {
+        return '今天';
+      } else if (date.toDateString() === yesterday.toDateString()) {
+        return '昨天';
+      } else {
+        return date.toLocaleDateString('zh-CN', {
+          year: 'numeric',
+          month: '2-digit',
+          day: '2-digit'
+        });
       }
     }
   }
@@ -890,6 +1715,10 @@ export default {
   max-width: 1200px;
   margin-left: auto;
   margin-right: auto;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  position: relative;
+  z-index: 100;
 }
 
 .back-btn {
@@ -914,6 +1743,339 @@ export default {
   margin: 0;
   color: white;
   font-size: 28px;
+  font-weight: 600;
+  flex: 1;
+}
+
+.header-stats {
+  display: flex;
+  gap: 15px;
+}
+
+.stat-item {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  background: rgba(255, 255, 255, 0.2);
+  backdrop-filter: blur(10px);
+  padding: 8px 15px;
+  border-radius: 20px;
+  color: white;
+  font-weight: 600;
+}
+
+.stat-icon {
+  font-size: 18px;
+}
+
+.stat-value {
+  font-size: 16px;
+}
+
+.stat-item.clickable {
+  cursor: pointer;
+  transition: all 0.3s ease;
+  position: relative;
+  z-index: 101;
+  user-select: none;
+}
+
+.stat-item.clickable:hover {
+  background: rgba(255, 255, 255, 0.3);
+  transform: scale(1.05);
+}
+
+.stat-item.clickable:active {
+  transform: scale(0.95);
+}
+
+/* 排行榜和进度视图容器样式 */
+.leaderboard-container,
+.progress-view-container {
+  max-width: 1200px;
+  margin: 0 auto;
+  background: rgba(255, 255, 255, 0.95);
+  border-radius: 20px;
+  padding: 40px;
+  box-shadow: 0 20px 60px rgba(0, 0, 0, 0.3);
+}
+
+.leaderboard-content-wrapper,
+.progress-content-wrapper {
+  width: 100%;
+}
+
+.leaderboard-header,
+.progress-view-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 20px;
+}
+
+.leaderboard-header h2,
+.progress-view-header h2 {
+  color: #2c3e50;
+  font-size: 24px;
+  margin: 0;
+}
+
+.close-leaderboard-btn,
+.close-progress-btn {
+  width: 40px;
+  height: 40px;
+  border: none;
+  background: #ecf0f1;
+  border-radius: 50%;
+  font-size: 24px;
+  cursor: pointer;
+  transition: all 0.3s ease;
+  color: #7f8c8d;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.close-leaderboard-btn:hover,
+.close-progress-btn:hover {
+  background: #e74c3c;
+  color: white;
+  transform: rotate(90deg);
+}
+
+.leaderboard-tabs,
+.progress-tabs {
+  display: flex;
+  gap: 10px;
+  margin-bottom: 20px;
+  border-bottom: 2px solid #ecf0f1;
+}
+
+.leaderboard-tabs .tab-btn,
+.progress-tabs .tab-btn {
+  padding: 12px 24px;
+  border: none;
+  background: transparent;
+  color: #7f8c8d;
+  font-size: 16px;
+  font-weight: 600;
+  cursor: pointer;
+  border-bottom: 3px solid transparent;
+  transition: all 0.3s ease;
+  margin-bottom: -2px;
+}
+
+.leaderboard-tabs .tab-btn:hover,
+.progress-tabs .tab-btn:hover {
+  color: #667eea;
+}
+
+.leaderboard-tabs .tab-btn.active,
+.progress-tabs .tab-btn.active {
+  color: #667eea;
+  border-bottom-color: #667eea;
+}
+
+.loading-indicator {
+  text-align: center;
+  padding: 40px;
+  color: #7f8c8d;
+}
+
+.spinner {
+  width: 40px;
+  height: 40px;
+  border: 4px solid #ecf0f1;
+  border-top-color: #667eea;
+  border-radius: 50%;
+  animation: spin 1s linear infinite;
+  margin: 0 auto 15px;
+}
+
+@keyframes spin {
+  to { transform: rotate(360deg); }
+}
+
+.ranking-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.ranking-item {
+  display: flex;
+  align-items: center;
+  gap: 15px;
+  padding: 15px;
+  background: #f8f9fa;
+  border-radius: 12px;
+  transition: all 0.3s ease;
+}
+
+.ranking-item.rank-1 {
+  background: linear-gradient(135deg, #ffd700 0%, #ffed4e 100%);
+}
+
+.ranking-item.rank-2 {
+  background: linear-gradient(135deg, #c0c0c0 0%, #e8e8e8 100%);
+}
+
+.ranking-item.rank-3 {
+  background: linear-gradient(135deg, #cd7f32 0%, #e6a85c 100%);
+}
+
+.ranking-item.current-student {
+  border: 2px solid #667eea;
+  box-shadow: 0 0 10px rgba(102, 126, 234, 0.3);
+}
+
+.rank-number {
+  width: 50px;
+  text-align: center;
+  font-size: 20px;
+  font-weight: 700;
+}
+
+.medal {
+  font-size: 32px;
+}
+
+.student-info {
+  flex: 1;
+}
+
+.student-name {
+  font-size: 16px;
+  font-weight: 600;
+  color: #2c3e50;
+  margin-bottom: 5px;
+}
+
+.student-class {
+  font-size: 14px;
+  color: #7f8c8d;
+}
+
+.student-stars {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 18px;
+  font-weight: 700;
+  color: #667eea;
+}
+
+.empty-leaderboard,
+.empty-records {
+  text-align: center;
+  padding: 60px 20px;
+  color: #7f8c8d;
+}
+
+.empty-icon {
+  font-size: 64px;
+  margin-bottom: 20px;
+}
+
+.empty-text {
+  font-size: 18px;
+}
+
+.progress-summary {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 15px;
+  margin-bottom: 30px;
+}
+
+.summary-card {
+  background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+  color: white;
+  padding: 20px;
+  border-radius: 12px;
+  text-align: center;
+  box-shadow: 0 4px 15px rgba(102, 126, 234, 0.3);
+}
+
+.summary-label {
+  font-size: 14px;
+  opacity: 0.9;
+  margin-bottom: 8px;
+}
+
+.summary-value {
+  font-size: 28px;
+  font-weight: 700;
+  margin-bottom: 5px;
+}
+
+.summary-detail {
+  font-size: 12px;
+  opacity: 0.8;
+}
+
+.progress-records {
+  max-height: 400px;
+  overflow-y: auto;
+}
+
+.progress-record-card {
+  background: white;
+  border-radius: 12px;
+  padding: 15px;
+  margin-bottom: 10px;
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.1);
+  border-left: 4px solid #667eea;
+}
+
+.record-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 10px;
+}
+
+.record-date {
+  font-size: 16px;
+  font-weight: 600;
+  color: #2c3e50;
+  margin-bottom: 5px;
+}
+
+.record-time {
+  font-size: 14px;
+  color: #7f8c8d;
+}
+
+.status-badge {
+  padding: 6px 12px;
+  background: #667eea;
+  color: white;
+  border-radius: 20px;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.record-details {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 10px;
+}
+
+.record-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 14px;
+}
+
+.record-label {
+  color: #7f8c8d;
+  font-weight: 500;
+}
+
+.record-value {
+  color: #2c3e50;
   font-weight: 600;
 }
 
@@ -1553,6 +2715,13 @@ export default {
   padding-left: 50px;
 }
 
+.setting-hint {
+  margin-top: 10px;
+  font-size: 12px;
+  color: #7f8c8d;
+  font-style: italic;
+}
+
 .timer-options {
   display: flex;
   gap: 10px;
@@ -1696,6 +2865,17 @@ export default {
   background: #f8f9fa;
 }
 
+.playlist-empty {
+  text-align: center;
+  padding: 40px 20px;
+  color: #7f8c8d;
+}
+
+.playlist-empty p {
+  margin: 0;
+  font-size: 14px;
+}
+
 .playlist-checkbox {
   position: relative;
   cursor: pointer;
@@ -1749,6 +2929,63 @@ export default {
 .playlist-item-meta {
   font-size: 14px;
   color: #7f8c8d;
+}
+
+/* 设置底部按钮 */
+.settings-footer {
+  display: flex;
+  justify-content: flex-end;
+  gap: 15px;
+  margin-top: 30px;
+  padding-top: 20px;
+  border-top: 2px solid #e9ecef;
+}
+
+.settings-save-btn {
+  padding: 12px 30px;
+  background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+  color: white;
+  border: none;
+  border-radius: 12px;
+  font-size: 16px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.3s ease;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.settings-save-btn:hover {
+  background: linear-gradient(135deg, #5568d3 0%, #653a8f 100%);
+  transform: translateY(-2px);
+  box-shadow: 0 6px 20px rgba(102, 126, 234, 0.4);
+}
+
+.settings-save-btn:active {
+  transform: translateY(0);
+}
+
+.settings-cancel-btn {
+  padding: 12px 30px;
+  background: #f8f9fa;
+  color: #5d6d7e;
+  border: 2px solid #e0e0e0;
+  border-radius: 12px;
+  font-size: 16px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.3s ease;
+}
+
+.settings-cancel-btn:hover {
+  background: #e9ecef;
+  border-color: #667eea;
+  color: #667eea;
+}
+
+.settings-cancel-btn:active {
+  transform: scale(0.98);
 }
 
 /* 响应式设计 */

@@ -18,6 +18,8 @@ import ListeningLearning from '@/views/child/ListeningLearning.vue';
 import ReadingLearning from '@/views/child/ReadingLearning.vue';
 import GameLearning from '@/views/child/GameLearning.vue';
 import StudyPlanLearning from '@/views/child/StudyPlanLearning.vue';
+import PersonalStatistics from '@/views/child/PersonalStatistics.vue';
+import Achievements from '@/views/child/Achievements.vue';
 
 const routes = [
   {
@@ -121,6 +123,18 @@ const routes = [
     path: '/child/study-plan',
     name: 'StudyPlanLearning',
     component: StudyPlanLearning,
+    meta: { requiresAuth: true, role: 'child' }
+  },
+  {
+    path: '/child/statistics',
+    name: 'PersonalStatistics',
+    component: PersonalStatistics,
+    meta: { requiresAuth: true, role: 'child' }
+  },
+  {
+    path: '/child/achievements',
+    name: 'Achievements',
+    component: Achievements,
     meta: { requiresAuth: true, role: 'child' }
   }
 ];

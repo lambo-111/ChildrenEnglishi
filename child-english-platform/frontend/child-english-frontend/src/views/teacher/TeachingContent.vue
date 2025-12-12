@@ -2094,21 +2094,8 @@ export default {
       return tempDiv.innerHTML;
     },
 
-    // 保存推荐
-    saveRecommendation() {
-      if (this.selectedStudents.length === 0) {
-        this.$message?.warning('请先选择学生');
-        return;
-      }
-      if (!this.recommendationContent || this.recommendationContent.trim() === '') {
-        this.$message?.warning('请先输入推荐内容');
-        return;
-      }
-      this.$message?.success('推荐内容已保存');
-    },
-
-    // 发送推荐（包含推荐内容和选中的资源）
-    sendRecommendation() {
+    // 保存推荐（实际是发送推荐）
+    async saveRecommendation() {
       if (this.selectedStudents.length === 0) {
         this.$message?.warning('请先选择学生');
         return;
@@ -2163,24 +2150,46 @@ export default {
         });
       }
 
+      // 获取选中的班级ID（如果有）
+      const classId = this.selectedClasses.length > 0 ? this.selectedClasses[0] : null;
+
       // 构建发送数据
       const recommendationData = {
         studentIds: this.selectedStudents,
+        classId: classId,
+        type: 'recommendation',
         content: this.recommendationContent,
         resources: selectedResources
       };
 
-      console.log('发送推荐数据:', recommendationData);
-      
-      // 显示成功消息
-      let message = `推荐内容已发送给 ${this.selectedStudents.length} 位学生`;
-      if (selectedResources.length > 0) {
-        message += `，包含 ${selectedResources.length} 个资源`;
+      try {
+        const response = await childEnglishApi.sendTeacherRecommendation(recommendationData);
+        if (response.code === 200) {
+          let message = `推荐内容已发送给 ${this.selectedStudents.length} 位学生`;
+          if (selectedResources.length > 0) {
+            message += `，包含 ${selectedResources.length} 个资源`;
+          }
+          this.$message?.success(message);
+          
+          // 清空表单
+          this.recommendationContent = '';
+          this.selectedStudents = [];
+          // 取消所有资源的选中状态
+          if (this.coursewares) this.coursewares.forEach(item => item.selected = false);
+          if (this.picturebooks) this.picturebooks.forEach(item => item.selected = false);
+          if (this.audios) this.audios.forEach(item => item.selected = false);
+        } else {
+          this.$message?.error(response.message || '发送失败');
+        }
+      } catch (error) {
+        console.error('发送推荐失败:', error);
+        this.$message?.error('发送失败: ' + (error.message || '未知错误'));
       }
-      this.$message?.success(message);
-      
-      // TODO: 这里可以调用后端API发送推荐
-      // await childEnglishApi.sendRecommendation(recommendationData);
+    },
+
+    // 发送推荐（包含推荐内容和选中的资源）- 与保存推荐功能相同
+    async sendRecommendation() {
+      await this.saveRecommendation();
     }
   }
 };

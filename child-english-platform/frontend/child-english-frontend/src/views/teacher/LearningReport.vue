@@ -165,31 +165,79 @@
       </div>
 
       <div class="guidance-layout">
-        <!-- 侧边栏：儿童列表和关键指标 -->
+        <!-- 侧边栏：班级和学生列表 -->
         <div class="sidebar">
-          <h3>学生列表</h3>
-          <div class="student-list">
-            <div
-              v-for="student in students"
-              :key="student.id"
-              :class="['student-item', { active: selectedStudent?.id === student.id }]"
-              @click="selectStudent(student)"
-            >
-              <div class="student-name">{{ student.name }}</div>
-              <div class="student-metrics">
-                <div class="metric">
-                  <span class="metric-label">进度:</span>
-                  <span class="metric-value">{{ student.progress }}%</span>
+          <h3>选择班级和学生</h3>
+          
+          <!-- 班级选择 -->
+          <div class="class-selector">
+            <label class="selector-label">
+              <span>班级列表</span>
+              <label class="select-all-label">
+                <input
+                  type="checkbox"
+                  :checked="allClassesSelected"
+                  :indeterminate="someClassesSelected"
+                  @change="toggleAllClasses"
+                  @click.stop
+                />
+                <span>全选</span>
+              </label>
+            </label>
+            <div class="class-list">
+              <div
+                v-for="classItem in classes"
+                :key="classItem.id"
+                :class="['class-item', { active: selectedClasses.includes(classItem.id) }]"
+                @click="toggleClass(classItem.id)"
+              >
+                <label class="class-checkbox-label">
+                  <input
+                    type="checkbox"
+                    :checked="selectedClasses.includes(classItem.id)"
+                    @change="toggleClass(classItem.id)"
+                    @click.stop
+                  />
+                  <span class="class-name">{{ classItem.name }}</span>
+                </label>
+              </div>
+            </div>
+          </div>
+
+          <!-- 学生列表 -->
+          <div class="student-selector">
+            <label class="selector-label">
+              <span>学生列表</span>
+            </label>
+            <div class="student-list">
+              <div
+                v-for="student in filteredStudents"
+                :key="student.id"
+                :class="['student-item', { active: selectedStudent?.id === student.id }]"
+                @click="selectStudent(student)"
+              >
+                <div class="student-info">
+                  <span class="student-name">{{ student.nickname || student.username || student.name }}</span>
+                  <span class="student-class" v-if="student.className">{{ student.className }}</span>
                 </div>
-                <div class="metric">
-                  <span class="metric-label">时长:</span>
-                  <span class="metric-value">{{ student.studyTime }}</span>
-                </div>
-                <div class="metric">
-                  <span class="metric-label">完成度:</span>
-                  <span class="metric-value">{{ student.completion }}%</span>
+                <div class="student-metrics">
+                  <div class="metric">
+                    <span class="metric-label">进度:</span>
+                    <span class="metric-value">{{ student.progress || 0 }}%</span>
+                  </div>
+                  <div class="metric">
+                    <span class="metric-label">时长:</span>
+                    <span class="metric-value">{{ student.studyTime || '0小时' }}</span>
+                  </div>
+                  <div class="metric">
+                    <span class="metric-label">完成度:</span>
+                    <span class="metric-value">{{ student.completion || 0 }}%</span>
+                  </div>
                 </div>
               </div>
+            </div>
+            <div v-if="filteredStudents.length === 0" class="empty-hint">
+              <p>请先选择班级</p>
             </div>
           </div>
         </div>
@@ -432,22 +480,17 @@ export default {
       previewContent: '',
       previewItems: [], // 预览中的可删除项（音频和文件）
       selectedPreviewItems: [], // 选中的预览项
-      classes: [
-        { id: 1, name: '幼儿英语启蒙班' },
-        { id: 2, name: '少儿英语基础班' },
-        { id: 3, name: '少儿英语进阶班' }
-      ],
+      classes: [],
+      selectedClasses: [],
+      loadingClasses: false,
+      loadingStudents: false,
       classStats: {
         totalStudents: 45,
         avgProgress: 68,
         avgStudyTime: '2.5小时',
         completionRate: 75
       },
-      students: [
-        { id: 1, name: '小明', progress: 65, studyTime: '2小时', completion: 70 },
-        { id: 2, name: '小红', progress: 80, studyTime: '3小时', completion: 85 },
-        { id: 3, name: '小刚', progress: 45, studyTime: '1.5小时', completion: 50 }
-      ],
+      students: [],
       learningRecords: [
         { id: 1, studentName: '小明', content: '基础单词学习', duration: '30分钟', completion: 70, studyTime: '2024-01-15 10:00' },
         { id: 2, studentName: '小红', content: '绘本阅读', duration: '45分钟', completion: 85, studyTime: '2024-01-15 14:00' },
@@ -477,6 +520,24 @@ export default {
       }
     });
   },
+  computed: {
+    // 根据选择的班级过滤学生
+    filteredStudents() {
+      if (this.selectedClasses.length === 0) {
+        return [];
+      }
+      return this.students.filter(student => 
+        student.classId && this.selectedClasses.includes(student.classId)
+      );
+    },
+    // 班级全选状态
+    allClassesSelected() {
+      return this.classes.length > 0 && this.selectedClasses.length === this.classes.length;
+    },
+    someClassesSelected() {
+      return this.selectedClasses.length > 0 && this.selectedClasses.length < this.classes.length;
+    }
+  },
   watch: {
     editorContent() {
       // 当编辑器内容更新时，重新设置事件监听器
@@ -486,17 +547,77 @@ export default {
       });
     },
     activeTab(newTab) {
-      // 切换到个性化指导标签时，初始化编辑器内容
+      // 切换到个性化指导标签时，加载班级和学生列表
       if (newTab === 'guidance') {
+        this.loadClasses();
+        this.loadStudents();
         this.$nextTick(() => {
           if (this.$refs.richEditor && this.editorContent) {
             this.$refs.richEditor.innerHTML = this.editorContent;
           }
         });
       }
+    },
+    selectedClasses() {
+      // 当班级选择变化时，清空学生选择
+      this.selectedStudent = null;
     }
   },
   methods: {
+    // 加载班级列表
+    async loadClasses() {
+      if (this.loadingClasses) return;
+      this.loadingClasses = true;
+      try {
+        const response = await childEnglishApi.getClasses();
+        if (response && response.code === 200 && response.data && response.data.classes) {
+          this.classes = response.data.classes;
+        }
+      } catch (error) {
+        console.error('加载班级列表失败:', error);
+        this.$message?.error('加载班级列表失败: ' + (error.message || '未知错误'));
+      } finally {
+        this.loadingClasses = false;
+      }
+    },
+
+    // 加载学生列表
+    async loadStudents() {
+      if (this.loadingStudents) return;
+      this.loadingStudents = true;
+      try {
+        const response = await childEnglishApi.getStudents();
+        if (response && response.code === 200 && response.data && response.data.students) {
+          this.students = response.data.students;
+        }
+      } catch (error) {
+        console.error('加载学生列表失败:', error);
+        this.$message?.error('加载学生列表失败: ' + (error.message || '未知错误'));
+      } finally {
+        this.loadingStudents = false;
+      }
+    },
+
+    // 切换班级选择
+    toggleClass(classId) {
+      const index = this.selectedClasses.indexOf(classId);
+      if (index > -1) {
+        this.selectedClasses.splice(index, 1);
+      } else {
+        this.selectedClasses.push(classId);
+      }
+    },
+
+    // 全选/取消全选班级
+    toggleAllClasses() {
+      if (this.allClassesSelected) {
+        // 如果已全选，则取消全选
+        this.selectedClasses = [];
+      } else {
+        // 如果未全选，则全选
+        this.selectedClasses = this.classes.map(c => c.id);
+      }
+    },
     setupEditorEventListeners() {
       // 为编辑器中的删除按钮设置事件监听器
       const editor = this.$refs.richEditor || document.querySelector('.rich-editor');
@@ -771,12 +892,48 @@ export default {
       const i = Math.floor(Math.log(bytes) / Math.log(k));
       return Math.round(bytes / Math.pow(k, i) * 100) / 100 + ' ' + sizes[i];
     },
-    saveGuidance() {
+    async saveGuidance() {
       if (!this.selectedStudent) {
-        alert('请先选择学生');
+        this.$message?.warning('请先选择学生');
         return;
       }
-      alert('指导内容已保存');
+      if (!this.editorContent || this.editorContent.trim() === '') {
+        this.$message?.warning('请先输入指导内容');
+        return;
+      }
+
+      // 获取学生所属的班级ID
+      const classId = this.selectedStudent.classId || this.selectedStudent.class_id || null;
+      
+      // 构建发送数据
+      const guidanceData = {
+        studentIds: [this.selectedStudent.id],
+        classId: classId,
+        type: 'guidance',
+        content: this.editorContent,
+        resources: [] // 个性化指导暂时不包含资源
+      };
+
+      console.log('发送个性化指导数据:', guidanceData);
+      console.log('选中的学生信息:', this.selectedStudent);
+
+      try {
+        const response = await childEnglishApi.sendTeacherRecommendation(guidanceData);
+        console.log('发送个性化指导响应:', response);
+        
+        if (response.code === 200) {
+          this.$message?.success('指导内容已发送给学生');
+          
+          // 清空编辑器内容
+          this.editorContent = '';
+          this.selectedStudent = null;
+        } else {
+          this.$message?.error(response.message || '发送失败');
+        }
+      } catch (error) {
+        console.error('发送指导失败:', error);
+        this.$message?.error('发送失败: ' + (error.message || '未知错误'));
+      }
     },
     previewGuidance() {
       if (!this.selectedStudent) {
@@ -1350,31 +1507,118 @@ th {
 .sidebar h3 {
   margin: 0 0 20px 0;
   color: #2c3e50;
+  font-size: 18px;
 }
 
+.class-selector,
+.student-selector {
+  margin-bottom: 25px;
+}
+
+.selector-label {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-weight: bold;
+  color: #2c3e50;
+  margin-bottom: 10px;
+  font-size: 14px;
+}
+
+.select-all-label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-weight: normal;
+  font-size: 13px;
+  color: #667eea;
+  cursor: pointer;
+  margin: 0;
+}
+
+.select-all-label input[type="checkbox"] {
+  width: 16px;
+  height: 16px;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.class-list,
 .student-list {
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 8px;
 }
 
+.class-item,
 .student-item {
   background: white;
-  padding: 15px;
+  padding: 12px;
   border-radius: 8px;
   cursor: pointer;
   transition: all 0.3s;
   border: 2px solid transparent;
 }
 
+.class-item:hover,
 .student-item:hover {
   border-color: #667eea;
   box-shadow: 0 2px 8px rgba(102, 126, 234, 0.2);
 }
 
+.class-item.active,
 .student-item.active {
   border-color: #667eea;
   background: #e8f0fe;
+}
+
+.class-checkbox-label,
+.student-checkbox-label {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  cursor: pointer;
+  width: 100%;
+  margin: 0;
+}
+
+.class-checkbox-label input[type="checkbox"],
+.student-checkbox-label input[type="checkbox"] {
+  width: 18px;
+  height: 18px;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.class-name {
+  flex: 1;
+  color: #2c3e50;
+  font-size: 14px;
+}
+
+.student-info {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  flex: 1;
+}
+
+.student-name {
+  font-weight: 600;
+  color: #2c3e50;
+  font-size: 14px;
+}
+
+.student-class {
+  font-size: 12px;
+  color: #7f8c8d;
+}
+
+.empty-hint {
+  text-align: center;
+  padding: 20px;
+  color: #7f8c8d;
+  font-size: 14px;
 }
 
 .student-name {

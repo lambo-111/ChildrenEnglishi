@@ -158,7 +158,7 @@ public class SecurityUtils {
         }
 
         // 3. 检查文件大小
-        if (file.getSize() > 10 * 1024 * 1024) { // 10MB
+        if (file.getSize() > 100 * 1024 * 1024) { // 100MB
             result.setSafe(false);
             result.addIssue("文件大小超过限制");
             return result;

@@ -41,7 +41,7 @@ public class FileStorageService {
         return uploadDir;
     }
 
-    @Value("${file.max-size:10485760}")
+    @Value("${file.max-size:104857600}")  // 默认100MB (100 * 1024 * 1024)
     private long maxFileSize;
 
     @Value("${file.cleanup-enabled:true}")

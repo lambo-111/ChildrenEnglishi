@@ -54,6 +54,9 @@ public class AdminController {
     @Autowired
     private com.childenglish.service.AudioLibraryService audioLibraryService;
 
+    @Autowired
+    private com.childenglish.service.LogService logService;
+
     // 权限映射表 - 与你的数据库权限数据保持一致
     private static final Map<String, String> PERMISSION_NAME_MAP = new HashMap<>();
     static {
@@ -773,6 +776,15 @@ public class AdminController {
             System.out.println("=== 获取待审核内容 ===");
             System.out.println("请求类型: " + type);
             
+            // audio-library 类型应该从 audio_library 表查询，不应该从 file_info 表查询
+            // 如果 type 是 audio-library，直接返回空列表（音频库有单独的查询接口）
+            if ("audio-library".equals(type)) {
+                System.out.println("音频库类型，应该使用 /audio-library/audios/pending 接口查询");
+                Map<String, Object> data = new HashMap<>();
+                data.put("items", items);
+                return R.ok("获取待审核内容成功").data(data);
+            }
+            
             // 先尝试同步文件系统中的文件到数据库
             syncFilesToDatabase(type);
             
@@ -780,11 +792,26 @@ public class AdminController {
             fixExistingFileRecords();
             
             // 从数据库查询待审核的文件（reviewStatus=0或null）
+            // 注意：如果 type 为 null，查询所有类型的待审核文件
             List<com.childenglish.entity.FileInfo> pendingFiles = fileInfoMapper.selectByReviewStatus(0, type);
             
             System.out.println("查询到待审核文件数量: " + (pendingFiles != null ? pendingFiles.size() : 0));
+            System.out.println("查询类型参数: " + (type != null ? type : "null（查询所有类型）"));
             
             for (com.childenglish.entity.FileInfo fileInfo : pendingFiles) {
+                // 过滤掉 fileType=audio-library 的记录（这些记录不应该在 file_info 表中）
+                if ("audio-library".equals(fileInfo.getFileType())) {
+                    System.out.println("跳过 audio-library 类型的文件（应该在 audio_library 表中）: " + fileInfo.getFileName());
+                    continue;
+                }
+                
+                // 如果传了 type 参数，但文件的 fileType 不匹配，也跳过（除非 type 为 null）
+                if (type != null && !type.isEmpty() && !type.equals(fileInfo.getFileType())) {
+                    System.out.println("跳过 fileType 不匹配的文件: fileName=" + fileInfo.getFileName() + 
+                        ", fileType=" + fileInfo.getFileType() + ", 查询类型=" + type);
+                    continue;
+                }
+                
                 System.out.println("文件信息: fileName=" + fileInfo.getFileName() + 
                     ", fileType=" + fileInfo.getFileType() + 
                     ", reviewStatus=" + fileInfo.getReviewStatus());
@@ -1235,6 +1262,23 @@ public class AdminController {
                 logger.debug("查询到文件总数: {}", allFiles != null ? allFiles.size() : 0);
                 
                 for (com.childenglish.entity.FileInfo fileInfo : allFiles) {
+                    // 过滤掉 fileType=audio-library 的记录（这些记录不应该在 file_info 表中）
+                    if ("audio-library".equals(fileInfo.getFileType())) {
+                        logger.debug("跳过 audio-library 类型的文件（应该在 audio_library 表中）: {}", 
+                            fileInfo.getFileName());
+                        continue;
+                    }
+                    
+                    // 只统计有效的 fileType（courseware、picturebook、audio）
+                    // 过滤掉 fileType 为 null、空字符串或无效值的记录
+                    String fileType = fileInfo.getFileType();
+                    if (fileType == null || fileType.isEmpty() || 
+                        (!"courseware".equals(fileType) && !"picturebook".equals(fileType) && !"audio".equals(fileType))) {
+                        logger.debug("跳过 fileType 无效的文件: fileName={}, fileType={}", 
+                            fileInfo.getFileName(), fileType);
+                        continue;
+                    }
+                    
                     Integer reviewStatus = fileInfo.getReviewStatus();
                     logger.debug("文件: {}, fileType: {}, reviewStatus: {}", 
                         fileInfo.getFileName(), fileInfo.getFileType(), reviewStatus);
@@ -1247,6 +1291,9 @@ public class AdminController {
                         rejectedCount++;
                     }
                 }
+                
+                // 注意：音频库（磨耳朵听力音频）有单独的审核入口，不在此处统计
+                // 音频库的审核统计应该单独处理，避免与file_info表的统计混淆
                 
                 // 统计音频库（磨耳朵听力音频）的审核状态
                 try {
@@ -1282,7 +1329,7 @@ public class AdminController {
                     logger.warn("统计音频库审核数据失败: " + e.getMessage());
                 }
                 
-                logger.debug("统计结果: 待审核={}, 已通过={}, 已拒绝={}", 
+                logger.debug("统计结果（包含音频库）: 待审核={}, 已通过={}, 已拒绝={}", 
                     pendingCount, approvedCount, rejectedCount);
             } catch (Exception e) {
                 System.err.println("统计审核数据失败: " + e.getMessage());
@@ -1343,6 +1390,165 @@ public class AdminController {
             System.err.println("获取监控数据失败: " + e.getMessage());
             e.printStackTrace();
             return R.error("获取监控数据失败: " + e.getMessage());
+        }
+    }
+
+    /**
+     * 查询日志
+     * 
+     * @param level 日志级别（可选：TRACE, DEBUG, INFO, WARN, ERROR）
+     * @param keyword 关键词搜索（可选）
+     * @param startTime 开始时间（可选，格式：yyyy-MM-dd HH:mm:ss）
+     * @param endTime 结束时间（可选，格式：yyyy-MM-dd HH:mm:ss）
+     * @param limit 返回条数限制（默认100）
+     * @return 日志列表
+     */
+    @GetMapping("/logs/query")
+    @RequiresPermissions("system:log:view")
+    public R queryLogs(
+            @RequestParam(required = false) String level,
+            @RequestParam(required = false) String keyword,
+            @RequestParam(required = false) String startTime,
+            @RequestParam(required = false) String endTime,
+            @RequestParam(defaultValue = "100") int limit) {
+        try {
+            logger.info("查询日志: level={}, keyword={}, startTime={}, endTime={}, limit={}", 
+                level, keyword, startTime, endTime, limit);
+
+            // 解析时间参数
+            java.time.LocalDateTime start = null;
+            java.time.LocalDateTime end = null;
+            java.time.format.DateTimeFormatter formatter = 
+                java.time.format.DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss");
+            
+            try {
+                if (startTime != null && !startTime.isEmpty()) {
+                    start = java.time.LocalDateTime.parse(startTime, formatter);
+                }
+                if (endTime != null && !endTime.isEmpty()) {
+                    end = java.time.LocalDateTime.parse(endTime, formatter);
+                }
+            } catch (Exception e) {
+                logger.warn("解析时间参数失败: startTime={}, endTime={}", startTime, endTime);
+            }
+
+            // 查询日志
+            List<com.childenglish.entity.LogEntry> logs = logService.queryLogs(
+                level, keyword, start, end, limit);
+
+            Map<String, Object> data = new HashMap<>();
+            data.put("logs", logs);
+            data.put("total", logs.size());
+            data.put("limit", limit);
+
+            return R.ok("查询日志成功").data(data);
+        } catch (Exception e) {
+            logger.error("查询日志失败", e);
+            return R.error("查询日志失败: " + e.getMessage());
+        }
+    }
+
+    /**
+     * 获取日志统计信息
+     * 
+     * @param startTime 开始时间（可选）
+     * @param endTime 结束时间（可选）
+     * @return 日志统计信息
+     */
+    @GetMapping("/logs/statistics")
+    @RequiresPermissions("system:log:view")
+    public R getLogStatistics(
+            @RequestParam(required = false) String startTime,
+            @RequestParam(required = false) String endTime) {
+        try {
+            logger.info("获取日志统计: startTime={}, endTime={}", startTime, endTime);
+
+            // 解析时间参数
+            java.time.LocalDateTime start = null;
+            java.time.LocalDateTime end = null;
+            java.time.format.DateTimeFormatter formatter = 
+                java.time.format.DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss");
+            
+            try {
+                if (startTime != null && !startTime.isEmpty()) {
+                    start = java.time.LocalDateTime.parse(startTime, formatter);
+                }
+                if (endTime != null && !endTime.isEmpty()) {
+                    end = java.time.LocalDateTime.parse(endTime, formatter);
+                }
+            } catch (Exception e) {
+                logger.warn("解析时间参数失败: startTime={}, endTime={}", startTime, endTime);
+            }
+
+            // 获取统计信息
+            Map<String, Object> statistics = logService.getLogStatistics(start, end);
+
+            return R.ok("获取日志统计成功").data(statistics);
+        } catch (Exception e) {
+            logger.error("获取日志统计失败", e);
+            return R.error("获取日志统计失败: " + e.getMessage());
+        }
+    }
+
+    /**
+     * 获取日志文件列表
+     * 
+     * @return 日志文件列表
+     */
+    @GetMapping("/logs/files")
+    @RequiresPermissions("system:log:view")
+    public R getLogFiles() {
+        try {
+            logger.info("获取日志文件列表");
+
+            List<Map<String, Object>> files = logService.getLogFiles();
+
+            Map<String, Object> data = new HashMap<>();
+            data.put("files", files);
+            data.put("total", files.size());
+
+            return R.ok("获取日志文件列表成功").data(data);
+        } catch (Exception e) {
+            logger.error("获取日志文件列表失败", e);
+            return R.error("获取日志文件列表失败: " + e.getMessage());
+        }
+    }
+
+    /**
+     * 搜索日志（按关键词）
+     * 
+     * @param keyword 关键词（必填）
+     * @param level 日志级别过滤（可选）
+     * @param limit 返回条数限制（默认50）
+     * @return 匹配的日志列表
+     */
+    @GetMapping("/logs/search")
+    @RequiresPermissions("system:log:view")
+    public R searchLogs(
+            @RequestParam String keyword,
+            @RequestParam(required = false) String level,
+            @RequestParam(defaultValue = "50") int limit) {
+        try {
+            if (keyword == null || keyword.trim().isEmpty()) {
+                return R.error("搜索关键词不能为空");
+            }
+
+            logger.info("搜索日志: keyword={}, level={}, limit={}", keyword, level, limit);
+
+            // 查询日志
+            List<com.childenglish.entity.LogEntry> logs = logService.queryLogs(
+                level, keyword.trim(), null, null, limit);
+
+            Map<String, Object> data = new HashMap<>();
+            data.put("logs", logs);
+            data.put("total", logs.size());
+            data.put("keyword", keyword);
+            data.put("limit", limit);
+
+            return R.ok("搜索日志成功").data(data);
+        } catch (Exception e) {
+            logger.error("搜索日志失败", e);
+            return R.error("搜索日志失败: " + e.getMessage());
         }
     }
 }

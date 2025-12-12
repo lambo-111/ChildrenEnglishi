@@ -6,23 +6,35 @@
         ← 返回
       </button>
       <h1>📚 绘本阅读</h1>
+      <div class="header-stats">
+        <div class="stat-item clickable" @click="showLeaderboard">
+          <span class="stat-icon">⭐</span>
+          <span class="stat-value">{{ totalStars }}</span>
+        </div>
+        <div class="stat-item clickable" @click="showProgressView">
+          <span class="stat-icon">📊</span>
+          <span class="stat-value">{{ progressPercentage }}%</span>
+        </div>
+      </div>
     </div>
 
-    <!-- 标签页导航 -->
-    <div class="tabs-nav">
-      <button
-        :class="['tab-btn', { active: currentTab === 'bookshelf' }]"
-        @click="currentTab = 'bookshelf'"
-      >
-        📖 书架
-      </button>
-      <button
-        :class="['tab-btn', { active: currentTab === 'report' }]"
-        @click="currentTab = 'report'"
-      >
-        📊 报告
-      </button>
-    </div>
+    <!-- 主界面 -->
+    <div v-if="currentView === 'main'">
+      <!-- 标签页导航 -->
+      <div class="tabs-nav">
+        <button
+          :class="['tab-btn', { active: currentTab === 'bookshelf' }]"
+          @click="currentTab = 'bookshelf'"
+        >
+          📖 书架
+        </button>
+        <button
+          :class="['tab-btn', { active: currentTab === 'report' }]"
+          @click="currentTab = 'report'"
+        >
+          📊 报告
+        </button>
+      </div>
 
     <!-- 绘本书架界面 -->
     <div v-if="currentTab === 'bookshelf'" class="bookshelf-container">
@@ -601,6 +613,91 @@
       </div>
     </div>
 
+    <!-- 阅读记录详情模态框 -->
+    <div v-if="showRecordDetailModal" class="follow-read-modal-overlay" @click.self="closeRecordDetailModal">
+      <div class="follow-read-modal pronunciation-details-modal">
+        <div class="modal-header">
+          <h3>跟读详情</h3>
+          <button class="modal-close-btn" @click="closeRecordDetailModal">×</button>
+        </div>
+        <div class="modal-content" v-if="currentRecordDetail">
+          <div class="pronunciation-summary">
+            <div class="summary-icon" :class="currentRecordDetail.score >= 80 ? 'result-good' : 'result-need-improve'">
+              {{ currentRecordDetail.score >= 80 ? '✅' : '📝' }}
+            </div>
+            <div class="summary-content">
+              <div class="summary-title">
+                {{ currentRecordDetail.score >= 80 ? '发音很棒！' : '继续加油！' }}
+              </div>
+              <div class="summary-score">准确率: {{ currentRecordDetail.score }}%</div>
+              <div v-if="currentRecordDetail.feedback" class="summary-feedback">{{ currentRecordDetail.feedback }}</div>
+            </div>
+          </div>
+          
+          <div class="pronunciation-details-section" v-if="currentRecordDetail.expectedText || currentRecordDetail.recognizedText">
+            <div class="details-item" v-if="currentRecordDetail.expectedText">
+              <div class="details-label">期望内容：</div>
+              <div class="details-value">{{ currentRecordDetail.expectedText }}</div>
+            </div>
+            <div class="details-item" v-if="currentRecordDetail.recognizedText">
+              <div class="details-label">识别内容：</div>
+              <div class="details-value">{{ currentRecordDetail.recognizedText }}</div>
+            </div>
+            <!-- 用户录音回放 -->
+            <div v-if="currentRecordDetail.audioUrl" class="details-item audio-playback">
+              <div class="details-label">我的录音：</div>
+              <button 
+                class="play-recording-btn" 
+                @click="playUserRecording(currentRecordDetail.audioUrl)"
+                :title="playingAudioUrl === currentRecordDetail.audioUrl ? '停止播放' : '播放我的录音'"
+              >
+                {{ playingAudioUrl === currentRecordDetail.audioUrl ? '⏸️ 停止' : '▶️ 播放' }}
+              </button>
+            </div>
+          </div>
+          
+          <!-- 如果没有详细信息，显示提示 -->
+          <div v-if="!currentRecordDetail.expectedText && !currentRecordDetail.recognizedText" class="no-details-message">
+            <p>该记录暂无详细评测信息，建议重新跟读以获得完整的发音分析。</p>
+          </div>
+          
+          <!-- 单词级别发音评测 -->
+          <div v-if="currentRecordDetail.wordScores && currentRecordDetail.wordScores.length > 0" class="word-scores">
+            <div class="word-scores-title">单词发音评测：</div>
+            <div class="word-scores-content">
+              <div
+                v-for="(wordScore, index) in currentRecordDetail.wordScores"
+                :key="index"
+                class="word-score-item-wrapper"
+              >
+                <span
+                  class="word-score-item"
+                  :class="[getWordScoreClass(wordScore.score), { 'word-clickable': wordScore.score < 80 }]"
+                  :title="getWordTitle(wordScore)"
+                  @click="handleWordClick(wordScore)"
+                >
+                  {{ wordScore.word }}
+                  <span v-if="wordScore.score < 80" class="word-play-icon">🔊</span>
+                  <span class="word-score-badge">{{ wordScore.score }}%</span>
+                </span>
+                <span class="word-meaning">{{ getWordMeaning(wordScore.word) }}</span>
+              </div>
+            </div>
+          </div>
+        </div>
+        <div class="modal-footer">
+          <button 
+            v-if="currentRecordDetail && currentRecordDetail.type === 'sentence' && currentRecordDetail.sentenceIndex !== undefined"
+            class="modal-btn retry-btn" 
+            @click="retryFollowReadFromRecord"
+          >
+            🔄 重新跟读
+          </button>
+          <button class="modal-btn close-btn" @click="closeRecordDetailModal">关闭</button>
+        </div>
+      </div>
+    </div>
+
     <!-- 阅读报告界面 -->
     <div v-if="currentTab === 'report'" class="report-container">
       <div class="report-card">
@@ -674,7 +771,7 @@
                 </div>
                 <div class="record-info">
                   <div class="record-title">{{ record.bookTitle }}</div>
-                  <div class="record-date">{{ record.readDate }}</div>
+                  <div class="record-date">{{ formatDate(record.readDate) }}</div>
                 </div>
               </div>
               <div class="record-scores">
@@ -701,12 +798,21 @@
                 </div>
                 <div class="accuracy-book-info">
                   <div class="accuracy-book-title">{{ record.bookTitle }}</div>
-                  <div class="accuracy-book-date">{{ record.readDate }}</div>
+                  <div class="accuracy-book-date">{{ formatDate(record.readDate) }}</div>
                 </div>
               </div>
               <div class="accuracy-scores-list">
-                <div v-for="(score, index) in record.scores" :key="index" class="accuracy-score-item">
-                  <div class="accuracy-attempt">第{{ index + 1 }}次跟读</div>
+                <div 
+                  v-for="(score, index) in record.scores" 
+                  :key="index" 
+                  class="accuracy-score-item"
+                  :class="{ 'clickable': score < 100 }"
+                  @click="score < 100 ? viewRecordDetail(record, index) : null"
+                >
+                  <div class="accuracy-attempt">
+                    第{{ index + 1 }}次跟读
+                    <span v-if="score < 100" class="detail-hint">点击查看详情</span>
+                  </div>
                   <div class="accuracy-score-value" :class="getScoreClass(score)">
                     <span class="score-number">{{ score }}%</span>
                     <span class="score-status">{{ getScoreStatus(score) }}</span>
@@ -718,11 +824,162 @@
         </div>
       </div>
     </div>
+    </div>
+
+    <!-- 排行榜界面 -->
+    <div v-if="currentView === 'leaderboard'" class="leaderboard-container">
+      <div class="leaderboard-content-wrapper">
+        <div class="leaderboard-header">
+          <h2>🏆 绘本阅读 - 星星积分排行榜</h2>
+          <button class="close-leaderboard-btn" @click="currentView = 'main'">×</button>
+        </div>
+        
+        <div class="leaderboard-tabs">
+          <button 
+            class="tab-btn" 
+            :class="{ active: leaderboardTab === 'class' }"
+            @click="leaderboardTab = 'class'; loadLeaderboard()"
+          >
+            本班级排名
+          </button>
+          <button 
+            class="tab-btn" 
+            :class="{ active: leaderboardTab === 'all' }"
+            @click="leaderboardTab = 'all'; loadLeaderboard()"
+          >
+            全部排名
+          </button>
+        </div>
+        
+        <div v-if="loadingLeaderboard" class="loading-indicator">
+          <div class="spinner"></div>
+          <div>加载中...</div>
+        </div>
+        
+        <div v-else class="leaderboard-content">
+          <div class="ranking-list">
+            <div 
+              v-for="(student, index) in currentRanking" 
+              :key="student.id || index"
+              class="ranking-item"
+              :class="{
+                'rank-1': index === 0,
+                'rank-2': index === 1,
+                'rank-3': index === 2,
+                'current-student': currentStudent && student.id === currentStudent.id
+              }"
+            >
+              <div class="rank-number">
+                <span v-if="index < 3" class="medal">
+                  {{ index === 0 ? '🥇' : index === 1 ? '🥈' : '🥉' }}
+                </span>
+                <span v-else class="rank-text">{{ index + 1 }}</span>
+              </div>
+              <div class="student-info">
+                <div class="student-name">{{ student.name || student.username || '未知' }}</div>
+                <div v-if="student.className" class="student-class">{{ student.className }}</div>
+              </div>
+              <div class="student-stars">
+                <span class="stars-icon">⭐</span>
+                <span class="stars-value">{{ student.totalStars || 0 }}</span>
+              </div>
+            </div>
+          </div>
+          
+          <div v-if="currentRanking.length === 0" class="empty-leaderboard">
+            <div class="empty-icon">📊</div>
+            <div class="empty-text">暂无排名数据</div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- 进度视图界面 -->
+    <div v-if="currentView === 'progress'" class="progress-view-container">
+      <div class="progress-content-wrapper">
+        <div class="progress-view-header">
+          <h2>📊 绘本阅读 - 学习进度</h2>
+          <button class="close-progress-btn" @click="currentView = 'main'">×</button>
+        </div>
+        
+        <div class="progress-summary">
+          <div class="summary-card">
+            <div class="summary-label">总进度</div>
+            <div class="summary-value">{{ progressPercentage }}%</div>
+            <div class="summary-detail">{{ Math.floor(todayReadingTime / 60) }}/30 分钟</div>
+          </div>
+          <div class="summary-card">
+            <div class="summary-label">总星星</div>
+            <div class="summary-value">{{ totalStars }}⭐</div>
+          </div>
+          <div class="summary-card">
+            <div class="summary-label">今日学习</div>
+            <div class="summary-value">{{ Math.floor(todayReadingTime / 60) }}分钟</div>
+          </div>
+          <div class="summary-card">
+            <div class="summary-label">今日星星</div>
+            <div class="summary-value">{{ dailyStars }}⭐</div>
+          </div>
+        </div>
+        
+        <div class="progress-tabs">
+          <button 
+            class="tab-btn" 
+            :class="{ active: progressTab === 'all' }"
+            @click="progressTab = 'all'"
+          >
+            全部记录
+          </button>
+          <button 
+            class="tab-btn" 
+            :class="{ active: progressTab === 'today' }"
+            @click="progressTab = 'today'"
+          >
+            今日记录
+          </button>
+        </div>
+        
+        <div class="progress-records">
+          <div 
+            v-for="(record, index) in filteredProgressRecords" 
+            :key="index"
+            class="progress-record-card"
+          >
+            <div class="record-header">
+              <div class="record-info">
+                <div class="record-date">{{ formatDate(record.date) }}</div>
+                <div class="record-time">{{ record.readingTime }}分钟</div>
+              </div>
+              <div class="record-status">
+                <span class="status-badge">{{ record.stars }}⭐</span>
+              </div>
+            </div>
+            
+            <div class="record-details">
+              <div class="record-item">
+                <span class="record-label">学习时长：</span>
+                <span class="record-value">{{ record.readingTime }}分钟</span>
+              </div>
+              <div class="record-item">
+                <span class="record-label">获得星星：</span>
+                <span class="record-value">{{ record.stars }}⭐</span>
+              </div>
+            </div>
+          </div>
+          
+          <div v-if="filteredProgressRecords.length === 0" class="empty-records">
+            <div class="empty-icon">📊</div>
+            <div class="empty-text">暂无学习记录</div>
+          </div>
+        </div>
+      </div>
+    </div>
   </div>
 </template>
 
 <script>
 import { childEnglishApi } from '@/api/childEnglishApi';
+import { userService } from '@/services/userService';
 
 export default {
   name: 'ReadingLearning',
@@ -771,6 +1028,26 @@ export default {
       showingTranslations: {}, // 存储哪些句子正在显示翻译 { 'pageIndex-sentenceIndex': true }
       showPronunciationDetailsModal: false, // 显示发音详情模态框
       currentPronunciationDetails: null, // 当前显示的发音详情
+      showRecordDetailModal: false, // 显示阅读记录详情模态框
+      currentRecordDetail: null, // 当前查看的记录详情
+      currentRecordBook: null, // 当前记录对应的绘本信息
+      // 星星和进度相关
+      totalStars: 0, // 总星星数
+      progressPercentage: 0, // 进度百分比
+      todayReadingTime: 0, // 今天累计阅读时间（秒）
+      dailyStars: 0, // 今天获得的星星数
+      readingTimer: null, // 阅读计时器
+      readingSessionStartTime: null, // 阅读会话开始时间
+      hasGivenEntryStar: false, // 今天是否已经给过进入的1颗星
+      // 排行榜和进度视图
+      currentView: 'main', // main, leaderboard, progress
+      leaderboardTab: 'class', // class, all
+      classRanking: [], // 本班级排名
+      allRanking: [], // 全部排名
+      currentStudent: null, // 当前学生信息
+      loadingLeaderboard: false, // 加载排行榜中
+      progressTab: 'all', // all, today
+      progressRecords: [], // 学习记录
       // 使用渐变背景作为默认封面，每个绘本会有不同的颜色
       defaultCover: 'data:image/svg+xml;base64,PHN2ZyB3aWR0aD0iMjAwIiBoZWlnaHQ9IjIwMCIgeG1sbnM9Imh0dHA6Ly93d3cudzMub3JnLzIwMDAvc3ZnIj48ZGVmcz48bGluZWFyR3JhZGllbnQgaWQ9ImdyYWQiIHgxPSIwJSIgeTE9IjAlIiB4Mj0iMTAwJSIgeTI9IjEwMCUiPjxzdG9wIG9mZnNldD0iMCUiIHN0b3AtY29sb3I9IiM2NjdlZWEiLz48c3RvcCBvZmZzZXQ9IjEwMCUiIHN0b3AtY29sb3I9IiM3NjRiYTIiLz48L2xpbmVhckdyYWRpZW50PjwvZGVmcz48cmVjdCB3aWR0aD0iMjAwIiBoZWlnaHQ9IjIwMCIgZmlsbD0idXJsKCNncmFkKSIvPjx0ZXh0IHg9IjUwJSIgeT0iNTAlIiBmb250LXNpemU9IjQ4IiBmaWxsPSJ3aGl0ZSIgdGV4dC1hbmNob3I9Im1pZGRsZSIgZHk9Ii4zZW0iPjxpPjwvdGV4dD48L3N2Zz4=',
       defaultImage: 'data:image/svg+xml;base64,PHN2ZyB3aWR0aD0iNDAwIiBoZWlnaHQ9IjMwMCIgeG1sbnM9Imh0dHA6Ly93d3cudzMub3JnLzIwMDAvc3ZnIj48cmVjdCB3aWR0aD0iNDAwIiBoZWlnaHQ9IjMwMCIgZmlsbD0iI2YwZjBmMCIvPjx0ZXh0IHg9IjUwJSIgeT0iNTAlIiBmb250LXNpemU9IjI0IiBmaWxsPSIjY2NjIiB0ZXh0LWFuY2hvcj0ibWlkZGxlIiBkeT0iLjNlbSI+6L+Z6YeM5Zu+54mHPC90ZXh0Pjwvc3ZnPg==',
@@ -898,34 +1175,22 @@ export default {
           ]
         }
       ],
-      monthlyReadCount: 8,
-      averageAccuracy: 85,
-      readingRecords: [
-        {
-          id: 1,
-          bookTitle: 'The Very Hungry Caterpillar',
-          bookCover: '',
-          readDate: '2024-01-15',
-          scores: [90, 95, 88]
-        },
-        {
-          id: 2,
-          bookTitle: 'Brown Bear, Brown Bear',
-          bookCover: '',
-          readDate: '2024-01-14',
-          scores: [85, 90]
-        },
-        {
-          id: 3,
-          bookTitle: 'Goodnight Moon',
-          bookCover: '',
-          readDate: '2024-01-13',
-          scores: [80]
-        }
-      ]
+      monthlyReadCount: 0,
+      averageAccuracy: 0,
+      readingRecords: [] // 从localStorage加载真实记录，不再使用硬编码的示例数据
     };
   },
   computed: {
+    currentRanking() {
+      return this.leaderboardTab === 'class' ? this.classRanking : this.allRanking;
+    },
+    filteredProgressRecords() {
+      if (this.progressTab === 'today') {
+        const today = new Date().toDateString();
+        return this.progressRecords.filter(record => record.date === today);
+      }
+      return this.progressRecords;
+    },
     // 按难度分组绘本
     booksByDifficulty() {
       const grouped = {
@@ -955,8 +1220,200 @@ export default {
     this.loadBooks();
     this.initSpeechSynthesis();
     this.initSpeechRecognition();
+    // 加载星星和进度数据
+    this.loadStarsAndProgress();
+    // 加载阅读记录
+    this.loadReadingRecords();
+    // 开始阅读会话
+    this.startReadingSession();
+  },
+  beforeUnmount() {
+    // 停止阅读计时
+    this.stopReadingSession();
   },
   methods: {
+    // 加载星星和进度数据
+    loadStarsAndProgress() {
+      const storageKey = 'reading_stars_progress';
+      const data = JSON.parse(localStorage.getItem(storageKey) || '{}');
+      
+      // 检查是否是今天的数据
+      const today = new Date().toDateString();
+      
+      // 如果日期变化了，需要将昨天的数据保存到历史记录
+      if (data.date && data.date !== today) {
+        // 初始化历史记录数组（如果不存在）
+        if (!data.history) {
+          data.history = [];
+        }
+        
+        // 检查历史记录中是否已有昨天的记录
+        const yesterdayRecord = data.history.find(r => r.date === data.date);
+        if (!yesterdayRecord && (data.todayReadingTime > 0 || data.dailyStars > 0)) {
+          // 将昨天的数据添加到历史记录
+          data.history.push({
+            date: data.date,
+            readingTime: Math.floor((data.todayReadingTime || 0) / 60), // 转换为分钟
+            stars: data.dailyStars || 0
+          });
+          
+          // 按日期排序（最新的在前）
+          data.history.sort((a, b) => {
+            const dateA = new Date(a.date);
+            const dateB = new Date(b.date);
+            return dateB - dateA;
+          });
+          
+          // 保存更新后的数据（包含历史记录）
+          const updatedData = {
+            date: today, // 更新为今天的日期
+            totalStars: data.totalStars || 0,
+            todayReadingTime: 0, // 今天的学习时间重置为0
+            dailyStars: 0, // 今天的星星数重置为0
+            hasGivenEntryStar: false, // 今天还没有给过进入的1颗星
+            history: data.history // 保存历史记录
+          };
+          localStorage.setItem(storageKey, JSON.stringify(updatedData));
+        }
+        
+        // 重置今天的记录
+        this.totalStars = data.totalStars || 0; // 保留历史总星星数
+        this.todayReadingTime = 0;
+        this.dailyStars = 0;
+        this.hasGivenEntryStar = false; // 今天还没有给过进入的1颗星
+      } else {
+        // 是今天的数据，恢复今天的记录
+        this.totalStars = data.totalStars || 0;
+        this.todayReadingTime = data.todayReadingTime || 0;
+        this.dailyStars = data.dailyStars || 0;
+        this.hasGivenEntryStar = data.hasGivenEntryStar || false; // 是否已经给过进入的1颗星
+      }
+      
+      // 计算进度百分比（基于今天的学习时间，30分钟为100%）
+      const targetMinutes = 30;
+      const currentMinutes = this.todayReadingTime / 60;
+      this.progressPercentage = Math.min(100, Math.round((currentMinutes / targetMinutes) * 100));
+    },
+    
+    // 保存星星和进度数据
+    saveStarsAndProgress() {
+      const storageKey = 'reading_stars_progress';
+      const today = new Date().toDateString();
+      
+      // 加载现有数据
+      const existingData = JSON.parse(localStorage.getItem(storageKey) || '{}');
+      
+      // 如果今天的数据已经存在，更新它；否则创建新数据
+      let data = {
+        date: today,
+        totalStars: this.totalStars,
+        todayReadingTime: this.todayReadingTime,
+        dailyStars: this.dailyStars,
+        hasGivenEntryStar: this.hasGivenEntryStar,
+        // 保存历史记录数组
+        history: existingData.history || []
+      };
+      
+      // 如果日期变化了，将昨天的数据保存到历史记录中
+      if (existingData.date && existingData.date !== today) {
+        // 检查历史记录中是否已有昨天的记录
+        const yesterdayRecord = data.history.find(r => r.date === existingData.date);
+        if (!yesterdayRecord && (existingData.todayReadingTime > 0 || existingData.dailyStars > 0)) {
+          // 将昨天的数据添加到历史记录
+          data.history.push({
+            date: existingData.date,
+            readingTime: Math.floor((existingData.todayReadingTime || 0) / 60), // 转换为分钟
+            stars: existingData.dailyStars || 0
+          });
+        }
+      }
+      
+      // 更新今天的记录（如果今天已有历史记录，更新它）
+      const todayRecordIndex = data.history.findIndex(r => r.date === today);
+      if (todayRecordIndex >= 0) {
+        data.history[todayRecordIndex] = {
+          date: today,
+          readingTime: Math.floor(this.todayReadingTime / 60),
+          stars: this.dailyStars
+        };
+      } else {
+        // 如果今天还没有记录，且今天有学习，添加今天的记录
+        if (this.todayReadingTime > 0 || this.dailyStars > 0) {
+          data.history.push({
+            date: today,
+            readingTime: Math.floor(this.todayReadingTime / 60),
+            stars: this.dailyStars
+          });
+        }
+      }
+      
+      // 按日期排序（最新的在前）
+      data.history.sort((a, b) => {
+        const dateA = new Date(a.date);
+        const dateB = new Date(b.date);
+        return dateB - dateA;
+      });
+      
+      localStorage.setItem(storageKey, JSON.stringify(data));
+    },
+    
+    // 开始阅读会话
+    startReadingSession() {
+      // 如果今天还没有给过进入的1颗星，给1颗星
+      if (!this.hasGivenEntryStar) {
+        // 今天第一次进入，给1颗星
+        this.totalStars += 1;
+        this.dailyStars = 1;
+        this.hasGivenEntryStar = true;
+        this.saveStarsAndProgress();
+      }
+      
+      // 开始计时器，每秒更新一次
+      this.readingTimer = setInterval(() => {
+        // 如果正在阅读（有打开的绘本）
+        if (this.currentBook) {
+          // 只有在有绘本打开时才累计时间
+          this.todayReadingTime += 1; // 每秒增加1秒
+          
+          // 根据学习时长计算应该获得的星星数（包括进入的1颗星）
+          const minutes = this.todayReadingTime / 60;
+          let newDailyStars = 1; // 至少1颗星（进入时已给）
+          
+          if (minutes >= 30) {
+            newDailyStars = 10; // 进入1颗 + 学习9颗
+          } else if (minutes >= 10) {
+            newDailyStars = 5; // 进入1颗 + 学习4颗
+          } else if (minutes >= 5) {
+            newDailyStars = 3; // 进入1颗 + 学习2颗
+          }
+          // 如果 < 5分钟，保持1颗星（只有进入的1颗）
+          
+          // 如果星星数增加了，更新总星星数
+          if (newDailyStars > this.dailyStars) {
+            const starsToAdd = newDailyStars - this.dailyStars;
+            this.totalStars += starsToAdd;
+            this.dailyStars = newDailyStars;
+            this.saveStarsAndProgress();
+          }
+          
+          // 更新进度百分比
+          const targetMinutes = 30;
+          this.progressPercentage = Math.min(100, Math.round((minutes / targetMinutes) * 100));
+          
+          // 保存数据
+          this.saveStarsAndProgress();
+        }
+      }, 1000); // 每秒更新一次
+    },
+    
+    // 停止阅读会话
+    stopReadingSession() {
+      if (this.readingTimer) {
+        clearInterval(this.readingTimer);
+        this.readingTimer = null;
+      }
+      this.readingSessionStartTime = null;
+    },
     async loadBooks() {
       this.loading = true;
       try {
@@ -1067,8 +1524,11 @@ export default {
       this.currentSentenceIndex = -1;
     },
     goBack() {
-      // 如果正在阅读器中，返回书架
-      if (this.currentTab === 'reader') {
+      // 如果正在排行榜或进度视图，返回主界面
+      if (this.currentView === 'leaderboard' || this.currentView === 'progress') {
+        this.currentView = 'main';
+      } else if (this.currentTab === 'reader') {
+        // 如果正在阅读器中，返回书架
         this.exitReader();
       } else {
         // 否则返回首页
@@ -1472,6 +1932,9 @@ export default {
       
       // 保存到 localStorage
       this.saveFollowReadResults();
+      
+      // 保存阅读记录（传递完整的跟读结果）
+      this.saveReadingRecord(result, 'sentence');
       
       // 不再自动关闭，让用户手动关闭以便仔细查看结果
     },
@@ -2187,6 +2650,9 @@ export default {
       // 保存到 localStorage
       this.savePageFollowReadResults();
       
+      // 保存阅读记录（传递完整的跟读结果）
+      this.saveReadingRecord(result, 'page');
+      
       this.isPageRecording = false;
       
       // 不再自动关闭，让用户手动关闭以便仔细查看结果
@@ -2309,6 +2775,148 @@ export default {
       }
       this.showPronunciationDetailsModal = false;
       this.currentPronunciationDetails = null;
+    },
+    // 查看阅读记录详情
+    viewRecordDetail(record, detailIndex) {
+      const score = record.scores[detailIndex];
+      if (score === undefined) {
+        console.warn('记录分数不存在');
+        return;
+      }
+      
+      // 首先尝试从record.details中获取
+      let detail = null;
+      if (record.details && record.details[detailIndex]) {
+        detail = record.details[detailIndex];
+      } else {
+        // 如果没有details，尝试从页面级别的存储中查找
+        detail = this.findDetailFromPageStorage(record, detailIndex, score);
+        
+        // 如果还是找不到，创建基本信息
+        if (!detail) {
+          detail = {
+            id: Date.now(),
+            timestamp: record.readDate,
+            score: score,
+            feedback: score >= 80 ? '发音很棒！' : score >= 60 ? '发音基本正确，继续加油！' : '需要多练习，建议多听几遍原音。',
+            recognizedText: '',
+            expectedText: '',
+            wordScores: [],
+            audioUrl: '',
+            type: 'sentence',
+            sentenceIndex: undefined,
+            pageIndex: undefined
+          };
+        }
+      }
+      
+      this.currentRecordDetail = detail;
+      this.currentRecordBook = {
+        id: record.bookId,
+        title: record.bookTitle,
+        cover: record.bookCover
+      };
+      this.showRecordDetailModal = true;
+    },
+    // 从页面级别的存储中查找详情
+    findDetailFromPageStorage(record, detailIndex, score) {
+      try {
+        // 尝试从所有页面查找匹配的记录
+        // 首先查找整页跟读记录
+        for (let pageIndex = 0; pageIndex < 10; pageIndex++) { // 假设最多10页
+          const pageKey = `pageFollowRead_${record.bookId}_${pageIndex}`;
+          const savedPageResults = localStorage.getItem(pageKey);
+          if (savedPageResults) {
+            const pageResults = JSON.parse(savedPageResults);
+            // 查找匹配分数的记录
+            const matchedResult = pageResults.find(r => Math.abs(r.score - score) < 1);
+            if (matchedResult) {
+              return matchedResult;
+            }
+          }
+        }
+        
+        // 然后查找单句跟读记录
+        for (let pageIndex = 0; pageIndex < 10; pageIndex++) {
+          for (let sentenceIndex = 0; sentenceIndex < 20; sentenceIndex++) { // 假设每页最多20句
+            const sentenceKey = `followRead_${record.bookId}_${pageIndex}_${sentenceIndex}`;
+            const savedSentenceResults = localStorage.getItem(sentenceKey);
+            if (savedSentenceResults) {
+              const sentenceResults = JSON.parse(savedSentenceResults);
+              // 查找匹配分数的记录（按时间顺序，取第detailIndex个）
+              if (sentenceResults.length > detailIndex) {
+                const matchedResult = sentenceResults[detailIndex];
+                if (matchedResult && Math.abs(matchedResult.score - score) < 1) {
+                  return matchedResult;
+                }
+              }
+              // 或者查找所有匹配的记录
+              const matchedResult = sentenceResults.find(r => Math.abs(r.score - score) < 1);
+              if (matchedResult) {
+                return matchedResult;
+              }
+            }
+          }
+        }
+      } catch (error) {
+        console.warn('从页面存储查找详情失败:', error);
+      }
+      
+      return null;
+    },
+    // 关闭阅读记录详情模态框
+    closeRecordDetailModal() {
+      // 停止播放录音
+      if (this.playingAudioUrl && this.$refs.userRecordingPlayer) {
+        this.$refs.userRecordingPlayer.pause();
+        this.$refs.userRecordingPlayer.currentTime = 0;
+        this.playingAudioUrl = null;
+      }
+      this.showRecordDetailModal = false;
+      this.currentRecordDetail = null;
+      this.currentRecordBook = null;
+    },
+    // 从记录重新跟读
+    retryFollowReadFromRecord() {
+      if (!this.currentRecordDetail || !this.currentRecordBook) return;
+      
+      // 关闭详情模态框
+      this.closeRecordDetailModal();
+      
+      // 切换到阅读界面
+      this.currentTab = 'reader';
+      
+      // 查找对应的绘本
+      const book = this.books.find(b => b.id === this.currentRecordBook.id);
+      if (!book) {
+        alert('绘本不存在，无法重新跟读');
+        return;
+      }
+      
+      // 选择该绘本
+      this.selectBook(book);
+      
+      // 等待页面加载后，跳转到对应的页面和句子
+      this.$nextTick(() => {
+        if (this.currentRecordDetail.pageIndex !== undefined) {
+          this.currentPage = this.currentRecordDetail.pageIndex;
+        }
+        
+        // 如果是单句跟读，跳转到对应的句子并开始跟读
+        if (this.currentRecordDetail.type === 'sentence' && 
+            this.currentRecordDetail.sentenceIndex !== undefined) {
+          this.$nextTick(() => {
+            const sentenceIndex = this.currentRecordDetail.sentenceIndex;
+            if (sentenceIndex >= 0 && 
+                this.currentBook && 
+                this.currentBook.pages[this.currentPage] &&
+                this.currentBook.pages[this.currentPage].sentences[sentenceIndex]) {
+              // 开始跟读该句子
+              this.startFollowRead(sentenceIndex);
+            }
+          });
+        }
+      });
     },
     // 播放用户录音
     playUserRecording(audioUrl) {
@@ -2584,6 +3192,8 @@ export default {
     },
     // 打开阅读记录
     openReadingRecords() {
+      // 重新加载阅读记录以确保数据最新
+      this.loadReadingRecords();
       this.showReadingRecords = true;
       this.showAccuracyDetails = false; // 确保只显示阅读记录
     },
@@ -2596,6 +3206,494 @@ export default {
     closeDetails() {
       this.showReadingRecords = false;
       this.showAccuracyDetails = false;
+    },
+    // 显示排行榜
+    showLeaderboard() {
+      console.log('点击了星星积分按钮');
+      this.currentView = 'leaderboard';
+      this.loadLeaderboard();
+    },
+    // 显示进度视图
+    showProgressView() {
+      console.log('点击了进度按钮');
+      this.currentView = 'progress';
+      this.loadProgressRecords();
+    },
+    // 加载排行榜
+    async loadLeaderboard() {
+      this.loadingLeaderboard = true;
+      try {
+        // 获取当前学生信息
+        let user = userService.getCurrentUser();
+        this.currentStudent = user;
+        
+        // 获取当前学生的班级信息
+        let classId = null;
+        
+        // 如果是本班级排名，必须获取classId
+        if (this.leaderboardTab === 'class') {
+          if (user) {
+            classId = user.classId || 
+                     user.class_id || 
+                     user.assignedClassId || 
+                     (user.childInfo && user.childInfo.assignedClassId) ||
+                     null;
+            
+            // 如果前端没有classId，从后端获取用户信息
+            if (!classId) {
+              try {
+                const userInfoResponse = await childEnglishApi.getUserInfo();
+                if (userInfoResponse && userInfoResponse.code === 200 && userInfoResponse.data) {
+                  const updatedUser = userInfoResponse.data.user;
+                  classId = updatedUser.classId || updatedUser.class_id || null;
+                  if (classId) {
+                    user.classId = classId;
+                    user.className = updatedUser.className || user.className;
+                    userService.setUser(user);
+                    this.currentStudent = user;
+                  }
+                }
+              } catch (error) {
+                console.warn('获取用户信息失败:', error);
+              }
+            }
+          }
+          
+          if (!classId) {
+            console.warn('无法获取班级ID，将显示全部排名');
+            this.leaderboardTab = 'all';
+          }
+        }
+        
+        // 如果是本班级排名，传递classId；如果是全部排名，传递null
+        const requestClassId = this.leaderboardTab === 'class' ? classId : null;
+        
+        // 从后端获取排行榜数据
+        try {
+          const response = await childEnglishApi.getLeaderboard(requestClassId);
+          if (response && response.code === 200 && response.data) {
+            // 处理后端返回的数据
+            let ranking = response.data.ranking || [];
+            
+            // 从localStorage获取当前用户的星星积分（绘本阅读）
+            const storageKey = 'reading_stars_progress';
+            const data = JSON.parse(localStorage.getItem(storageKey) || '{}');
+            const currentUserStars = data.totalStars || 0;
+            
+            // 合并星星积分到学生数据，没有星星积分的默认为0
+            ranking = ranking.map(student => {
+              // 如果是当前用户，使用实际的星星积分
+              if (user && student.id === user.id) {
+                return {
+                  ...student,
+                  totalStars: currentUserStars
+                };
+              }
+              // 其他学生默认为0（因为星星积分存储在localStorage，只能获取当前用户的）
+              return {
+                ...student,
+                totalStars: 0
+              };
+            });
+            
+            // 按星星积分排序（积分高的在前）
+            ranking.sort((a, b) => (b.totalStars || 0) - (a.totalStars || 0));
+            
+            if (this.leaderboardTab === 'class') {
+              this.classRanking = ranking;
+            } else {
+              this.allRanking = ranking;
+            }
+          } else {
+            // 如果后端没有数据，使用本地数据（至少显示当前用户）
+            this.loadLocalLeaderboard();
+          }
+        } catch (error) {
+          console.warn('获取排行榜失败，使用本地数据:', error);
+          // 使用本地数据（至少显示当前用户）
+          this.loadLocalLeaderboard();
+        }
+      } catch (error) {
+        console.error('加载排行榜失败:', error);
+        this.loadLocalLeaderboard();
+      } finally {
+        this.loadingLeaderboard = false;
+      }
+    },
+    // 加载本地排行榜数据（备用方案）
+    loadLocalLeaderboard() {
+      const user = userService.getCurrentUser();
+      const storageKey = 'reading_stars_progress';
+      const data = JSON.parse(localStorage.getItem(storageKey) || '{}');
+      const currentUserStars = data.totalStars || 0;
+      
+      const ranking = [];
+      if (user) {
+        ranking.push({
+          id: user.id,
+          name: user.name || user.username || '我',
+          className: user.className || '未知班级',
+          totalStars: currentUserStars
+        });
+      }
+      
+      // 按星星积分排序
+      ranking.sort((a, b) => (b.totalStars || 0) - (a.totalStars || 0));
+      
+      if (this.leaderboardTab === 'class') {
+        this.classRanking = ranking;
+      } else {
+        this.allRanking = ranking;
+      }
+    },
+    // 加载进度记录
+    loadProgressRecords() {
+      // 从localStorage读取所有学习记录
+      const storageKey = 'reading_stars_progress';
+      const data = JSON.parse(localStorage.getItem(storageKey) || '{}');
+      
+      // 构建记录列表
+      this.progressRecords = [];
+      
+      // 加载历史记录
+      if (data.history && Array.isArray(data.history)) {
+        this.progressRecords = data.history.map(record => ({
+          date: record.date,
+          readingTime: record.readingTime || 0,
+          stars: record.stars || 0
+        }));
+      }
+      
+      // 从 reading_records 恢复缺失的历史记录
+      this.restoreHistoryFromReadingRecords(data);
+      
+      // 添加今天的记录（如果今天有学习但历史记录中没有）
+      const today = new Date().toDateString();
+      const todayRecord = this.progressRecords.find(r => r.date === today);
+      if (!todayRecord && (this.todayReadingTime > 0 || this.dailyStars > 0)) {
+        this.progressRecords.unshift({
+          date: today,
+          readingTime: Math.floor(this.todayReadingTime / 60),
+          stars: this.dailyStars
+        });
+      } else if (todayRecord) {
+        // 如果今天已有记录，更新它
+        todayRecord.readingTime = Math.floor(this.todayReadingTime / 60);
+        todayRecord.stars = this.dailyStars;
+      }
+      
+      // 按日期排序（最新的在前）
+      this.progressRecords.sort((a, b) => {
+        const dateA = new Date(a.date);
+        const dateB = new Date(b.date);
+        return dateB - dateA;
+      });
+      
+      // 保存恢复后的历史记录
+      this.saveRestoredHistory();
+    },
+    
+    // 从 reading_records 恢复缺失的历史记录
+    restoreHistoryFromReadingRecords(progressData) {
+      try {
+        // 从 reading_records 加载所有阅读记录
+        const readingRecordsKey = 'reading_records';
+        const allReadingRecords = JSON.parse(localStorage.getItem(readingRecordsKey) || '[]');
+        
+        if (!allReadingRecords || allReadingRecords.length === 0) {
+          return;
+        }
+        
+        // 按日期分组阅读记录
+        const recordsByDate = {};
+        allReadingRecords.forEach(record => {
+          if (record.readDate) {
+            // 将 readDate (YYYY-MM-DD) 转换为 toDateString() 格式
+            const dateObj = new Date(record.readDate);
+            const dateStr = dateObj.toDateString();
+            
+            if (!recordsByDate[dateStr]) {
+              recordsByDate[dateStr] = [];
+            }
+            recordsByDate[dateStr].push(record);
+          }
+        });
+        
+        // 对于每个有阅读记录的日期，检查是否在 progressRecords 中
+        Object.keys(recordsByDate).forEach(dateStr => {
+          // 检查是否已有该日期的记录
+          const existingRecord = this.progressRecords.find(r => r.date === dateStr);
+          
+          if (!existingRecord) {
+            // 如果没有记录，尝试恢复
+            const dayRecords = recordsByDate[dateStr];
+            
+            // 计算该日期的学习时长（根据记录数量估算，每条记录约5-10分钟）
+            // 或者尝试从旧的 progressData 中查找
+            let readingTime = 0;
+            let stars = 0;
+            
+            // 方法1：尝试从旧的 progressData 中查找（如果日期匹配）
+            if (progressData.date === dateStr) {
+              readingTime = Math.floor((progressData.todayReadingTime || 0) / 60);
+              stars = progressData.dailyStars || 0;
+            } else {
+              // 方法2：根据记录数量估算
+              // 每条记录假设5-10分钟，这里取平均值7.5分钟
+              const estimatedMinutesPerRecord = 7.5;
+              readingTime = Math.round(dayRecords.length * estimatedMinutesPerRecord);
+              
+              // 根据记录数量和分数估算星星数
+              // 假设：每条记录根据分数给星星，平均每条记录1-2颗星
+              let totalScore = 0;
+              dayRecords.forEach(record => {
+                if (record.scores && record.scores.length > 0) {
+                  record.scores.forEach(score => {
+                    totalScore += score || 0;
+                  });
+                }
+              });
+              
+              // 根据总分数估算星星数（分数越高，星星越多）
+              if (totalScore > 0) {
+                const avgScore = totalScore / dayRecords.reduce((sum, r) => sum + (r.scores ? r.scores.length : 0), 0);
+                // 平均分80以上给2颗星，60-80给1颗星，60以下给0.5颗星
+                stars = Math.round(dayRecords.length * (avgScore >= 80 ? 2 : avgScore >= 60 ? 1 : 0.5));
+              } else {
+                // 如果没有分数，根据记录数量估算（每条记录1颗星）
+                stars = dayRecords.length;
+              }
+            }
+            
+            // 如果估算的学习时长或星星数大于0，添加记录
+            if (readingTime > 0 || stars > 0) {
+              this.progressRecords.push({
+                date: dateStr,
+                readingTime: readingTime,
+                stars: stars
+              });
+            }
+          }
+        });
+      } catch (error) {
+        console.error('从阅读记录恢复历史记录失败:', error);
+      }
+    },
+    
+    // 保存恢复后的历史记录到 localStorage
+    saveRestoredHistory() {
+      try {
+        const storageKey = 'reading_stars_progress';
+        const data = JSON.parse(localStorage.getItem(storageKey) || '{}');
+        const today = new Date().toDateString();
+        
+        // 更新 history 数组
+        data.history = this.progressRecords.map(record => ({
+          date: record.date,
+          readingTime: record.readingTime,
+          stars: record.stars
+        }));
+        
+        // 确保今天的记录也在 history 中
+        const todayRecord = data.history.find(r => r.date === today);
+        if (!todayRecord && (this.todayReadingTime > 0 || this.dailyStars > 0)) {
+          data.history.push({
+            date: today,
+            readingTime: Math.floor(this.todayReadingTime / 60),
+            stars: this.dailyStars
+          });
+        } else if (todayRecord) {
+          todayRecord.readingTime = Math.floor(this.todayReadingTime / 60);
+          todayRecord.stars = this.dailyStars;
+        }
+        
+        // 按日期排序（最新的在前）
+        data.history.sort((a, b) => {
+          const dateA = new Date(a.date);
+          const dateB = new Date(b.date);
+          return dateB - dateA;
+        });
+        
+        // 保存更新后的数据
+        localStorage.setItem(storageKey, JSON.stringify(data));
+      } catch (error) {
+        console.error('保存恢复后的历史记录失败:', error);
+      }
+    },
+    // 保存阅读记录（保存完整的跟读结果）
+    saveReadingRecord(result, type = 'sentence') {
+      if (!this.currentBook || !result || result.score === undefined) return;
+      
+      try {
+        const storageKey = 'reading_records';
+        const today = new Date().toISOString().split('T')[0]; // 格式：YYYY-MM-DD
+        
+        // 从localStorage加载现有记录
+        let allRecords = JSON.parse(localStorage.getItem(storageKey) || '[]');
+        
+        // 查找今天是否已有该书的记录
+        const bookRecordIndex = allRecords.findIndex(
+          record => record.bookId === this.currentBook.id && record.readDate === today
+        );
+        
+        // 准备详细的跟读结果数据
+        const detailResult = {
+          id: result.id || Date.now(),
+          timestamp: result.timestamp || new Date().toLocaleString('zh-CN'),
+          score: result.score,
+          feedback: result.feedback || '',
+          recognizedText: result.recognizedText || '',
+          expectedText: result.expectedText || '',
+          wordScores: result.wordScores || [],
+          audioUrl: result.audioUrl || '',
+          type: type, // 'sentence' 或 'page'
+          sentenceIndex: result.sentenceIndex, // 单句跟读时才有
+          pageIndex: this.currentPage // 页面索引
+        };
+        
+        if (bookRecordIndex >= 0) {
+          // 如果今天已有记录，添加新的详细结果
+          if (!allRecords[bookRecordIndex].details) {
+            allRecords[bookRecordIndex].details = [];
+          }
+          
+          // 确保details数组和scores数组长度一致（补齐缺失的details）
+          while (allRecords[bookRecordIndex].details.length < allRecords[bookRecordIndex].scores.length) {
+            const missingIndex = allRecords[bookRecordIndex].details.length;
+            const missingScore = allRecords[bookRecordIndex].scores[missingIndex];
+            // 尝试从页面存储中查找对应的detail
+            const foundDetail = this.findDetailFromPageStorage(
+              allRecords[bookRecordIndex], 
+              missingIndex, 
+              missingScore
+            );
+            if (foundDetail) {
+              allRecords[bookRecordIndex].details.push(foundDetail);
+            } else {
+              // 如果找不到，创建基本信息占位
+              allRecords[bookRecordIndex].details.push({
+                id: Date.now() - (allRecords[bookRecordIndex].scores.length - missingIndex) * 1000,
+                timestamp: allRecords[bookRecordIndex].readDate,
+                score: missingScore,
+                feedback: missingScore >= 80 ? '发音很棒！' : missingScore >= 60 ? '发音基本正确，继续加油！' : '需要多练习，建议多听几遍原音。',
+                recognizedText: '',
+                expectedText: '',
+                wordScores: [],
+                audioUrl: '',
+                type: 'sentence',
+                sentenceIndex: undefined,
+                pageIndex: undefined
+              });
+            }
+          }
+          
+          // 添加新的详细结果
+          allRecords[bookRecordIndex].details.push(detailResult);
+          // 同时更新分数数组（保持兼容性）
+          allRecords[bookRecordIndex].scores.push(result.score);
+        } else {
+          // 如果没有记录，创建新记录
+          const newRecord = {
+            id: Date.now(),
+            bookId: this.currentBook.id,
+            bookTitle: this.currentBook.title || '未知绘本',
+            bookCover: this.currentBook.cover || '',
+            readDate: today,
+            scores: [result.score],
+            details: [detailResult] // 保存详细的跟读结果
+          };
+          allRecords.push(newRecord);
+        }
+        
+        // 保存回localStorage
+        localStorage.setItem(storageKey, JSON.stringify(allRecords));
+        
+        // 更新计算值
+        this.updateReadingStats();
+      } catch (error) {
+        console.error('保存阅读记录失败:', error);
+      }
+    },
+    
+    // 加载阅读记录
+    loadReadingRecords() {
+      try {
+        const storageKey = 'reading_records';
+        const allRecords = JSON.parse(localStorage.getItem(storageKey) || '[]');
+        
+        // 按日期排序（最新的在前）
+        allRecords.sort((a, b) => {
+          const dateA = new Date(a.readDate);
+          const dateB = new Date(b.readDate);
+          return dateB - dateA;
+        });
+        
+        // 更新阅读记录
+        this.readingRecords = allRecords;
+        
+        // 更新统计信息
+        this.updateReadingStats();
+      } catch (error) {
+        console.error('加载阅读记录失败:', error);
+        this.readingRecords = [];
+      }
+    },
+    
+    // 更新阅读统计信息
+    updateReadingStats() {
+      try {
+        // 计算本月阅读量
+        const now = new Date();
+        const currentMonth = now.getFullYear() + '-' + String(now.getMonth() + 1).padStart(2, '0');
+        
+        const monthlyRecords = this.readingRecords.filter(record => {
+          const recordDate = new Date(record.readDate);
+          const recordMonth = recordDate.getFullYear() + '-' + String(recordDate.getMonth() + 1).padStart(2, '0');
+          return recordMonth === currentMonth;
+        });
+        
+        this.monthlyReadCount = monthlyRecords.length;
+        
+        // 计算平均跟读准确率
+        let totalScore = 0;
+        let totalAttempts = 0;
+        
+        this.readingRecords.forEach(record => {
+          record.scores.forEach(score => {
+            totalScore += score;
+            totalAttempts++;
+          });
+        });
+        
+        if (totalAttempts > 0) {
+          this.averageAccuracy = Math.round(totalScore / totalAttempts);
+        } else {
+          this.averageAccuracy = 0;
+        }
+      } catch (error) {
+        console.error('更新阅读统计失败:', error);
+      }
+    },
+    
+    // 格式化日期
+    formatDate(dateString) {
+      if (!dateString) return '';
+      const date = new Date(dateString);
+      const today = new Date();
+      const yesterday = new Date(today);
+      yesterday.setDate(yesterday.getDate() - 1);
+      
+      if (date.toDateString() === today.toDateString()) {
+        return '今天';
+      } else if (date.toDateString() === yesterday.toDateString()) {
+        return '昨天';
+      } else {
+        return date.toLocaleDateString('zh-CN', {
+          year: 'numeric',
+          month: '2-digit',
+          day: '2-digit'
+        });
+      }
     },
     // 获取绘本封面样式
     getBookCoverStyle(book) {
@@ -2696,6 +3794,10 @@ export default {
   max-width: 1200px;
   margin-left: auto;
   margin-right: auto;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  position: relative;
+  z-index: 100;
 }
 
 .back-btn {
@@ -2720,6 +3822,339 @@ export default {
   margin: 0;
   color: white;
   font-size: 28px;
+  font-weight: 600;
+  flex: 1;
+}
+
+.header-stats {
+  display: flex;
+  gap: 15px;
+}
+
+.stat-item {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  background: rgba(255, 255, 255, 0.2);
+  backdrop-filter: blur(10px);
+  padding: 8px 15px;
+  border-radius: 20px;
+  color: white;
+  font-weight: 600;
+}
+
+.stat-icon {
+  font-size: 18px;
+}
+
+.stat-value {
+  font-size: 16px;
+}
+
+.stat-item.clickable {
+  cursor: pointer;
+  transition: all 0.3s ease;
+  position: relative;
+  z-index: 101;
+  user-select: none;
+}
+
+.stat-item.clickable:hover {
+  background: rgba(255, 255, 255, 0.3);
+  transform: scale(1.05);
+}
+
+.stat-item.clickable:active {
+  transform: scale(0.95);
+}
+
+/* 排行榜和进度视图容器样式 */
+.leaderboard-container,
+.progress-view-container {
+  max-width: 1200px;
+  margin: 0 auto;
+  background: rgba(255, 255, 255, 0.95);
+  border-radius: 20px;
+  padding: 40px;
+  box-shadow: 0 20px 60px rgba(0, 0, 0, 0.3);
+}
+
+.leaderboard-content-wrapper,
+.progress-content-wrapper {
+  width: 100%;
+}
+
+.leaderboard-header,
+.progress-view-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 20px;
+}
+
+.leaderboard-header h2,
+.progress-view-header h2 {
+  color: #2c3e50;
+  font-size: 24px;
+  margin: 0;
+}
+
+.close-leaderboard-btn,
+.close-progress-btn {
+  width: 40px;
+  height: 40px;
+  border: none;
+  background: #ecf0f1;
+  border-radius: 50%;
+  font-size: 24px;
+  cursor: pointer;
+  transition: all 0.3s ease;
+  color: #7f8c8d;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.close-leaderboard-btn:hover,
+.close-progress-btn:hover {
+  background: #e74c3c;
+  color: white;
+  transform: rotate(90deg);
+}
+
+.leaderboard-tabs,
+.progress-tabs {
+  display: flex;
+  gap: 10px;
+  margin-bottom: 20px;
+  border-bottom: 2px solid #ecf0f1;
+}
+
+.leaderboard-tabs .tab-btn,
+.progress-tabs .tab-btn {
+  padding: 12px 24px;
+  border: none;
+  background: transparent;
+  color: #7f8c8d;
+  font-size: 16px;
+  font-weight: 600;
+  cursor: pointer;
+  border-bottom: 3px solid transparent;
+  transition: all 0.3s ease;
+  margin-bottom: -2px;
+}
+
+.leaderboard-tabs .tab-btn:hover,
+.progress-tabs .tab-btn:hover {
+  color: #667eea;
+}
+
+.leaderboard-tabs .tab-btn.active,
+.progress-tabs .tab-btn.active {
+  color: #667eea;
+  border-bottom-color: #667eea;
+}
+
+.loading-indicator {
+  text-align: center;
+  padding: 40px;
+  color: #7f8c8d;
+}
+
+.spinner {
+  width: 40px;
+  height: 40px;
+  border: 4px solid #ecf0f1;
+  border-top-color: #667eea;
+  border-radius: 50%;
+  animation: spin 1s linear infinite;
+  margin: 0 auto 15px;
+}
+
+@keyframes spin {
+  to { transform: rotate(360deg); }
+}
+
+.ranking-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.ranking-item {
+  display: flex;
+  align-items: center;
+  gap: 15px;
+  padding: 15px;
+  background: #f8f9fa;
+  border-radius: 12px;
+  transition: all 0.3s ease;
+}
+
+.ranking-item.rank-1 {
+  background: linear-gradient(135deg, #ffd700 0%, #ffed4e 100%);
+}
+
+.ranking-item.rank-2 {
+  background: linear-gradient(135deg, #c0c0c0 0%, #e8e8e8 100%);
+}
+
+.ranking-item.rank-3 {
+  background: linear-gradient(135deg, #cd7f32 0%, #e6a85c 100%);
+}
+
+.ranking-item.current-student {
+  border: 2px solid #667eea;
+  box-shadow: 0 0 10px rgba(102, 126, 234, 0.3);
+}
+
+.rank-number {
+  width: 50px;
+  text-align: center;
+  font-size: 20px;
+  font-weight: 700;
+}
+
+.medal {
+  font-size: 32px;
+}
+
+.student-info {
+  flex: 1;
+}
+
+.student-name {
+  font-size: 16px;
+  font-weight: 600;
+  color: #2c3e50;
+  margin-bottom: 5px;
+}
+
+.student-class {
+  font-size: 14px;
+  color: #7f8c8d;
+}
+
+.student-stars {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 18px;
+  font-weight: 700;
+  color: #667eea;
+}
+
+.empty-leaderboard,
+.empty-records {
+  text-align: center;
+  padding: 60px 20px;
+  color: #7f8c8d;
+}
+
+.empty-icon {
+  font-size: 64px;
+  margin-bottom: 20px;
+}
+
+.empty-text {
+  font-size: 18px;
+}
+
+.progress-summary {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 15px;
+  margin-bottom: 30px;
+}
+
+.summary-card {
+  background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+  color: white;
+  padding: 20px;
+  border-radius: 12px;
+  text-align: center;
+  box-shadow: 0 4px 15px rgba(102, 126, 234, 0.3);
+}
+
+.summary-label {
+  font-size: 14px;
+  opacity: 0.9;
+  margin-bottom: 8px;
+}
+
+.summary-value {
+  font-size: 28px;
+  font-weight: 700;
+  margin-bottom: 5px;
+}
+
+.summary-detail {
+  font-size: 12px;
+  opacity: 0.8;
+}
+
+.progress-records {
+  max-height: 400px;
+  overflow-y: auto;
+}
+
+.progress-record-card {
+  background: white;
+  border-radius: 12px;
+  padding: 15px;
+  margin-bottom: 10px;
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.1);
+  border-left: 4px solid #667eea;
+}
+
+.record-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 10px;
+}
+
+.record-date {
+  font-size: 16px;
+  font-weight: 600;
+  color: #2c3e50;
+  margin-bottom: 5px;
+}
+
+.record-time {
+  font-size: 14px;
+  color: #7f8c8d;
+}
+
+.status-badge {
+  padding: 6px 12px;
+  background: #667eea;
+  color: white;
+  border-radius: 20px;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.record-details {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 10px;
+}
+
+.record-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 14px;
+}
+
+.record-label {
+  color: #7f8c8d;
+  font-weight: 500;
+}
+
+.record-value {
+  color: #2c3e50;
   font-weight: 600;
 }
 
@@ -4028,6 +5463,28 @@ export default {
   background: white;
   border-radius: 12px;
   border: 1px solid #e0e0e0;
+  transition: all 0.3s ease;
+}
+
+.accuracy-score-item.clickable {
+  cursor: pointer;
+}
+
+.accuracy-score-item.clickable:hover {
+  background-color: rgba(102, 126, 234, 0.1);
+  transform: translateX(5px);
+  border-color: #667eea;
+}
+
+.accuracy-score-item .detail-hint {
+  font-size: 12px;
+  color: #667eea;
+  margin-left: 8px;
+  opacity: 0.7;
+}
+
+.accuracy-score-item.clickable:hover .detail-hint {
+  opacity: 1;
 }
 
 .accuracy-attempt {
@@ -4505,6 +5962,17 @@ export default {
   transform: translateY(-2px);
 }
 
+.retry-btn {
+  background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+  color: white;
+}
+
+.retry-btn:hover {
+  background: linear-gradient(135deg, #5568d3 0%, #653a8f 100%);
+  transform: translateY(-2px);
+  box-shadow: 0 6px 20px rgba(102, 126, 234, 0.4);
+}
+
 /* 响应式设计 */
 @media (max-width: 1024px) {
   .reader-content {
@@ -4550,6 +6018,17 @@ export default {
 }
 
 @media (max-width: 768px) {
+  .page-header {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 15px;
+  }
+
+  .header-stats {
+    width: 100%;
+    justify-content: space-around;
+  }
+
   .books-grid {
     grid-template-columns: repeat(auto-fill, minmax(120px, 1fr));
     gap: 20px;
@@ -4625,6 +6104,21 @@ export default {
   padding: 12px;
   background: #f5f5f5;
   border-radius: 8px;
+}
+
+.no-details-message {
+  padding: 20px;
+  text-align: center;
+  color: #7f8c8d;
+  background: #f8f9fa;
+  border-radius: 8px;
+  margin-bottom: 20px;
+}
+
+.no-details-message p {
+  margin: 0;
+  font-size: 14px;
+  line-height: 1.6;
 }
 
 .details-item.audio-playback {

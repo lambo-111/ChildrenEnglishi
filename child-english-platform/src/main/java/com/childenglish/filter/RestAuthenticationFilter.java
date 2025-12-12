@@ -126,7 +126,8 @@ public class RestAuthenticationFilter extends FormAuthenticationFilter {
                requestURI.startsWith("/parent/study-plan") ||
                requestURI.startsWith("/parent/study-plans") ||
                requestURI.startsWith("/child/study-plans") ||
-               requestURI.startsWith("/teacher/update-info");
+               requestURI.startsWith("/teacher/update-info") ||
+               requestURI.startsWith("/teacher/recommendation");
     }
 }
 

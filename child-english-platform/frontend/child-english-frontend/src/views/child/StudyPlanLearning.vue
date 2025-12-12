@@ -168,24 +168,52 @@
       <div class="teacher-card">
         <!-- 教师推送内容 -->
         <div class="teacher-content">
-          <div class="empty-state">
+          <div v-if="loadingRecommendations" class="loading-container">
+            <div class="loading-text">正在加载教师推送...</div>
+          </div>
+          <div v-else-if="teacherRecommendations.length === 0" class="empty-state">
             <div class="empty-icon">👩‍🏫</div>
-            <div class="empty-text">教师推送功能正在开发中...</div>
-            <div class="empty-hint">敬请期待！</div>
+            <div class="empty-text">暂无教师推送</div>
+            <div class="empty-hint">老师还没有给你发送推荐或指导内容</div>
           </div>
-        </div>
-        
-        <!-- 历史记录部分 -->
-        <div class="history-section">
-          <div class="history-header">
-            <span class="history-icon">📊</span>
-            <span class="history-title">历史记录</span>
-          </div>
-          <div class="history-content">
-            <div class="empty-state history-empty">
-              <div class="empty-icon">📭</div>
-              <div class="empty-text">暂无历史记录</div>
-              <div class="empty-hint">教师推送功能上线后，这里将显示历史推送记录</div>
+          <div v-else class="recommendations-list">
+            <div 
+              v-for="item in teacherRecommendations" 
+              :key="item.id" 
+              class="recommendation-item"
+              :class="{ 'unread': item.status === '0' }"
+            >
+              <div class="recommendation-header">
+                <div class="recommendation-type">
+                  <span v-if="item.type === 'recommendation'" class="type-badge recommendation">⭐ 每日推荐</span>
+                  <span v-else class="type-badge guidance">✍️ 个性化指导</span>
+                </div>
+                <div class="recommendation-time">{{ formatDateTime(item.createTime) }}</div>
+              </div>
+              <div 
+                class="recommendation-content" 
+                v-html="item.content"
+                @click="markAsRead(item.id)"
+              ></div>
+              <div v-if="item.resources" class="recommendation-resources">
+                <div 
+                  v-for="(resource, index) in parseResources(item.resources)" 
+                  :key="index"
+                  class="resource-item"
+                  @click="openResource(resource)"
+                  :title="'点击打开: ' + (resource.displayName || resource.fileName)"
+                >
+                  <span class="resource-icon">
+                    {{ resource.type === 'courseware' ? '📄' : resource.type === 'picturebook' ? '📚' : '🎵' }}
+                  </span>
+                  <span class="resource-name">{{ resource.displayName || resource.fileName }}</span>
+                  <span class="resource-size" v-if="resource.size">{{ formatFileSize(resource.size) }}</span>
+                </div>
+              </div>
+              <div class="recommendation-footer">
+                <span v-if="item.status === '0'" class="unread-badge">未读</span>
+                <span v-else class="read-badge">已读</span>
+              </div>
             </div>
           </div>
         </div>
@@ -291,8 +319,23 @@ export default {
       selectedPlan: null,
       planImages: {}, // 存储每个计划选择的图片 { planId: { file, preview } }
       completingPlanId: null, // 正在完成的计划ID
-      previewImageUrl: null // 预览图片URL
+      previewImageUrl: null, // 预览图片URL
+      teacherRecommendations: [], // 教师推送列表
+      loadingRecommendations: false // 加载教师推送状态
     };
+  },
+  watch: {
+    currentTab(newTab) {
+      if (newTab === 'teacher') {
+        this.loadTeacherRecommendations();
+      }
+    }
+  },
+  mounted() {
+    this.loadStudyPlans();
+    if (this.currentTab === 'teacher') {
+      this.loadTeacherRecommendations();
+    }
   },
   computed: {
     plansByStatus() {
@@ -447,6 +490,153 @@ export default {
     // 关闭图片预览
     closeImagePreview() {
       this.previewImageUrl = null;
+    },
+
+    // 加载教师推送内容
+    async loadTeacherRecommendations() {
+      this.loadingRecommendations = true;
+      try {
+        // 获取当前学生ID（从多个可能的来源获取）
+        let studentId = null;
+        
+        // 方式1: 从sessionStorage获取
+        const userStr = sessionStorage.getItem('user');
+        if (userStr) {
+          try {
+            const user = JSON.parse(userStr);
+            studentId = user.userId || user.id || user.user_id;
+            console.log('从sessionStorage获取用户信息:', user);
+          } catch (e) {
+            console.warn('解析sessionStorage用户信息失败:', e);
+          }
+        }
+        
+        // 方式2: 如果还没有，尝试从localStorage获取
+        if (!studentId) {
+          const localUserStr = localStorage.getItem('user');
+          if (localUserStr) {
+            try {
+              const localUser = JSON.parse(localUserStr);
+              studentId = localUser.userId || localUser.id || localUser.user_id;
+              console.log('从localStorage获取用户信息:', localUser);
+            } catch (e) {
+              console.warn('解析localStorage用户信息失败:', e);
+            }
+          }
+        }
+        
+        // 方式3: 如果还没有，尝试从API获取当前用户信息
+        if (!studentId) {
+          try {
+            const userInfoResponse = await childEnglishApi.getUserInfo();
+            if (userInfoResponse && userInfoResponse.code === 200 && userInfoResponse.data) {
+              const userInfo = userInfoResponse.data.user || userInfoResponse.data;
+              studentId = userInfo.userId || userInfo.id || userInfo.user_id;
+              console.log('从API获取用户信息:', userInfo);
+            }
+          } catch (e) {
+            console.warn('从API获取用户信息失败:', e);
+          }
+        }
+        
+        console.log('最终获取的学生ID:', studentId);
+        
+        if (!studentId) {
+          console.warn('无法获取学生ID，请检查登录状态');
+          this.teacherRecommendations = [];
+          return;
+        }
+
+        // 获取所有类型的推荐和指导（不传type参数）
+        const response = await childEnglishApi.getStudentRecommendations(studentId);
+        console.log('获取教师推送API响应:', response);
+        
+        if (response && response.code === 200 && response.data) {
+          console.log('教师推送数据:', response.data);
+          console.log('推送数量:', response.data.length);
+          
+          // 打印每个推送的类型，用于调试
+          if (response.data && response.data.length > 0) {
+            response.data.forEach((item, index) => {
+              console.log(`推送 ${index + 1}: id=${item.id}, type=${item.type}, studentId=${item.studentId}`);
+            });
+          }
+          
+          // 确保所有类型都被包含（包括recommendation和guidance）
+          this.teacherRecommendations = Array.isArray(response.data) ? response.data : [];
+        } else {
+          console.warn('获取教师推送失败，响应:', response);
+          this.teacherRecommendations = [];
+        }
+      } catch (error) {
+        console.error('获取教师推送失败:', error);
+        console.error('错误详情:', error.response || error.message);
+        this.teacherRecommendations = [];
+      } finally {
+        this.loadingRecommendations = false;
+      }
+    },
+
+    // 标记为已读
+    async markAsRead(id) {
+      try {
+        await childEnglishApi.markRecommendationAsRead(id);
+        // 更新本地状态
+        const item = this.teacherRecommendations.find(r => r.id === id);
+        if (item) {
+          item.status = '1';
+          item.readTime = new Date().toISOString();
+        }
+      } catch (error) {
+        console.error('标记已读失败:', error);
+      }
+    },
+
+    // 解析资源JSON
+    parseResources(resourcesJson) {
+      if (!resourcesJson) return [];
+      try {
+        return JSON.parse(resourcesJson);
+      } catch (e) {
+        console.error('解析资源失败:', e);
+        return [];
+      }
+    },
+
+    // 格式化日期时间
+    formatDateTime(dateTimeStr) {
+      if (!dateTimeStr) return '';
+      const date = new Date(dateTimeStr);
+      const year = date.getFullYear();
+      const month = String(date.getMonth() + 1).padStart(2, '0');
+      const day = String(date.getDate()).padStart(2, '0');
+      const hours = String(date.getHours()).padStart(2, '0');
+      const minutes = String(date.getMinutes()).padStart(2, '0');
+      return `${year}-${month}-${day} ${hours}:${minutes}`;
+    },
+
+    // 打开资源（下载或预览）
+    openResource(resource) {
+      if (!resource || !resource.fileName) {
+        console.warn('资源信息不完整:', resource);
+        return;
+      }
+
+      // 构建文件URL
+      const baseUrl = childEnglishApi.getCurrentServer() || 'http://localhost:8080';
+      const fileUrl = `${baseUrl}/file/download/${encodeURIComponent(resource.fileName)}`;
+
+      // 在新窗口打开或下载
+      window.open(fileUrl, '_blank');
+    },
+
+    // 格式化文件大小
+    formatFileSize(bytes) {
+      if (!bytes || bytes === 0) return '';
+      const k = 1024;
+      const sizes = ['B', 'KB', 'MB', 'GB'];
+      const i = Math.floor(Math.log(bytes) / Math.log(k));
+      return Math.round(bytes / Math.pow(k, i) * 100) / 100 + ' ' + sizes[i];
     },
     
     // 计算总学习天数
@@ -1256,6 +1446,181 @@ export default {
   }
 }
 
+/* 教师推送样式 */
+.teacher-container {
+  padding: 20px;
+}
+
+.teacher-card {
+  background: white;
+  border-radius: 15px;
+  padding: 30px;
+  box-shadow: 0 4px 20px rgba(0, 0, 0, 0.1);
+}
+
+.recommendations-list {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+}
+
+.recommendation-item {
+  background: #f8f9fa;
+  border-radius: 12px;
+  padding: 20px;
+  border-left: 4px solid #667eea;
+  transition: all 0.3s ease;
+}
+
+.recommendation-item.unread {
+  background: #fff5f5;
+  border-left-color: #e74c3c;
+  box-shadow: 0 2px 10px rgba(231, 76, 60, 0.1);
+}
+
+.recommendation-item:hover {
+  transform: translateX(5px);
+  box-shadow: 0 4px 15px rgba(0, 0, 0, 0.1);
+}
+
+.recommendation-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 15px;
+}
+
+.recommendation-type {
+  display: flex;
+  align-items: center;
+}
+
+.type-badge {
+  padding: 6px 12px;
+  border-radius: 6px;
+  font-size: 14px;
+  font-weight: 600;
+  color: white;
+}
+
+.type-badge.recommendation {
+  background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+}
+
+.type-badge.guidance {
+  background: linear-gradient(135deg, #f093fb 0%, #f5576c 100%);
+}
+
+.recommendation-time {
+  font-size: 12px;
+  color: #7f8c8d;
+}
+
+.recommendation-content {
+  margin-bottom: 15px;
+  line-height: 1.8;
+  color: #2c3e50;
+  word-break: break-word;
+}
+
+.recommendation-content :deep(img) {
+  max-width: 100%;
+  height: auto;
+  border-radius: 8px;
+  margin: 10px 0;
+}
+
+.recommendation-content :deep(a) {
+  color: #667eea;
+  text-decoration: none;
+}
+
+.recommendation-content :deep(a:hover) {
+  text-decoration: underline;
+}
+
+.recommendation-resources {
+  margin-top: 15px;
+  padding-top: 15px;
+  border-top: 1px solid #e0e0e0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.resource-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 12px;
+  background: white;
+  border-radius: 6px;
+  font-size: 14px;
+  color: #2c3e50;
+  cursor: pointer;
+  transition: all 0.3s ease;
+}
+
+.resource-item:hover {
+  background: #e9ecef;
+  transform: translateX(5px);
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.1);
+}
+
+.resource-icon {
+  font-size: 16px;
+}
+
+.resource-name {
+  flex: 1;
+  max-width: 200px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: #667eea;
+  text-decoration: underline;
+}
+
+.resource-size {
+  font-size: 12px;
+  color: #7f8c8d;
+  margin-left: auto;
+}
+
+.recommendation-footer {
+  margin-top: 15px;
+  display: flex;
+  justify-content: flex-end;
+}
+
+.unread-badge {
+  padding: 4px 10px;
+  background: #e74c3c;
+  color: white;
+  border-radius: 12px;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.read-badge {
+  padding: 4px 10px;
+  background: #27ae60;
+  color: white;
+  border-radius: 12px;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.loading-container {
+  text-align: center;
+  padding: 60px 20px;
+}
+
+.loading-text {
+  font-size: 16px;
+  color: #7f8c8d;
+}
+
 @media (max-width: 768px) {
   .plans-grid {
     grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
@@ -1264,6 +1629,16 @@ export default {
   
   .plan-detail-modal {
     width: 95%;
+  }
+
+  .recommendation-header {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 10px;
+  }
+
+  .recommendation-resources {
+    flex-direction: column;
   }
 }
 </style>

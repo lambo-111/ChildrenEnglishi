@@ -21,11 +21,14 @@
       <!-- 孩子选择器 -->
       <div class="child-selector">
         <label>选择孩子：</label>
-        <select v-model="selectedChildId" @change="loadChildProgress" class="child-select">
+        <select v-model="selectedChildId" @change="loadChildProgress" class="child-select" :disabled="children.length === 0">
+          <option v-if="children.length === 0" value="">暂无关联的孩子</option>
           <option v-for="child in children" :key="child.id" :value="child.id">
             {{ child.name }} ({{ child.age }}岁)
           </option>
         </select>
+        <span v-if="children.length === 0" class="no-children-hint">（请先关联孩子）</span>
+        <span v-else class="children-count">（共{{ children.length }}个孩子）</span>
       </div>
 
       <!-- 总体统计卡片 -->
@@ -180,7 +183,7 @@
             <div class="module-stats">
               <div class="module-stat">
                 <span class="stat-label">通关关卡</span>
-                <span class="stat-value">{{ moduleStats?.game ? `${moduleStats.game.completed}/${moduleStats.game.total}` : '0/10' }}</span>
+                <span class="stat-value">{{ moduleStats?.game ? `${moduleStats.game.completed}/${moduleStats.game.total}` : '0/75' }}</span>
               </div>
               <div class="module-stat">
                 <span class="stat-label">获得星星</span>
@@ -248,20 +251,17 @@ export default {
   name: 'ChildProgress',
   data() {
     return {
-      selectedChildId: 1,
-      children: [
-        { id: 1, name: '小明', age: 6 },
-        { id: 2, name: '小红', age: 5 }
-      ],
+      selectedChildId: null,
+      children: [],
       statistics: {
-        totalDays: 45,
-        daysThisWeek: 5,
-        completedCourses: 28,
-        coursesThisWeek: 3,
-        totalTime: 3600, // 分钟
-        timeThisWeek: 180,
-        totalStars: 156,
-        starsThisWeek: 12
+        totalDays: 0,
+        daysThisWeek: 0,
+        completedCourses: 0,
+        coursesThisWeek: 0,
+        totalTime: 0, // 分钟
+        timeThisWeek: 0,
+        totalStars: 0,
+        starsThisWeek: 0
       },
       selectedChartDate: '', // 选择的日期，用于显示该日期所在周的数据
       chartData: [],
@@ -280,14 +280,84 @@ export default {
     };
   },
   async mounted() {
+    // 加载孩子列表
+    await this.loadChildren();
     // 设置默认日期为今天
     const today = new Date();
     this.selectedChartDate = this.formatDateForInput(today);
-    await this.loadChildProgress();
-    this.updateChartData();
+    // 如果有选中的孩子，加载学习进度
+    if (this.selectedChildId) {
+      await this.loadChildProgress();
+      this.updateChartData();
+    }
   },
   methods: {
+    // 加载孩子列表
+    async loadChildren() {
+      try {
+        console.log('开始加载孩子列表...');
+        const response = await childEnglishApi.getParentChildren();
+        console.log('获取孩子列表响应:', response);
+        
+        if (response && response.code === 200) {
+          if (response.data && Array.isArray(response.data)) {
+            // 确保数据格式正确，包含id、name、age字段
+            this.children = response.data.map(child => ({
+              id: child.id,
+              name: child.name || child.nickname || '',
+              age: child.age || 0,
+              username: child.username || '',
+              nickname: child.nickname || child.name || ''
+            }));
+            console.log('孩子列表加载成功，共', this.children.length, '个孩子:', this.children);
+            
+            // 如果有孩子，默认选择第一个
+            if (this.children.length > 0 && !this.selectedChildId) {
+              this.selectedChildId = this.children[0].id;
+              console.log('默认选择第一个孩子:', this.selectedChildId);
+            } else if (this.children.length === 0) {
+              console.warn('没有找到关联的孩子，请先关联孩子');
+              this.selectedChildId = null;
+            }
+          } else {
+            console.warn('响应数据格式不正确:', response.data);
+            this.children = [];
+            this.selectedChildId = null;
+          }
+        } else {
+          console.error('获取孩子列表失败:', response?.message || '未知错误');
+          this.children = [];
+          this.selectedChildId = null;
+          // 如果是认证错误，不显示alert（可能token过期，会由全局错误处理）
+          if (response && response.message && !response.message.includes('登录')) {
+            alert('获取孩子列表失败：' + response.message);
+          }
+        }
+      } catch (error) {
+        console.error('获取孩子列表异常:', error);
+        this.children = [];
+        this.selectedChildId = null;
+      }
+    },
+    
     async loadChildProgress() {
+      if (!this.selectedChildId) {
+        console.warn('未选择孩子，无法加载学习进度');
+        // 清空统计数据
+        this.statistics = {
+          totalDays: 0,
+          daysThisWeek: 0,
+          completedCourses: 0,
+          coursesThisWeek: 0,
+          totalTime: 0,
+          timeThisWeek: 0,
+          totalStars: 0,
+          starsThisWeek: 0
+        };
+        this.chartData = [];
+        return;
+      }
+      
       try {
         // TODO: 对接真实API
         // 计算统计数据，与 ProgressDetail.vue 保持一致
@@ -298,14 +368,34 @@ export default {
         this.loadRecentRecords();
         // 加载最近获得成就
         this.loadRecentAchievements();
+        // 更新图表数据
+        this.updateChartData();
       } catch (error) {
         console.error('加载学习进度失败:', error);
       }
     },
     
     calculateStatistics() {
-      // 计算总学习天数（所有月份）
+      // 计算统计数据（与学生端逻辑保持一致）
+      if (!this.selectedChildId) {
+        this.statistics = {
+          totalDays: 0,
+          daysThisWeek: 0,
+          completedCourses: 0,
+          coursesThisWeek: 0,
+          totalTime: 0,
+          timeThisWeek: 0,
+          totalStars: 0,
+          starsThisWeek: 0
+        };
+        return;
+      }
+      
+      // 获取所有记录和学习日期
+      const allRecords = this.getAllRecords();
       const allLearningDates = this.getAllLearningDates();
+      
+      // 计算总学习天数（去重）
       const uniqueDays = new Set(allLearningDates);
       this.statistics.totalDays = uniqueDays.size;
       
@@ -314,14 +404,13 @@ export default {
       this.statistics.daysThisWeek = thisWeekDays;
       
       // 计算完成课程数（所有模块的记录数）
-      const allRecords = this.getAllRecords();
       this.statistics.completedCourses = allRecords.length;
       
       // 计算本周完成课程数
       const thisWeekRecords = this.getThisWeekRecords();
       this.statistics.coursesThisWeek = thisWeekRecords.length;
       
-      // 计算总学习时长（所有记录的时长总和）
+      // 计算总学习时长（所有记录的时长总和，单位：分钟）
       let totalTime = 0;
       allRecords.forEach(record => {
         if (record.duration) {
@@ -339,16 +428,37 @@ export default {
       });
       this.statistics.timeThisWeek = timeThisWeek;
       
-      // 计算总星星数
-      let totalStars = 0;
-      allRecords.forEach(record => {
-        if (record.stars) {
-          totalStars += record.stars;
-        }
-      });
-      this.statistics.totalStars = totalStars;
+      // 计算总星星数（三个模块的星星数总和，与学生端逻辑一致）
+      let listeningStars = 0;
+      let readingStars = 0;
+      let gameStars = 0;
       
-      // 计算本周获得星星数
+      // 1. 磨耳朵听力的星星数
+      const listeningProgress = JSON.parse(localStorage.getItem('listening_stars_progress') || '{}');
+      listeningStars = listeningProgress.totalStars || 0;
+      
+      // 2. 绘本阅读的星星数
+      const readingProgress = JSON.parse(localStorage.getItem('reading_stars_progress') || '{}');
+      readingStars = readingProgress.totalStars || 0;
+      
+      // 3. 单词游戏的星星数（从三个难度中累加）
+      const difficulties = ['easy', 'medium', 'hard'];
+      difficulties.forEach(difficulty => {
+        const key = `game_progress_${difficulty}`;
+        const progress = JSON.parse(localStorage.getItem(key) || '{}');
+        Object.keys(progress).forEach(levelKey => {
+          if (levelKey.startsWith('level_')) {
+            const levelData = progress[levelKey];
+            if (levelData && levelData.totalStars !== undefined) {
+              gameStars += levelData.totalStars;
+            }
+          }
+        });
+      });
+      
+      this.statistics.totalStars = listeningStars + readingStars + gameStars;
+      
+      // 计算本周获得星星数（从记录中计算）
       let starsThisWeek = 0;
       thisWeekRecords.forEach(record => {
         if (record.stars) {
@@ -359,84 +469,228 @@ export default {
     },
     
     getAllLearningDates() {
-      // 获取所有学习日期，与 ProgressDetail.vue 保持一致
-      return [
-        '2024-11-01', '2024-11-02', '2024-11-03', '2024-11-04', '2024-11-05',
-        '2024-11-06', '2024-11-07', '2024-11-08', '2024-11-09', '2024-11-10',
-        '2024-11-11', '2024-11-12', '2024-11-13', '2024-11-14', '2024-11-15',
-        '2024-11-16', '2024-11-17', '2024-11-18', '2024-11-19', '2024-11-20',
-        '2024-11-21', '2024-11-22', '2024-11-23', '2024-11-24',
-        '2024-12-01', '2024-12-02', '2024-12-03', '2024-12-04', '2024-12-05',
-        '2024-12-06', '2024-12-07', '2024-12-08', '2024-12-09', '2024-12-10',
-        '2024-12-11', '2024-12-12', '2024-12-13', '2024-12-14', '2024-12-15',
-        '2024-12-16', '2024-12-17', '2024-12-18', '2024-12-19', '2024-12-20',
-        '2025-11-01', '2025-11-02', '2025-11-03', '2025-11-04', '2025-11-05',
-        '2025-11-06', '2025-11-07', '2025-11-08', '2025-11-09', '2025-11-10',
-        '2025-12-01', '2025-12-02', '2025-12-03', '2025-12-04', '2025-12-05',
-        '2025-12-06', '2025-12-07', '2025-12-08', '2025-12-09', '2025-12-10',
-        '2025-12-11', '2025-12-12', '2025-12-13', '2025-12-14', '2025-12-15',
-        '2025-12-16', '2025-12-17', '2025-12-18', '2025-12-19', '2025-12-20'
-      ];
+      // 从localStorage获取所有学习日期（与学生端逻辑保持一致）
+      const dates = [];
+      
+      if (!this.selectedChildId) {
+        return [];
+      }
+      
+      try {
+        // 从听力学习记录的history中获取日期
+        const listeningProgress = JSON.parse(localStorage.getItem('listening_stars_progress') || '{}');
+        if (listeningProgress.history && Array.isArray(listeningProgress.history)) {
+          listeningProgress.history.forEach(record => {
+            if (record && record.date) {
+              try {
+                const dateObj = new Date(record.date);
+                if (!isNaN(dateObj.getTime())) {
+                  dates.push(dateObj.toDateString());
+                }
+              } catch (e) {
+                console.warn('无效的听力记录日期:', record.date);
+              }
+            }
+          });
+        }
+        
+        // 从阅读记录中获取日期
+        const readingRecords = JSON.parse(localStorage.getItem('reading_records') || '[]');
+        if (Array.isArray(readingRecords)) {
+          readingRecords.forEach(record => {
+            if (record && record.readDate) {
+              try {
+                const dateObj = new Date(record.readDate);
+                if (!isNaN(dateObj.getTime())) {
+                  dates.push(dateObj.toDateString());
+                }
+              } catch (e) {
+                console.warn('无效的阅读记录日期:', record.readDate);
+              }
+            }
+          });
+        }
+        
+        // 从阅读进度记录的history中获取日期
+        const readingProgress = JSON.parse(localStorage.getItem('reading_stars_progress') || '{}');
+        if (readingProgress.history && Array.isArray(readingProgress.history)) {
+          readingProgress.history.forEach(record => {
+            if (record && record.date) {
+              try {
+                const dateObj = new Date(record.date);
+                if (!isNaN(dateObj.getTime())) {
+                  dates.push(dateObj.toDateString());
+                }
+              } catch (e) {
+                console.warn('无效的阅读进度记录日期:', record.date);
+              }
+            }
+          });
+        }
+        
+        // 从游戏记录中获取日期（使用completeTime字段）
+        const difficulties = ['easy', 'medium', 'hard'];
+        difficulties.forEach(difficulty => {
+          const key = `game_progress_${difficulty}`;
+          const progress = JSON.parse(localStorage.getItem(key) || '{}');
+          Object.keys(progress).forEach(levelKey => {
+            if (levelKey.startsWith('level_')) {
+              const levelData = progress[levelKey];
+              if (levelData && levelData.completeTime) {
+                try {
+                  const dateObj = new Date(levelData.completeTime);
+                  if (!isNaN(dateObj.getTime())) {
+                    dates.push(dateObj.toDateString());
+                  }
+                } catch (e) {
+                  console.warn('无效的游戏记录日期:', levelData.completeTime);
+                }
+              }
+            }
+          });
+        });
+      } catch (error) {
+        console.error('获取学习日期失败:', error);
+      }
+      
+      return dates;
     },
     
     getAllRecords() {
-      // 获取所有学习记录，与 ProgressDetail.vue 和 ModuleDetail.vue 保持一致
-      // 这里需要整合所有模块的记录
-      const listeningRecords = [
-        { id: 1, title: '儿童英语儿歌合集', date: '2025-11-01', duration: 45, stars: 2 },
-        { id: 2, title: '基础单词发音练习', date: '2025-11-04', duration: 30, stars: 2 },
-        { id: 3, title: '日常对话听力训练', date: '2025-11-06', duration: 40, stars: 2 },
-        { id: 4, title: '英文故事 - 小红帽', date: '2025-11-09', duration: 50, stars: 3 },
-        { id: 5, title: '英文儿歌 - ABC Song', date: '2025-11-12', duration: 25, stars: 2 },
-        { id: 6, title: '儿童英语儿歌合集', date: '2025-12-01', duration: 45, stars: 2 },
-        { id: 7, title: '基础单词发音练习', date: '2025-12-04', duration: 30, stars: 2 },
-        { id: 8, title: '日常对话听力训练', date: '2025-12-06', duration: 40, stars: 2 },
-        { id: 9, title: '英文故事 - 小红帽', date: '2025-12-09', duration: 50, stars: 3 }
-      ];
-      const readingRecords = [
-        { id: 1, title: '绘本 - 小王子', date: '2025-11-02', time: '10:20', duration: 30, stars: 3, module: 'reading' },
-        { id: 2, title: '绘本 - 三只小猪', date: '2025-11-05', time: '14:00', duration: 35, stars: 3, module: 'reading' },
-        { id: 3, title: '绘本 - 白雪公主', date: '2025-11-07', time: '16:00', duration: 45, stars: 2, module: 'reading' },
-        { id: 4, title: '绘本 - 灰姑娘', date: '2025-11-10', time: '11:00', duration: 40, stars: 3, module: 'reading' },
-        { id: 5, title: '绘本 - 小王子', date: '2025-12-02', time: '10:20', duration: 30, stars: 3, module: 'reading' },
-        { id: 6, title: '绘本 - 三只小猪', date: '2025-12-05', time: '14:00', duration: 35, stars: 3, module: 'reading' },
-        { id: 7, title: '绘本 - 白雪公主', date: '2025-12-07', time: '16:00', duration: 45, stars: 2, module: 'reading' },
-        { id: 8, title: '绘本 - 灰姑娘', date: '2025-12-10', time: '11:00', duration: 40, stars: 3, module: 'reading' }
-      ];
-      const gameRecords = [
-        { id: 1, title: '单词游戏 - 第1关', date: '2025-11-03', time: '09:30', duration: 20, stars: 5, module: 'game' },
-        { id: 2, title: '单词游戏 - 第2关', date: '2025-11-08', time: '10:00', duration: 25, stars: 5, module: 'game' },
-        { id: 3, title: '单词游戏 - 第3关', date: '2025-11-11', time: '14:30', duration: 30, stars: 5, module: 'game' },
-        { id: 4, title: '单词游戏 - 第4关', date: '2025-11-13', time: '15:00', duration: 20, stars: 5, module: 'game' },
-        { id: 5, title: '单词游戏 - 第1关', date: '2025-12-03', time: '09:30', duration: 20, stars: 5, module: 'game' },
-        { id: 6, title: '单词游戏 - 第2关', date: '2025-12-08', time: '10:00', duration: 25, stars: 5, module: 'game' },
-        { id: 7, title: '单词游戏 - 第3关', date: '2025-12-11', time: '14:30', duration: 30, stars: 5, module: 'game' },
-        { id: 8, title: '单词游戏 - 第4关', date: '2025-12-13', time: '15:00', duration: 20, stars: 5, module: 'game' }
-      ];
-      return [...listeningRecords, ...readingRecords, ...gameRecords];
+      // 从localStorage获取所有真实学习记录（与学生端逻辑保持一致）
+      const records = [];
+      
+      if (!this.selectedChildId) {
+        return [];
+      }
+      
+      try {
+        // 从阅读记录中获取
+        const readingRecords = JSON.parse(localStorage.getItem('reading_records') || '[]');
+        if (Array.isArray(readingRecords)) {
+          readingRecords.forEach(record => {
+            if (record && record.details && record.details.length > 0) {
+              record.details.forEach(detail => {
+                if (record.readDate) {
+                  try {
+                    const recordDate = new Date(record.readDate);
+                    if (!isNaN(recordDate.getTime())) {
+                      records.push({
+                        date: recordDate.toDateString(),
+                        duration: 10, // 假设每次阅读10分钟
+                        type: 'reading',
+                        stars: 1 // 每条记录1颗星
+                      });
+                    }
+                  } catch (e) {
+                    console.warn('无效的阅读记录日期:', record.readDate);
+                  }
+                }
+              });
+            }
+          });
+        }
+        
+        // 从听力记录中获取（从history中获取）
+        const listeningProgress = JSON.parse(localStorage.getItem('listening_stars_progress') || '{}');
+        if (listeningProgress.history && Array.isArray(listeningProgress.history)) {
+          listeningProgress.history.forEach(historyRecord => {
+            if (historyRecord && historyRecord.date) {
+              try {
+                const recordDate = new Date(historyRecord.date);
+                if (!isNaN(recordDate.getTime())) {
+                  records.push({
+                    date: recordDate.toDateString(),
+                    duration: historyRecord.listeningTime || 0, // 已经是分钟
+                    type: 'listening',
+                    stars: historyRecord.stars || 0
+                  });
+                }
+              } catch (e) {
+                console.warn('无效的听力记录日期:', historyRecord.date);
+              }
+            }
+          });
+        }
+        
+        // 从阅读进度记录中获取（从history中获取）
+        const readingProgress = JSON.parse(localStorage.getItem('reading_stars_progress') || '{}');
+        if (readingProgress.history && Array.isArray(readingProgress.history)) {
+          readingProgress.history.forEach(historyRecord => {
+            if (historyRecord && historyRecord.date) {
+              try {
+                const recordDate = new Date(historyRecord.date);
+                if (!isNaN(recordDate.getTime())) {
+                  const dateStr = recordDate.toDateString();
+                  // 检查是否已有该日期的记录（避免重复）
+                  const existingRecord = records.find(r => r.date === dateStr && r.type === 'reading');
+                  if (!existingRecord) {
+                    records.push({
+                      date: dateStr,
+                      duration: historyRecord.readingTime || 0, // 已经是分钟
+                      type: 'reading',
+                      stars: historyRecord.stars || 0
+                    });
+                  }
+                }
+              } catch (e) {
+                console.warn('无效的阅读进度记录日期:', historyRecord.date);
+              }
+            }
+          });
+        }
+      } catch (error) {
+        console.error('获取学习记录失败:', error);
+      }
+      
+      // 转换为家长端需要的格式
+      return records.map((record, index) => {
+        // 将toDateString()格式转换为YYYY-MM-DD格式用于显示
+        let dateStr = '';
+        try {
+          const date = new Date(record.date);
+          if (!isNaN(date.getTime())) {
+            dateStr = this.formatDateForInput(date);
+          }
+        } catch (e) {
+          dateStr = record.date;
+        }
+        
+        return {
+          id: `${record.type}_${index}`,
+          title: record.type === 'listening' ? '磨耳朵听力' : record.type === 'reading' ? '绘本阅读' : '单词游戏',
+          date: dateStr,
+          duration: record.duration || 0,
+          stars: record.stars || 0,
+          module: record.type === 'listening' ? 'listening' : record.type === 'reading' ? 'reading' : 'game'
+        };
+      });
     },
     
     getThisWeekLearningDays() {
-      // 计算本周学习天数，基于实际学习记录
+      // 计算本周学习天数，基于实际学习记录（与学生端逻辑一致）
       const today = new Date();
+      const dayOfWeek = today.getDay();
       const startOfWeek = new Date(today);
-      startOfWeek.setDate(today.getDate() - today.getDay() + 1); // 周一
+      startOfWeek.setDate(today.getDate() - dayOfWeek); // 周日
       startOfWeek.setHours(0, 0, 0, 0);
       
       const endOfWeek = new Date(startOfWeek);
-      endOfWeek.setDate(startOfWeek.getDate() + 6); // 周日
+      endOfWeek.setDate(startOfWeek.getDate() + 6); // 周六
       endOfWeek.setHours(23, 59, 59, 999);
       
-      // 从实际学习记录中获取本周的日期
-      const allRecords = this.getAllRecords();
+      // 从实际学习日期中获取本周的日期
+      const allLearningDates = this.getAllLearningDates();
       const weekDates = new Set();
       
-      allRecords.forEach(record => {
-        if (record.date) {
-          const recordDate = new Date(record.date);
-          if (recordDate >= startOfWeek && recordDate <= endOfWeek) {
-            weekDates.add(record.date);
+      allLearningDates.forEach(dateStr => {
+        try {
+          const recordDate = new Date(dateStr);
+          if (!isNaN(recordDate.getTime()) && recordDate >= startOfWeek && recordDate <= endOfWeek) {
+            weekDates.add(dateStr);
           }
+        } catch (e) {
+          // 忽略无效日期
         }
       });
       
@@ -444,20 +698,27 @@ export default {
     },
     
     getThisWeekRecords() {
-      // 获取本周的学习记录
+      // 获取本周的学习记录（与学生端逻辑一致）
       const today = new Date();
+      const dayOfWeek = today.getDay();
       const startOfWeek = new Date(today);
-      startOfWeek.setDate(today.getDate() - today.getDay() + 1); // 周一
+      startOfWeek.setDate(today.getDate() - dayOfWeek); // 周日
       startOfWeek.setHours(0, 0, 0, 0);
       
       const endOfWeek = new Date(startOfWeek);
-      endOfWeek.setDate(startOfWeek.getDate() + 6); // 周日
+      endOfWeek.setDate(startOfWeek.getDate() + 6); // 周六
       endOfWeek.setHours(23, 59, 59, 999);
       
       const allRecords = this.getAllRecords();
       return allRecords.filter(record => {
-        const recordDate = new Date(record.date);
-        return recordDate >= startOfWeek && recordDate <= endOfWeek;
+        if (!record || !record.date) return false;
+        try {
+          const recordDate = new Date(record.date);
+          if (isNaN(recordDate.getTime())) return false;
+          return recordDate >= startOfWeek && recordDate <= endOfWeek;
+        } catch (e) {
+          return false;
+        }
       });
     },
     
@@ -470,10 +731,26 @@ export default {
     
     // 获取指定日期所在周的开始日期（周一）和结束日期（周日）
     getWeekRange(selectedDate) {
-      const startDate = new Date(selectedDate);
-      // 从选择的日期开始，往后推6天，共7天
+      const date = new Date(selectedDate);
+      const dayOfWeek = date.getDay(); // 0=周日, 1=周一, ..., 6=周六
+      
+      // 计算到本周周一需要往前推的天数
+      // 如果今天是周日(0)，往前推6天到周一
+      // 如果今天是周一(1)，往前推0天
+      // 如果今天是周二(2)，往前推1天
+      // ...
+      // 如果今天是周六(6)，往前推5天
+      const daysToMonday = dayOfWeek === 0 ? 6 : dayOfWeek - 1;
+      
+      // 计算本周周一
+      const startDate = new Date(date);
+      startDate.setDate(date.getDate() - daysToMonday);
+      startDate.setHours(0, 0, 0, 0);
+      
+      // 计算本周周日（周一+6天）
       const endDate = new Date(startDate);
       endDate.setDate(startDate.getDate() + 6);
+      endDate.setHours(23, 59, 59, 999);
       
       return { startDate, endDate };
     },
@@ -720,45 +997,138 @@ export default {
     },
     
     calculateModuleProgress() {
-      // 计算各模块的进度，基于实际学习数据
-      const allRecords = this.getAllRecords();
+      // 计算各模块的进度，基于真实学习数据（与学生端逻辑一致）
+      if (!this.selectedChildId) {
+        this.moduleProgress = { listening: 0, reading: 0, game: 0 };
+        this.moduleStats = {
+          listening: { completed: 0, total: 20, thisWeek: 0 },
+          reading: { completed: 0, total: 15, thisWeek: 0 },
+          game: { completed: 0, total: 75, stars: 0 }
+        };
+        return;
+      }
       
-      // 磨耳朵听力
-      const listeningRecords = allRecords.filter(r => r.module === 'listening' || r.title.includes('听力') || r.title.includes('儿歌') || r.title.includes('故事'));
-      const listeningTotal = 20; // 假设总课程数为20
-      const listeningCompleted = listeningRecords.length;
-      const listeningProgress = Math.round((listeningCompleted / listeningTotal) * 100);
+      // 计算本周时间范围（周一到周日）
+      const today = new Date();
+      const dayOfWeek = today.getDay();
+      const daysToMonday = dayOfWeek === 0 ? 6 : dayOfWeek - 1;
+      const weekStart = new Date(today);
+      weekStart.setDate(today.getDate() - daysToMonday);
+      weekStart.setHours(0, 0, 0, 0);
+      const weekEnd = new Date(weekStart);
+      weekEnd.setDate(weekStart.getDate() + 6);
+      weekEnd.setHours(23, 59, 59, 999);
       
-      // 绘本阅读
-      const readingRecords = allRecords.filter(r => r.module === 'reading' || r.title.includes('绘本') || r.title.includes('小王子') || r.title.includes('三只小猪'));
-      const readingTotal = 15; // 假设总绘本数为15
-      const readingCompleted = readingRecords.length;
-      const readingProgress = Math.round((readingCompleted / readingTotal) * 100);
+      // 1. 磨耳朵听力
+      const listeningProgress = JSON.parse(localStorage.getItem('listening_stars_progress') || '{}');
+      let listeningCompleted = 0; // 完成课程数（有星星的记录数）
+      let listeningThisWeek = 0; // 本周学习次数
       
-      // 单词游戏
-      const gameRecords = allRecords.filter(r => r.module === 'game' || r.title.includes('单词游戏') || r.title.includes('第'));
-      const gameTotal = 10; // 假设总关卡数为10
-      const gameCompleted = gameRecords.length;
-      const gameProgress = Math.round((gameCompleted / gameTotal) * 100);
+      if (listeningProgress.history && Array.isArray(listeningProgress.history)) {
+        listeningProgress.history.forEach(record => {
+          if (record && record.stars && record.stars > 0) {
+            listeningCompleted++; // 有星星表示有学习内容
+          }
+          // 计算本周学习次数
+          if (record && record.date) {
+            try {
+              const recordDate = new Date(record.date);
+              if (!isNaN(recordDate.getTime()) && recordDate >= weekStart && recordDate <= weekEnd) {
+                listeningThisWeek++;
+              }
+            } catch (e) {
+              // 忽略无效日期
+            }
+          }
+        });
+      }
+      // 兼容今天的数据
+      const todayDateString = new Date().toDateString();
+      if (listeningProgress.date === todayDateString && listeningProgress.dailyStars > 0) {
+        // 检查今天是否在本周范围内
+        if (today >= weekStart && today <= weekEnd) {
+          // 检查history中是否已有今天的记录
+          const todayInHistory = listeningProgress.history && 
+            listeningProgress.history.some(r => {
+              try {
+                return r.date && new Date(r.date).toDateString() === todayDateString;
+              } catch (e) {
+                return false;
+              }
+            });
+          if (!todayInHistory) {
+            listeningThisWeek++;
+            if (listeningProgress.dailyStars > 0) {
+              listeningCompleted++;
+            }
+          }
+        }
+      }
       
-      // 计算本周数据
-      const thisWeekRecords = this.getThisWeekRecords();
-      const thisWeekListening = thisWeekRecords.filter(r => r.module === 'listening' || r.title.includes('听力') || r.title.includes('儿歌') || r.title.includes('故事')).length;
-      const thisWeekReading = thisWeekRecords.filter(r => r.module === 'reading' || r.title.includes('绘本') || r.title.includes('小王子') || r.title.includes('三只小猪')).length;
-      const thisWeekGame = thisWeekRecords.filter(r => r.module === 'game' || r.title.includes('单词游戏') || r.title.includes('第')).length;
+      const listeningTotal = 20; // 总课程数
+      const listeningProgressPercent = Math.min(Math.round((listeningCompleted / listeningTotal) * 100), 100);
       
-      // 计算单词游戏的星星数
-      let gameStars = 0;
-      gameRecords.forEach(record => {
-        if (record.stars) {
-          gameStars += record.stars;
+      // 2. 绘本阅读
+      const readingRecords = JSON.parse(localStorage.getItem('reading_records') || '[]');
+      const completedBookIds = new Set(); // 已读绘本ID（去重）
+      let readingThisWeek = 0; // 本周阅读本数
+      const thisWeekBookIds = new Set(); // 本周阅读的绘本ID（去重）
+      
+      readingRecords.forEach(record => {
+        if (record && record.bookId) {
+          completedBookIds.add(record.bookId);
+          
+          // 计算本周阅读本数
+          if (record.readDate) {
+            try {
+              const recordDate = new Date(record.readDate);
+              if (!isNaN(recordDate.getTime()) && recordDate >= weekStart && recordDate <= weekEnd) {
+                thisWeekBookIds.add(record.bookId);
+              }
+            } catch (e) {
+              // 忽略无效日期
+            }
+          }
         }
       });
       
+      readingThisWeek = thisWeekBookIds.size;
+      const readingTotal = 15; // 总绘本数
+      const readingCompleted = completedBookIds.size;
+      const readingProgressPercent = Math.min(Math.round((readingCompleted / readingTotal) * 100), 100);
+      
+      // 3. 单词游戏
+      const difficulties = ['easy', 'medium', 'hard'];
+      let gameCompleted = 0; // 通关关卡数
+      let gameStars = 0; // 获得星星数
+      
+      difficulties.forEach(difficulty => {
+        const key = `game_progress_${difficulty}`;
+        const progress = JSON.parse(localStorage.getItem(key) || '{}');
+        
+        // 累加完成关卡数
+        if (progress.completedCount) {
+          gameCompleted += progress.completedCount;
+        }
+        
+        // 累加星星数
+        Object.keys(progress).forEach(levelKey => {
+          if (levelKey.startsWith('level_')) {
+            const levelData = progress[levelKey];
+            if (levelData && levelData.totalStars !== undefined) {
+              gameStars += levelData.totalStars;
+            }
+          }
+        });
+      });
+      
+      const gameTotal = 75; // 总关卡数（easy 20关 + medium 25关 + hard 30关 = 75关）
+      const gameProgressPercent = Math.min(Math.round((gameCompleted / gameTotal) * 100), 100);
+      
       this.moduleProgress = {
-        listening: listeningProgress,
-        reading: readingProgress,
-        game: gameProgress
+        listening: listeningProgressPercent,
+        reading: readingProgressPercent,
+        game: gameProgressPercent
       };
       
       // 更新模块统计信息
@@ -766,12 +1136,12 @@ export default {
         listening: {
           completed: listeningCompleted,
           total: listeningTotal,
-          thisWeek: thisWeekListening
+          thisWeek: listeningThisWeek
         },
         reading: {
           completed: readingCompleted,
           total: readingTotal,
-          thisWeek: thisWeekReading
+          thisWeek: readingThisWeek
         },
         game: {
           completed: gameCompleted,
@@ -782,54 +1152,67 @@ export default {
     },
     
     loadRecentRecords() {
-      // 加载最近的学习记录（最近5条）
+      // 从真实数据加载最近的学习记录（最近5条）
+      if (!this.selectedChildId) {
+        this.recentRecords = [];
+        return;
+      }
+      
       const allRecords = this.getAllRecords();
       
       // 按日期排序，最新的在前
       const sortedRecords = allRecords.sort((a, b) => {
-        const dateA = new Date(a.date);
-        const dateB = new Date(b.date);
-        return dateB - dateA;
+        try {
+          const dateA = new Date(a.date);
+          const dateB = new Date(b.date);
+          return dateB - dateA;
+        } catch (e) {
+          return 0;
+        }
       });
       
       // 只取最近5条
       const recent = sortedRecords.slice(0, 5).map(record => {
         // 格式化日期显示
-        const recordDate = new Date(record.date);
-        const today = new Date();
-        today.setHours(0, 0, 0, 0);
-        const yesterday = new Date(today);
-        yesterday.setDate(today.getDate() - 1);
-        
         let dateStr = '';
-        if (recordDate >= today) {
-          dateStr = '今天';
-        } else if (recordDate >= yesterday) {
-          dateStr = '昨天';
-        } else {
-          dateStr = `${recordDate.getMonth() + 1}-${recordDate.getDate()}`;
+        try {
+          const recordDate = new Date(record.date);
+          const today = new Date();
+          today.setHours(0, 0, 0, 0);
+          const yesterday = new Date(today);
+          yesterday.setDate(today.getDate() - 1);
+          
+          if (recordDate >= today) {
+            dateStr = '今天';
+          } else if (recordDate >= yesterday) {
+            dateStr = '昨天';
+          } else {
+            dateStr = `${recordDate.getMonth() + 1}-${recordDate.getDate()}`;
+          }
+        } catch (e) {
+          dateStr = record.date || '';
         }
         
         // 确定模块图标和描述
         let icon = '📚';
-        let description = record.title;
-        if (record.module === 'listening' || record.title.includes('听力') || record.title.includes('儿歌') || record.title.includes('故事')) {
+        let description = record.title || '学习记录';
+        if (record.module === 'listening') {
           icon = '👂';
-          description = record.title;
-        } else if (record.module === 'reading' || record.title.includes('绘本')) {
+          description = record.title || '磨耳朵听力';
+        } else if (record.module === 'reading') {
           icon = '📚';
-          description = record.title;
-        } else if (record.module === 'game' || record.title.includes('单词游戏') || record.title.includes('第')) {
+          description = record.title || '绘本阅读';
+        } else if (record.module === 'game') {
           icon = '🎮';
-          description = record.title;
+          description = record.title || '单词游戏';
         }
         
         return {
           id: record.id,
           icon: icon,
-          title: record.title,
+          title: record.title || description,
           description: description,
-          time: `${dateStr} ${record.time || '10:00'}`,
+          time: `${dateStr} ${record.time || ''}`.trim(),
           duration: record.duration ? `${record.duration}分钟` : '0分钟',
           status: 'completed'
         };
@@ -839,57 +1222,106 @@ export default {
     },
     
     loadRecentAchievements() {
-      // 基于实际学习数据生成成就
+      // 基于真实学习数据生成成就
+      if (!this.selectedChildId) {
+        this.recentAchievements = [];
+        return;
+      }
+      
       const allRecords = this.getAllRecords();
       const achievements = [];
       
       // 检查连续学习天数
       const allDates = this.getAllLearningDates();
-      const sortedDates = [...allDates].sort().reverse();
-      let consecutiveDays = 1;
-      for (let i = 0; i < sortedDates.length - 1; i++) {
-        const date1 = new Date(sortedDates[i]);
-        const date2 = new Date(sortedDates[i + 1]);
-        const diffDays = Math.floor((date1 - date2) / (1000 * 60 * 60 * 24));
-        if (diffDays === 1) {
-          consecutiveDays++;
-        } else {
-          break;
+      if (allDates.length > 0) {
+        const sortedDates = [...allDates].sort().reverse();
+        let consecutiveDays = 1;
+        for (let i = 0; i < sortedDates.length - 1; i++) {
+          try {
+            const date1 = new Date(sortedDates[i]);
+            const date2 = new Date(sortedDates[i + 1]);
+            const diffDays = Math.floor((date1 - date2) / (1000 * 60 * 60 * 24));
+            if (diffDays === 1) {
+              consecutiveDays++;
+            } else {
+              break;
+            }
+          } catch (e) {
+            break;
+          }
+        }
+        
+        if (consecutiveDays >= 7) {
+          achievements.push({
+            id: 1,
+            icon: '🎯',
+            name: `连续学习${consecutiveDays}天`,
+            date: sortedDates[0]
+          });
         }
       }
       
-      if (consecutiveDays >= 7) {
-        achievements.push({
-          id: 1,
-          icon: '🎯',
-          name: `连续学习${consecutiveDays}天`,
-          date: sortedDates[0]
-        });
-      }
-      
       // 检查单词游戏成就
-      const gameRecords = allRecords.filter(r => r.module === 'game' || r.title.includes('单词游戏') || r.title.includes('第'));
+      const gameRecords = allRecords.filter(r => r.module === 'game');
       if (gameRecords.length >= 5) {
+        const lastGameRecord = gameRecords.sort((a, b) => {
+          try {
+            return new Date(b.date) - new Date(a.date);
+          } catch (e) {
+            return 0;
+          }
+        })[0];
         achievements.push({
           id: 2,
           icon: '⭐',
           name: '单词小达人',
-          date: gameRecords[gameRecords.length - 1].date
+          date: lastGameRecord ? lastGameRecord.date : ''
         });
       }
       
       // 检查绘本阅读成就
-      const readingRecords = allRecords.filter(r => r.module === 'reading' || r.title.includes('绘本'));
-      if (readingRecords.length >= 5) {
+      const readingRecords = allRecords.filter(r => r.module === 'reading');
+      const uniqueReadingBooks = new Set(readingRecords.map(r => r.title || r.id));
+      if (uniqueReadingBooks.size >= 5) {
+        const lastReadingRecord = readingRecords.sort((a, b) => {
+          try {
+            return new Date(b.date) - new Date(a.date);
+          } catch (e) {
+            return 0;
+          }
+        })[0];
         achievements.push({
           id: 3,
           icon: '📚',
           name: '阅读小能手',
-          date: readingRecords[readingRecords.length - 1].date
+          date: lastReadingRecord ? lastReadingRecord.date : ''
         });
       }
       
-      // 只显示最近3个成就
+      // 检查总星星数成就
+      let totalStars = 0;
+      allRecords.forEach(record => {
+        if (record.stars) {
+          totalStars += record.stars;
+        }
+      });
+      if (totalStars >= 50) {
+        achievements.push({
+          id: 4,
+          icon: '⭐',
+          name: `获得${totalStars}颗星星`,
+          date: allRecords.length > 0 ? allRecords[0].date : ''
+        });
+      }
+      
+      // 按日期排序，最新的在前，只显示最近3个成就
+      achievements.sort((a, b) => {
+        try {
+          return new Date(b.date) - new Date(a.date);
+        } catch (e) {
+          return 0;
+        }
+      });
       this.recentAchievements = achievements.slice(0, 3);
     },
     
@@ -1017,6 +1449,25 @@ export default {
   color: #2c3e50;
   background: white;
   cursor: pointer;
+}
+
+.child-select:disabled {
+  background: #f5f5f5;
+  cursor: not-allowed;
+  color: #999;
+}
+
+.no-children-hint {
+  color: #999;
+  font-size: 14px;
+  margin-left: 10px;
+}
+
+.children-count {
+  color: #667eea;
+  font-size: 14px;
+  margin-left: 10px;
+  font-weight: 500;
   transition: all 0.3s ease;
 }
 

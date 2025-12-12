@@ -132,6 +132,7 @@ public class ShiroConfig {
         filterMap.put("/child/study-plans", "cors,restAuthc"); // 学生获取学习计划列表接口，使用REST认证
         filterMap.put("/child/study-plans/**", "cors,restAuthc"); // 学生完成学习计划接口，使用REST认证
         filterMap.put("/teacher/update-info", "cors,restAuthc"); // 老师更新信息接口，使用REST认证
+        filterMap.put("/teacher/recommendation/**", "cors,restAuthc"); // 教师推荐和指导接口，使用REST认证
         filterMap.put("/teaching/**", "cors,authc");
         filterMap.put("/system/**", "cors,authc");
 

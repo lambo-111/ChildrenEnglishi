@@ -99,14 +99,14 @@
               <div class="feature-icon">👂</div>
               <h3>磨耳朵听力</h3>
               <p>听儿歌、故事，提升英语语感</p>
-              <div class="progress">今日进度: 60%</div>
+              <div class="progress">{{ listeningProgressText }}</div>
             </div>
 
             <div v-if="hasPermission('learning:reading:view')" class="feature-card" @click="startLearning('reading')">
               <div class="feature-icon">📚</div>
               <h3>绘本阅读</h3>
               <p>阅读有趣的英文绘本故事</p>
-              <div class="progress">已阅读: 5本</div>
+              <div class="progress">{{ readingProgressText }}</div>
             </div>
 
             <div v-if="hasPermission('learning:game:view')" class="feature-card" @click="startLearning('game')">
@@ -127,6 +127,14 @@
               <div class="progress" v-else>
                 暂无计划
               </div>
+            </div>
+
+            <!-- 个人学习统计卡片 -->
+            <div class="feature-card statistics-card" @click="viewPersonalStatistics">
+              <div class="feature-icon">📊</div>
+              <h3>个人学习统计</h3>
+              <p>查看我的学习数据和成就</p>
+              <div class="progress">查看详情</div>
             </div>
 
             <!-- 如果没有权限时显示提示 -->
@@ -282,7 +290,14 @@ export default {
         total: 75,
         percentage: 0
       },
-      studyPlans: [] // 学习计划列表（用于显示计划数量）
+      studyPlans: [], // 学习计划列表（用于显示计划数量）
+      readingProgress: {
+        completedBooks: 0,
+        progressPercentage: 0
+      },
+      listeningProgress: {
+        progressPercentage: 0
+      }
     };
   },
   computed: {
@@ -297,12 +312,20 @@ export default {
     },
     gameProgressText() {
       return `已通关: ${this.gameProgress.completed}/${this.gameProgress.total}关 (${this.gameProgress.percentage}%)`;
+    },
+    readingProgressText() {
+      return `已阅读: ${this.readingProgress.completedBooks}本（${this.readingProgress.progressPercentage}%）`;
+    },
+    listeningProgressText() {
+      return `今日进度: ${this.listeningProgress.progressPercentage}%`;
     }
   },
   async mounted() {
     this.loadAppInfo();
     await this.checkLoginStatus();
     this.loadGameProgress();
+    this.loadReadingProgress();
+    this.loadListeningProgress();
     // 如果是学生，加载学习计划
     if (this.user && this.user.role === 'child') {
       await this.loadStudyPlans();
@@ -316,16 +339,20 @@ export default {
     // 监听页面隐藏事件（切换标签页、最小化窗口等）
     document.addEventListener('visibilitychange', this.handleVisibilityChange);
     
-    // 监听localStorage变化，更新游戏进度
+    // 监听localStorage变化，更新游戏进度和阅读进度
     window.addEventListener('storage', this.handleStorageChange);
-    // 定期更新游戏进度（因为localStorage变化事件可能不会在同一标签页触发）
+    // 定期更新游戏进度和阅读进度（因为localStorage变化事件可能不会在同一标签页触发）
     this.gameProgressInterval = setInterval(() => {
       this.loadGameProgress();
+      this.loadReadingProgress();
+      this.loadListeningProgress();
     }, 2000);
     
-    // 监听路由变化，从游戏页面返回时更新进度
+    // 监听路由变化，从游戏页面或阅读页面返回时更新进度
     this.$watch('$route', () => {
       this.loadGameProgress();
+      this.loadReadingProgress();
+      this.loadListeningProgress();
     });
   },
   
@@ -383,8 +410,9 @@ export default {
 
         // 登录后获取用户权限
         await this.loadUserPermissions();
-        // 加载游戏进度
+        // 加载游戏进度和阅读进度
         this.loadGameProgress();
+        this.loadReadingProgress();
       } else {
         this.user = null;
         this.userPermissions = [];
@@ -413,10 +441,82 @@ export default {
       };
     },
     
+    loadReadingProgress() {
+      try {
+        // 从localStorage读取阅读记录
+        const storageKey = 'reading_records';
+        const allRecords = JSON.parse(localStorage.getItem(storageKey) || '[]');
+        
+        // 计算已阅读的绘本数量（去重）
+        const completedBookIds = new Set();
+        allRecords.forEach(record => {
+          if (record.bookId) {
+            completedBookIds.add(record.bookId);
+          }
+        });
+        
+        // 计算总进度百分比（基于今天的学习时间，30分钟为100%）
+        const progressStorageKey = 'reading_stars_progress';
+        const progressData = JSON.parse(localStorage.getItem(progressStorageKey) || '{}');
+        const today = new Date().toDateString();
+        
+        let progressPercentage = 0;
+        if (progressData.date === today && progressData.todayReadingTime) {
+          const targetMinutes = 30;
+          const currentMinutes = progressData.todayReadingTime / 60;
+          progressPercentage = Math.min(100, Math.round((currentMinutes / targetMinutes) * 100));
+        }
+        
+        this.readingProgress = {
+          completedBooks: completedBookIds.size,
+          progressPercentage: progressPercentage
+        };
+      } catch (error) {
+        console.error('加载阅读进度失败:', error);
+        this.readingProgress = {
+          completedBooks: 0,
+          progressPercentage: 0
+        };
+      }
+    },
+    
+    loadListeningProgress() {
+      try {
+        // 从localStorage读取磨耳朵听力的进度数据
+        const storageKey = 'listening_stars_progress';
+        const data = JSON.parse(localStorage.getItem(storageKey) || '{}');
+        
+        // 检查是否是今天的数据
+        const today = new Date().toDateString();
+        let todayListeningTime = 0;
+        
+        if (data.date === today) {
+          // 是今天的数据，使用今天的学习时间
+          todayListeningTime = data.todayListeningTime || 0;
+        }
+        
+        // 计算进度百分比（基于今天的学习时间，30分钟为100%）
+        const targetMinutes = 30;
+        const currentMinutes = todayListeningTime / 60;
+        this.listeningProgress.progressPercentage = Math.min(100, Math.round((currentMinutes / targetMinutes) * 100));
+      } catch (error) {
+        console.error('加载磨耳朵听力进度失败:', error);
+        this.listeningProgress.progressPercentage = 0;
+      }
+    },
+    
     handleStorageChange(event) {
       // 如果localStorage中的游戏进度发生变化，更新显示
       if (event.key && event.key.startsWith('game_progress_')) {
         this.loadGameProgress();
+      }
+      // 如果localStorage中的磨耳朵听力进度发生变化，更新显示
+      if (event.key === 'listening_stars_progress') {
+        this.loadListeningProgress();
+      }
+      // 如果localStorage中的阅读记录或进度发生变化，更新显示
+      if (event.key === 'reading_records' || event.key === 'reading_stars_progress') {
+        this.loadReadingProgress();
       }
     },
 
@@ -680,6 +780,11 @@ export default {
     // 学生功能 - 查看学习计划
     viewStudyPlans() {
       this.$router.push('/child/study-plan');
+    },
+    
+    // 学生功能 - 查看个人学习统计
+    viewPersonalStatistics() {
+      this.$router.push('/child/statistics');
     },
     
     // 加载学习计划（仅用于显示计划数量）

@@ -873,6 +873,14 @@ export default {
       for (const file of this.selectedFiles) {
         try {
           this.uploading = true;
+          this.uploadProgress = 0;
+          
+          // 检查文件大小（限制100MB）
+          const maxSize = 100 * 1024 * 1024; // 100MB
+          if (file.size > maxSize) {
+            throw new Error(`文件 ${file.name} 大小超过100MB限制`);
+          }
+          
           const response = await childEnglishApi.uploadFile(file, (progressEvent) => {
             if (progressEvent.total) {
               this.uploadProgress = Math.round((progressEvent.loaded * 100) / progressEvent.total);
@@ -893,10 +901,32 @@ export default {
               url: fileUrl,
               fileName: response.data.fileName
             });
+          } else {
+            throw new Error('服务器返回数据格式错误');
           }
         } catch (error) {
           console.error(`上传文件 ${file.name} 失败:`, error);
-          alert(`文件 ${file.name} 上传失败`);
+          
+          // 提供更详细的错误信息
+          let errorMessage = `文件 ${file.name} 上传失败`;
+          if (error.message) {
+            if (error.message.includes('Network Error') || error.code === 'ERR_NETWORK') {
+              errorMessage = `文件 ${file.name} 上传失败：网络连接错误，请检查网络连接或联系管理员`;
+            } else if (error.message.includes('timeout') || error.code === 'ECONNABORTED') {
+              errorMessage = `文件 ${file.name} 上传失败：上传超时，文件可能过大，请尝试较小的文件`;
+            } else if (error.response) {
+              errorMessage = `文件 ${file.name} 上传失败：${error.response.data?.message || error.message}`;
+            } else {
+              errorMessage = `文件 ${file.name} 上传失败：${error.message}`;
+            }
+          }
+          
+          alert(errorMessage);
+          // 移除失败的文件
+          this.selectedFiles = this.selectedFiles.filter(f => f !== file);
+        } finally {
+          this.uploading = false;
+          this.uploadProgress = 0;
         }
       }
 
@@ -904,6 +934,14 @@ export default {
       for (const imageData of this.selectedImages) {
         try {
           this.uploading = true;
+          this.uploadProgress = 0;
+          
+          // 检查图片大小（限制10MB）
+          const maxSize = 10 * 1024 * 1024; // 10MB
+          if (imageData.file.size > maxSize) {
+            throw new Error(`图片 ${imageData.name} 大小超过10MB限制`);
+          }
+          
           const response = await childEnglishApi.uploadFile(imageData.file, (progressEvent) => {
             if (progressEvent.total) {
               this.uploadProgress = Math.round((progressEvent.loaded * 100) / progressEvent.total);
@@ -925,10 +963,32 @@ export default {
               url: imageUrl,
               fileName: response.data.fileName
             });
+          } else {
+            throw new Error('服务器返回数据格式错误');
           }
         } catch (error) {
           console.error(`上传图片 ${imageData.name} 失败:`, error);
-          alert(`图片 ${imageData.name} 上传失败`);
+          
+          // 提供更详细的错误信息
+          let errorMessage = `图片 ${imageData.name} 上传失败`;
+          if (error.message) {
+            if (error.message.includes('Network Error') || error.code === 'ERR_NETWORK') {
+              errorMessage = `图片 ${imageData.name} 上传失败：网络连接错误，请检查网络连接或联系管理员`;
+            } else if (error.message.includes('timeout') || error.code === 'ECONNABORTED') {
+              errorMessage = `图片 ${imageData.name} 上传失败：上传超时，图片可能过大，请尝试较小的图片`;
+            } else if (error.response) {
+              errorMessage = `图片 ${imageData.name} 上传失败：${error.response.data?.message || error.message}`;
+            } else {
+              errorMessage = `图片 ${imageData.name} 上传失败：${error.message}`;
+            }
+          }
+          
+          alert(errorMessage);
+          // 移除失败的图片
+          this.selectedImages = this.selectedImages.filter(img => img !== imageData);
+        } finally {
+          this.uploading = false;
+          this.uploadProgress = 0;
         }
       }
 

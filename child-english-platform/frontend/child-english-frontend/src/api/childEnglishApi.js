@@ -29,7 +29,7 @@ const api = createApiInstance(currentApiBaseUrl);
 const createUploadInstance = (baseURL) => {
   return axios.create({
     baseURL: baseURL,
-    timeout: 0, // 上传超时设置为0，由业务逻辑控制
+    timeout: 300000, // 上传超时设置为5分钟（300秒），大文件上传需要更长时间
     withCredentials: true,
     headers: {
       'Content-Type': 'multipart/form-data'
@@ -116,7 +116,14 @@ uploadApi.interceptors.response.use(
     return responseData;
   },
   error => {
-    console.error('上传响应错误:', error.config?.url, error.message, error.response?.data);
+    // 详细记录错误信息
+    if (error.code === 'ERR_NETWORK' || error.message === 'Network Error') {
+      console.error('上传网络错误:', error.config?.url, '错误信息:', error.message, '可能原因: 后端服务未启动、CORS问题或网络连接问题');
+    } else if (error.code === 'ECONNABORTED' || error.message.includes('timeout')) {
+      console.error('上传超时错误:', error.config?.url, '错误信息:', error.message);
+    } else {
+      console.error('上传响应错误:', error.config?.url, error.message, error.response?.data);
+    }
     return Promise.reject(error);
   }
 );
@@ -699,6 +706,27 @@ export const childEnglishApi = {
     return response;
   },
 
+  // 日志管理相关API
+  async queryLogs(params = {}) {
+    const response = await api.get('/admin/logs/query', { params });
+    return response;
+  },
+
+  async searchLogs(params = {}) {
+    const response = await api.get('/admin/logs/search', { params });
+    return response;
+  },
+
+  async getLogStatistics(params = {}) {
+    const response = await api.get('/admin/logs/statistics', { params });
+    return response;
+  },
+
+  async getLogFiles() {
+    const response = await api.get('/admin/logs/files');
+    return response;
+  },
+
   // 获取已审核内容
   async getReviewedContent() {
     const response = await api.get('/admin/review/reviewed');
@@ -708,6 +736,33 @@ export const childEnglishApi = {
   // 获取在线用户列表
   async getOnlineUsers() {
     const response = await api.get('/admin/online-users');
+    return response;
+  },
+
+  // 教师推荐和指导相关API
+  async sendTeacherRecommendation(data) {
+    const response = await api.post('/teacher/recommendation/send', data);
+    return response;
+  },
+
+  async getStudentRecommendations(studentId, type = null) {
+    const params = type ? { type } : {};
+    const response = await api.get(`/teacher/recommendation/student/${studentId}`, { params });
+    return response;
+  },
+
+  async getTeacherRecommendations(teacherId) {
+    const response = await api.get(`/teacher/recommendation/teacher/${teacherId}`);
+    return response;
+  },
+
+  async markRecommendationAsRead(id) {
+    const response = await api.post(`/teacher/recommendation/read/${id}`);
+    return response;
+  },
+
+  async deleteRecommendation(id) {
+    const response = await api.post(`/teacher/recommendation/delete/${id}`);
     return response;
   },
 
