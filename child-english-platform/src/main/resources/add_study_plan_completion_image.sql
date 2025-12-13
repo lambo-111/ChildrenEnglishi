@@ -3,3 +3,4 @@ ALTER TABLE `study_plan`
 ADD COLUMN `completion_image` varchar(500) DEFAULT NULL COMMENT '完成证明图片URL' AFTER `status`;
 
 
+

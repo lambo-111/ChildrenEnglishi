@@ -32,27 +32,107 @@
       <div class="role-content">
         <!-- 未登录状态 -->
         <div v-if="!user" class="guest-content">
-          <div class="welcome-message">
-            <h2>欢迎使用少儿英语辅助学习平台</h2>
-            <p>请登录或注册后使用相应功能</p>
+          <!-- 名师推荐区域 -->
+          <div class="teachers-section">
+            <h2 class="section-title">👩‍🏫 优秀教师推荐</h2>
+            <div class="teachers-grid">
+              <div 
+                v-for="(teacher, index) in featuredTeachers" 
+                :key="index"
+                class="teacher-card" 
+                @click="showLogin = true"
+              >
+                <div class="teacher-avatar-wrapper">
+                  <img 
+                    :src="teacher.photo" 
+                    :alt="teacher.name"
+                    class="teacher-photo"
+                    @error="handleImageError"
+                  />
+                </div>
+                <h3>{{ teacher.name }}</h3>
+                <p class="teacher-subject">{{ teacher.subject }}</p>
+                <p class="teacher-desc">{{ teacher.description }}</p>
+                <div class="teacher-stats">
+                  <span class="stat-item">⭐ {{ teacher.rating }}</span>
+                  <span class="stat-item">👥 {{ teacher.students }}+</span>
+                </div>
+              </div>
+            </div>
           </div>
-          <div class="features-grid">
-            <div class="feature-card" @click="showLogin = true">
-              <div class="feature-icon">👂</div>
-              <h3>磨耳朵听力</h3>
-              <p>通过听力训练提升英语语感，适合3-8岁孩子</p>
-            </div>
 
-            <div class="feature-card" @click="showLogin = true">
-              <div class="feature-icon">🎮</div>
-              <h3>游戏关卡</h3>
-              <p>在游戏中学习英语单词和语法，寓教于乐</p>
+          <!-- 合作机构/名校介绍 -->
+          <div class="partners-section">
+            <h2 class="section-title">🏫 合作机构</h2>
+            <div class="partners-grid">
+              <div class="partner-card" @click="showLogin = true">
+                <div class="partner-logo">📚</div>
+                <h3>阳光英语教育</h3>
+                <p>专业少儿英语培训机构</p>
+              </div>
+              
+              <div class="partner-card" @click="showLogin = true">
+                <div class="partner-logo">🎓</div>
+                <h3>智慧树教育</h3>
+                <p>领先的在线教育平台</p>
+              </div>
+              
+              <div class="partner-card" @click="showLogin = true">
+                <div class="partner-logo">🌟</div>
+                <h3>启航英语</h3>
+                <p>专注于3-12岁英语启蒙</p>
+              </div>
+              
+              <div class="partner-card" @click="showLogin = true">
+                <div class="partner-logo">✨</div>
+                <h3>未来之星教育</h3>
+                <p>培养孩子英语学习兴趣</p>
+              </div>
+              
+              <div class="partner-card" @click="showLogin = true">
+                <div class="partner-logo">🎯</div>
+                <h3>优学英语</h3>
+                <p>个性化英语学习方案</p>
+              </div>
             </div>
+          </div>
 
-            <div class="feature-card" @click="showLogin = true">
-              <div class="feature-icon">👨‍👩‍👧‍👦</div>
-              <h3>家长监控</h3>
-              <p>实时查看孩子学习进度，零压力陪伴</p>
+          <!-- 学习资料区域 -->
+          <div class="materials-section">
+            <h2 class="section-title">📚 学习资料</h2>
+            <div class="materials-categories">
+              <div 
+                v-for="(category, index) in studyMaterials" 
+                :key="index"
+                class="material-category"
+              >
+                <h3 class="category-title">{{ category.ageRange }}</h3>
+                <div class="materials-grid">
+                  <div 
+                    v-for="(material, matIndex) in category.materials" 
+                    :key="matIndex"
+                    class="material-card" 
+                    @click="showLogin = true"
+                  >
+                    <div class="material-icon-wrapper">
+                      <img 
+                        v-if="material.image && !material.imageError"
+                        :src="material.image" 
+                        :alt="material.title"
+                        class="material-image"
+                        @error="handleMaterialImageError($event, material)"
+                      />
+                      <span 
+                        v-if="!material.image || material.imageError" 
+                        class="material-icon"
+                      >{{ material.icon }}</span>
+                    </div>
+                    <h4>{{ material.title }}</h4>
+                    <p>{{ material.description }}</p>
+                    <div class="material-badge">{{ material.type }}</div>
+                  </div>
+                </div>
+              </div>
             </div>
           </div>
         </div>
@@ -297,7 +377,148 @@ export default {
       },
       listeningProgress: {
         progressPercentage: 0
-      }
+      },
+      // 优秀教师推荐数据
+      // 注意：请将教师照片放在 public/images/teachers/ 目录下
+      // 图片命名：linyan.jpg, jiangchen.jpg, suwan.jpg, luxiao.jpg
+      featuredTeachers: [
+        {
+          name: '林砚',
+          subject: '英语口语教学专家',
+          description: '北师大英语教育博士，深耕课堂 12 年，以情境教学点燃学生英语学习热情。',
+          photo: '/images/teachers/linyan.jpg',
+          rating: '4.9',
+          students: '500'
+        },
+        {
+          name: '江辰',
+          subject: '英语语法教学专家',
+          description: '清华英语语言学硕士，擅用趣味游戏拆解语法难点，获评市级优秀青年教师。',
+          photo: '/images/teachers/jiangchen.jpg',
+          rating: '4.8',
+          students: '450'
+        },
+        {
+          name: '苏晚',
+          subject: '英语启蒙教育专家',
+          description: '华东师大英语教育博士，温柔引导幼儿英语启蒙，获家长广泛认可。',
+          photo: '/images/teachers/suwan.jpg',
+          rating: '4.9',
+          students: '380'
+        },
+        {
+          name: '陆骁',
+          subject: '英语阅读教学专家',
+          description: '浙大英语文学博士，融合绘本阅读与教学，带领学生屡获英语竞赛奖项。',
+          photo: '/images/teachers/luxiao.jpg',
+          rating: '4.8',
+          students: '420'
+        }
+      ],
+      // 学习资料数据（按年龄/年级分类）
+      // 注意：请将学习资料图片放在 public/images/materials/ 目录下
+      // 图片命名建议：按年龄阶段和资料名称命名，如：3-5-english-songs.jpg
+      studyMaterials: [
+        {
+          ageRange: '3-5岁 幼儿启蒙',
+          materials: [
+            {
+              icon: '🎵',
+              title: '英语儿歌集',
+              description: '精选50首经典英文儿歌，培养语感',
+              type: '音频资料',
+              image: '/images/materials/3-5-english-songs.jpg' // 可选：如果提供图片路径，将显示图片；否则显示emoji
+            },
+            {
+              icon: '📖',
+              title: '字母认知卡片',
+              description: '26个字母趣味学习卡片',
+              type: '图片资料',
+              image: '/images/materials/3-5-alphabet-cards.jpg'
+            },
+            {
+              icon: '🎨',
+              title: '涂色练习册',
+              description: '英语单词涂色学习',
+              type: '练习册',
+              image: '/images/materials/3-5-coloring-book.jpg'
+            },
+            {
+              icon: '🎬',
+              title: '动画故事视频',
+              description: '简单有趣的英文动画故事',
+              type: '视频资料',
+              image: '/images/materials/3-5-animation-video.jpg'
+            }
+          ]
+        },
+        {
+          ageRange: '6-8岁 小学低年级',
+          materials: [
+            {
+              icon: '📚',
+              title: '基础词汇手册',
+              description: '300个常用英语单词',
+              type: '词汇书',
+              image: '/images/materials/6-8-vocabulary-handbook.jpg'
+            },
+            {
+              icon: '📝',
+              title: '自然拼读练习',
+              description: 'Phonics自然拼读法学习',
+              type: '练习册',
+              image: '/images/materials/6-8-phonics-practice.jpg'
+            },
+            {
+              icon: '🎮',
+              title: '互动学习游戏',
+              description: '单词记忆互动游戏',
+              type: '互动资料',
+              image: '/images/materials/6-8-interactive-game.jpg'
+            },
+            {
+              icon: '📖',
+              title: '分级阅读绘本',
+              description: 'Level 1-2分级阅读材料',
+              type: '阅读资料',
+              image: '/images/materials/6-8-graded-reading.jpg'
+            }
+          ]
+        },
+        {
+          ageRange: '9-12岁 小学高年级',
+          materials: [
+            {
+              icon: '📖',
+              title: '进阶阅读材料',
+              description: 'Level 3-5分级阅读',
+              type: '阅读资料',
+              image: '/images/materials/9-12-advanced-reading.jpg'
+            },
+            {
+              icon: '✍️',
+              title: '语法练习册',
+              description: '基础语法规则与练习',
+              type: '练习册',
+              image: '/images/materials/9-12-grammar-workbook.jpg'
+            },
+            {
+              icon: '🎧',
+              title: '听力训练材料',
+              description: '日常对话听力练习',
+              type: '音频资料',
+              image: '/images/materials/9-12-listening-training.jpg'
+            },
+            {
+              icon: '📝',
+              title: '写作入门指导',
+              description: '简单句子写作练习',
+              type: '写作资料',
+              image: '/images/materials/9-12-writing-guide.jpg'
+            }
+          ]
+        }
+      ]
     };
   },
   computed: {
@@ -800,6 +1021,19 @@ export default {
         console.error('获取学习计划失败:', error);
         this.studyPlans = [];
       }
+    },
+    
+    // 处理图片加载错误
+    handleImageError(event) {
+      // 如果图片加载失败，使用默认占位符
+      const defaultAvatar = `https://via.placeholder.com/150/667eea/FFFFFF?text=${event.target.alt ? event.target.alt.substring(0, 1) : 'T'}`;
+      event.target.src = defaultAvatar;
+    },
+    
+    // 处理学习资料图片加载错误
+    handleMaterialImageError(event, material) {
+      // 如果图片加载失败，标记为错误，显示emoji图标
+      material.imageError = true;
     }
   }
 };
@@ -932,7 +1166,7 @@ export default {
 }
 
 /* 功能网格 */
-.features-grid, .parent-features, .child-features, .teacher-features {
+.parent-features, .child-features, .teacher-features {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
   gap: 25px;
@@ -1043,22 +1277,301 @@ export default {
   text-shadow: 2px 2px 4px rgba(0,0,0,0.3);
 }
 
-/* 欢迎消息 */
-.welcome-message {
-  text-align: center;
-  margin-bottom: 40px;
-  color: white;
+/* 未登录用户内容区域 */
+.guest-content {
+  padding: 40px 0;
 }
 
-.welcome-message h2 {
-  font-size: 2.2em;
+.section-title {
+  font-size: 1.8em;
+  font-weight: 600;
+  color: #2c3e50;
+  margin-bottom: 30px;
+  text-align: center;
+  position: relative;
+  padding-bottom: 15px;
+}
+
+.section-title::after {
+  content: '';
+  position: absolute;
+  bottom: 0;
+  left: 50%;
+  transform: translateX(-50%);
+  width: 60px;
+  height: 3px;
+  background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+  border-radius: 2px;
+}
+
+/* 名师推荐区域 */
+.teachers-section {
+  margin-bottom: 60px;
+}
+
+.teachers-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(250px, 1fr));
+  gap: 25px;
+}
+
+.teacher-card {
+  background: white;
+  border-radius: 15px;
+  padding: 25px;
+  text-align: center;
+  box-shadow: 0 4px 20px rgba(0, 0, 0, 0.08);
+  cursor: pointer;
+  transition: all 0.3s ease;
+  border: 2px solid transparent;
+}
+
+.teacher-card:hover {
+  transform: translateY(-8px);
+  box-shadow: 0 8px 30px rgba(0, 0, 0, 0.12);
+  border-color: #667eea;
+}
+
+.teacher-avatar-wrapper {
+  width: 120px;
+  height: 120px;
+  margin: 0 auto 15px;
+  position: relative;
+}
+
+.teacher-photo {
+  width: 100%;
+  height: 100%;
+  border-radius: 50%;
+  object-fit: cover;
+  border: 4px solid #fff;
+  box-shadow: 0 4px 15px rgba(102, 126, 234, 0.3);
+  transition: transform 0.3s ease;
+}
+
+.teacher-card:hover .teacher-photo {
+  transform: scale(1.05);
+}
+
+.teacher-card h3 {
+  color: #2c3e50;
+  margin-bottom: 8px;
+  font-size: 1.3em;
+  font-weight: 600;
+}
+
+.teacher-subject {
+  color: #667eea;
+  font-size: 0.9em;
+  font-weight: 500;
   margin-bottom: 10px;
 }
 
-.welcome-message p {
-  font-size: 1.2em;
-  opacity: 0.9;
+.teacher-desc {
+  color: #7f8c8d;
+  font-size: 0.9em;
+  line-height: 1.5;
+  margin-bottom: 15px;
+  min-height: 40px;
 }
+
+.teacher-stats {
+  display: flex;
+  justify-content: center;
+  gap: 15px;
+  padding-top: 15px;
+  border-top: 1px solid #ecf0f1;
+}
+
+.stat-item {
+  color: #5d6d7e;
+  font-size: 0.85em;
+  font-weight: 500;
+}
+
+/* 合作机构区域 */
+.partners-section {
+  margin-bottom: 60px;
+}
+
+.partners-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  gap: 20px;
+}
+
+.partner-card {
+  background: white;
+  border-radius: 12px;
+  padding: 30px 20px;
+  text-align: center;
+  box-shadow: 0 4px 15px rgba(0, 0, 0, 0.08);
+  cursor: pointer;
+  transition: all 0.3s ease;
+  border: 2px solid transparent;
+}
+
+.partner-card:hover {
+  transform: translateY(-5px);
+  box-shadow: 0 6px 25px rgba(0, 0, 0, 0.12);
+  border-color: #42a5f5;
+}
+
+.partner-logo {
+  font-size: 3.5em;
+  margin-bottom: 15px;
+  display: block;
+}
+
+.partner-card h3 {
+  color: #2c3e50;
+  margin-bottom: 8px;
+  font-size: 1.1em;
+  font-weight: 600;
+}
+
+.partner-card p {
+  color: #7f8c8d;
+  font-size: 0.85em;
+  line-height: 1.4;
+}
+
+/* 学习资料区域 */
+.materials-section {
+  margin-bottom: 60px;
+}
+
+.materials-categories {
+  display: flex;
+  flex-direction: column;
+  gap: 40px;
+}
+
+.material-category {
+  background: white;
+  border-radius: 15px;
+  padding: 30px;
+  box-shadow: 0 4px 20px rgba(0, 0, 0, 0.08);
+}
+
+.category-title {
+  font-size: 1.5em;
+  font-weight: 600;
+  color: #2c3e50;
+  margin-bottom: 25px;
+  padding-bottom: 15px;
+  border-bottom: 2px solid #ecf0f1;
+  position: relative;
+}
+
+.category-title::after {
+  content: '';
+  position: absolute;
+  bottom: -2px;
+  left: 0;
+  width: 60px;
+  height: 2px;
+  background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+}
+
+.materials-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(250px, 1fr));
+  gap: 20px;
+}
+
+.material-card {
+  background: linear-gradient(135deg, #f8f9fa 0%, #ffffff 100%);
+  border-radius: 12px;
+  padding: 25px;
+  text-align: center;
+  cursor: pointer;
+  transition: all 0.3s ease;
+  border: 2px solid transparent;
+  position: relative;
+  overflow: hidden;
+}
+
+.material-card::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 3px;
+  background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+  transform: scaleX(0);
+  transform-origin: left;
+  transition: transform 0.3s ease;
+}
+
+.material-card:hover::before {
+  transform: scaleX(1);
+}
+
+.material-card:hover {
+  transform: translateY(-5px);
+  box-shadow: 0 8px 25px rgba(0, 0, 0, 0.12);
+  border-color: #667eea;
+}
+
+.material-icon-wrapper {
+  width: 100%;
+  height: 120px;
+  margin-bottom: 15px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  border-radius: 8px;
+  background: linear-gradient(135deg, #f8f9fa 0%, #e9ecef 100%);
+}
+
+.material-icon {
+  font-size: 3em;
+  display: block;
+  transition: transform 0.3s ease;
+}
+
+.material-image {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  border-radius: 8px;
+  transition: transform 0.3s ease;
+}
+
+.material-card:hover .material-icon,
+.material-card:hover .material-image {
+  transform: scale(1.1) rotate(2deg);
+}
+
+.material-card h4 {
+  color: #2c3e50;
+  margin-bottom: 10px;
+  font-size: 1.2em;
+  font-weight: 600;
+}
+
+.material-card p {
+  color: #7f8c8d;
+  font-size: 0.9em;
+  line-height: 1.5;
+  margin-bottom: 15px;
+  min-height: 40px;
+}
+
+.material-badge {
+  display: inline-block;
+  padding: 6px 14px;
+  background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+  color: white;
+  border-radius: 15px;
+  font-size: 0.8em;
+  font-weight: 500;
+  margin-top: 5px;
+}
+
 
 /* 错误消息 */
 .error-message {
@@ -1147,7 +1660,40 @@ export default {
     font-size: 1.5em;
   }
 
-  .features-grid, .parent-features, .child-features, .teacher-features {
+  .section-title {
+    font-size: 1.5em;
+  }
+
+  .teachers-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .partners-grid {
+    grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  }
+
+  .materials-categories {
+    gap: 25px;
+  }
+
+  .material-category {
+    padding: 20px;
+  }
+
+  .category-title {
+    font-size: 1.3em;
+  }
+
+  .materials-grid {
+    grid-template-columns: 1fr;
+    gap: 15px;
+  }
+
+  .material-card {
+    padding: 20px;
+  }
+
+  .parent-features, .child-features, .teacher-features {
     grid-template-columns: 1fr;
   }
 
@@ -1176,6 +1722,11 @@ export default {
   .test-btn, .logout-btn, .login-btn, .register-btn {
     width: 100%;
     margin: 2px 0;
+  }
+
+  .teachers-section,
+  .partners-section {
+    margin-bottom: 40px;
   }
 }
 

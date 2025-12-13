@@ -25,3 +25,4 @@ GROUP BY parent_id, child_id
 HAVING COUNT(*) > 1;
 
 
+
