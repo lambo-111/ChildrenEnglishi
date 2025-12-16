@@ -979,6 +979,7 @@
 
 <script>
 import { childEnglishApi } from '@/api/childEnglishApi';
+import { showAlert } from '@/services/dialogService';
 import { userService } from '@/services/userService';
 
 export default {
@@ -1730,7 +1731,11 @@ export default {
     // 开始跟读
     startFollowRead(index) {
       if (!this.recognition) {
-        alert('您的浏览器不支持语音识别功能，请使用Chrome或Edge浏览器。');
+        showAlert({
+          title: '提示',
+          message: '您的浏览器不支持语音识别功能，请使用Chrome或Edge浏览器。',
+          variant: 'warning'
+        });
         return;
       }
       
@@ -2355,7 +2360,7 @@ export default {
         errorMessage = '麦克风权限被拒绝，请在浏览器设置中允许麦克风访问。';
       }
       
-      alert(errorMessage);
+      showAlert({ title: '提示', message: errorMessage, variant: 'error' });
       this.showFollowReadModal = false;
     },
     // 计算文本相似度（简单的Levenshtein距离算法）
@@ -2438,7 +2443,11 @@ export default {
     // 开始整页跟读
     startPageFollowRead() {
       if (!this.recognition) {
-        alert('您的浏览器不支持语音识别功能，请使用Chrome或Edge浏览器。');
+        showAlert({
+          title: '提示',
+          message: '您的浏览器不支持语音识别功能，请使用Chrome或Edge浏览器。',
+          variant: 'warning'
+        });
         return;
       }
       
@@ -2449,7 +2458,7 @@ export default {
       // 获取当前页的所有句子文本
       const sentences = this.currentBook.pages[this.currentPage].sentences || [];
       if (sentences.length === 0) {
-        alert('当前页没有内容可跟读。');
+        showAlert({ title: '提示', message: '当前页没有内容可跟读。', variant: 'info' });
         return;
       }
       
@@ -2671,7 +2680,7 @@ export default {
         errorMessage = '麦克风权限被拒绝，请在浏览器设置中允许麦克风访问。';
       }
       
-      alert(errorMessage);
+      showAlert({ title: '提示', message: errorMessage, variant: 'error' });
       this.showPageFollowReadModal = false;
     },
     onAudioEnded() {
@@ -2889,7 +2898,7 @@ export default {
       // 查找对应的绘本
       const book = this.books.find(b => b.id === this.currentRecordBook.id);
       if (!book) {
-        alert('绘本不存在，无法重新跟读');
+        showAlert({ title: '提示', message: '绘本不存在，无法重新跟读', variant: 'warning' });
         return;
       }
       

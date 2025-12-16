@@ -358,6 +358,7 @@
 
 <script>
 import { childEnglishApi } from '@/api/childEnglishApi';
+import { showAlert, showConfirm } from '@/services/dialogService';
 
 export default {
   name: 'StudentManagement',
@@ -494,7 +495,7 @@ export default {
           if (this.$message) {
             this.$message.error('获取班级列表失败，请稍后重试');
           } else {
-            alert('获取班级列表失败，请稍后重试');
+            showAlert({ title: '加载失败', message: '获取班级列表失败，请稍后重试', variant: 'error' });
           }
         }
       } catch (error) {
@@ -503,7 +504,11 @@ export default {
         if (this.$message) {
           this.$message.error('获取班级列表失败: ' + (error.message || '网络错误'));
         } else {
-          alert('获取班级列表失败: ' + (error.message || '网络错误'));
+          showAlert({
+            title: '加载失败',
+            message: '获取班级列表失败: ' + (error.message || '网络错误'),
+            variant: 'error'
+          });
         }
       } finally {
         this.loading = false;
@@ -679,7 +684,11 @@ export default {
           if (this.$message) {
             this.$message.success(isEditing ? '修改班级成功' : '创建班级成功');
           } else {
-            alert(isEditing ? '修改班级成功' : '创建班级成功');
+            showAlert({
+              title: '成功',
+              message: isEditing ? '修改班级成功' : '创建班级成功',
+              variant: 'success'
+            });
           }
           
           // 在后台重新加载班级列表确保数据同步（不阻塞UI）
@@ -689,7 +698,7 @@ export default {
           if (this.$message) {
             this.$message.error(errorMsg);
           } else {
-            alert(errorMsg);
+            showAlert({ title: '操作失败', message: errorMsg, variant: 'error' });
           }
         }
       } catch (error) {
@@ -698,7 +707,7 @@ export default {
         if (this.$message) {
           this.$message.error('保存班级失败: ' + errorMsg);
         } else {
-          alert('保存班级失败: ' + errorMsg);
+          showAlert({ title: '操作失败', message: '保存班级失败: ' + errorMsg, variant: 'error' });
         }
       }
     },
@@ -708,16 +717,24 @@ export default {
         if (this.$message) {
           this.$message.warning(`该班级中还有 ${classItem.studentCount} 名学生，无法删除。请先将学生转班后再删除。`);
         } else {
-          alert(`该班级中还有 ${classItem.studentCount} 名学生，无法删除。请先将学生转班后再删除。`);
+          showAlert({
+            title: '提示',
+            message: `该班级中还有 ${classItem.studentCount} 名学生，无法删除。请先将学生转班后再删除。`,
+            variant: 'warning'
+          });
         }
         return;
       }
 
       // 确认删除
-      const confirmed = confirm(`确定要删除班级 "${classItem.name}" 吗？\n\n删除后该班级将无法恢复。`);
-      if (!confirmed) {
-        return;
-      }
+      const confirmed = await showConfirm({
+        title: '删除班级',
+        message: `确定要删除班级 "${classItem.name}" 吗？\n\n删除后该班级将无法恢复。`,
+        confirmText: '删除',
+        cancelText: '取消',
+        variant: 'warning'
+      });
+      if (!confirmed) return;
 
       try {
         const response = await childEnglishApi.deleteClass(classItem.id);
@@ -741,7 +758,7 @@ export default {
           if (this.$message) {
             this.$message.success('删除班级成功');
           } else {
-            alert('删除班级成功');
+            showAlert({ title: '成功', message: '删除班级成功', variant: 'success' });
           }
           
           // 在后台重新加载班级列表确保数据同步（不阻塞UI）
@@ -751,7 +768,7 @@ export default {
           if (this.$message) {
             this.$message.error(errorMsg);
           } else {
-            alert(errorMsg);
+            showAlert({ title: '操作失败', message: errorMsg, variant: 'error' });
           }
         }
       } catch (error) {
@@ -760,7 +777,7 @@ export default {
         if (this.$message) {
           this.$message.error('删除班级失败: ' + errorMsg);
         } else {
-          alert('删除班级失败: ' + errorMsg);
+          showAlert({ title: '操作失败', message: '删除班级失败: ' + errorMsg, variant: 'error' });
         }
         // 如果删除失败，重新加载列表以确保数据正确
         await this.loadClasses();
@@ -777,7 +794,7 @@ export default {
           if (this.$message) {
             this.$message.error('学生ID不存在');
           } else {
-            alert('学生ID不存在');
+            showAlert({ title: '提示', message: '学生ID不存在', variant: 'warning' });
           }
           this.closeStudentDetailDialog();
           return;
@@ -791,7 +808,7 @@ export default {
           if (this.$message) {
             this.$message.error(errorMsg);
           } else {
-            alert(errorMsg);
+            showAlert({ title: '操作失败', message: errorMsg, variant: 'error' });
           }
         }
       } catch (error) {
@@ -800,7 +817,7 @@ export default {
         if (this.$message) {
           this.$message.error('获取学生详情失败: ' + errorMsg);
         } else {
-          alert('获取学生详情失败: ' + errorMsg);
+          showAlert({ title: '操作失败', message: '获取学生详情失败: ' + errorMsg, variant: 'error' });
         }
       } finally {
         this.loadingStudentDetail = false;
@@ -840,7 +857,7 @@ export default {
           if (this.$message) {
             this.$message.error('学生ID不存在');
           } else {
-            alert('学生ID不存在');
+            showAlert({ title: '提示', message: '学生ID不存在', variant: 'warning' });
           }
           return;
         }
@@ -882,7 +899,7 @@ export default {
           if (this.$message) {
             this.$message.success('修改学生信息成功');
           } else {
-            alert('修改学生信息成功');
+            showAlert({ title: '成功', message: '修改学生信息成功', variant: 'success' });
           }
           
           // 在后台重新加载学生列表确保数据同步
@@ -892,7 +909,7 @@ export default {
           if (this.$message) {
             this.$message.error(errorMsg);
           } else {
-            alert(errorMsg);
+            showAlert({ title: '操作失败', message: errorMsg, variant: 'error' });
           }
         }
       } catch (error) {
@@ -901,7 +918,7 @@ export default {
         if (this.$message) {
           this.$message.error('保存学生信息失败: ' + errorMsg);
         } else {
-          alert('保存学生信息失败: ' + errorMsg);
+          showAlert({ title: '操作失败', message: '保存学生信息失败: ' + errorMsg, variant: 'error' });
         }
       }
     }

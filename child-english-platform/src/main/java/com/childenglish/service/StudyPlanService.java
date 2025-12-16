@@ -108,6 +108,36 @@ public class StudyPlanService {
     }
 
     /**
+     * 更新学习计划（包含模块与时长，用于每日任务）
+     */
+    public StudyPlan updatePlanWithTaskFields(Long planId, String planName, LocalDate startDate, LocalDate endDate, String module, Integer duration, String goals) {
+        StudyPlan plan = studyPlanMapper.findById(planId);
+        if (plan == null) {
+            throw new RuntimeException("学习计划不存在");
+        }
+
+        if (startDate.isAfter(endDate)) {
+            throw new RuntimeException("开始日期不能晚于结束日期");
+        }
+
+        plan.setPlanName(planName);
+        plan.setStartDate(startDate);
+        plan.setEndDate(endDate);
+        plan.setModule(module);
+        plan.setDuration(duration);
+        plan.setGoals(goals);
+        plan.setUpdateTime(LocalDateTime.now());
+
+        int result = studyPlanMapper.update(plan);
+        if (result > 0) {
+            logger.info("学习计划更新成功(含任务字段): planId={}", planId);
+            return plan;
+        } else {
+            throw new RuntimeException("更新学习计划失败");
+        }
+    }
+
+    /**
      * 删除学习计划
      */
     public void deletePlan(Long planId) {

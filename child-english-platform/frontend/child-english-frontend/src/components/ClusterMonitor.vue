@@ -89,6 +89,7 @@
 
 <script>
 import { childEnglishApi } from '@/api/childEnglishApi';
+import { showAlert } from '@/services/dialogService';
 
 export default {
   name: 'ClusterMonitor',
@@ -144,7 +145,7 @@ export default {
       if (index !== -1) {
         childEnglishApi.switchServer(index);
         this.currentServer = childEnglishApi.getCurrentServer();
-        alert(`已切换到节点: ${url}`);
+        showAlert({ title: '成功', message: `已切换到节点: ${url}`, variant: 'success' });
       }
     },
 
@@ -154,11 +155,11 @@ export default {
         const response = await childEnglishApi.sessionTest();
         if (response.code === 200) {
           this.sessionData = response.data;
-          alert('会话测试成功！');
+          showAlert({ title: '成功', message: '会话测试成功！', variant: 'success' });
         }
       } catch (error) {
         console.error('会话测试失败:', error);
-        alert('会话测试失败');
+        showAlert({ title: '失败', message: '会话测试失败', variant: 'error' });
       } finally {
         this.testingSession = false;
       }

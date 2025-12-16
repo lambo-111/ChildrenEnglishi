@@ -117,6 +117,7 @@
 <script>
 import { childEnglishApi } from '@/api/childEnglishApi';
 import { encryptPassword } from '@/utils/encryption';
+import { showAlert } from '@/services/dialogService';
 
 export default {
   name: 'ForgotPasswordModal',
@@ -162,23 +163,31 @@ export default {
           this.formData.captcha = '';
         } else {
           console.error('获取验证码失败:', response.message);
-          alert('获取验证码失败，请刷新页面重试');
+          await showAlert({
+            title: '加载失败',
+            message: '获取验证码失败，请刷新页面重试',
+            variant: 'error'
+          });
         }
       } catch (error) {
         console.error('获取验证码错误:', error);
-        alert('获取验证码失败: ' + (error.response?.data?.message || error.message));
+        await showAlert({
+          title: '加载失败',
+          message: '获取验证码失败: ' + (error.response?.data?.message || error.message),
+          variant: 'error'
+        });
       }
     },
 
     // 发送验证码
     async handleSendCode() {
       if (!this.formData.identifier || this.formData.identifier.trim() === '') {
-        alert('请输入用户名、邮箱或手机号');
+        await showAlert({ title: '提示', message: '请输入用户名、邮箱或手机号', variant: 'warning' });
         return;
       }
 
       if (!this.formData.captcha || this.formData.captcha.trim() === '') {
-        alert('请输入验证码');
+        await showAlert({ title: '提示', message: '请输入验证码', variant: 'warning' });
         return;
       }
 
@@ -197,15 +206,23 @@ export default {
             this.maskedContact = '***';
           }
           this.step = 2; // 进入下一步
-          alert('验证码已发送，请查收');
+          await showAlert({ title: '成功', message: '验证码已发送，请查收', variant: 'success' });
         } else {
-          alert('发送失败: ' + (response.message || '未知错误'));
+          await showAlert({
+            title: '发送失败',
+            message: '发送失败: ' + (response.message || '未知错误'),
+            variant: 'error'
+          });
           this.refreshCaptcha();
         }
       } catch (error) {
         console.error('发送验证码错误:', error);
         const errorMessage = error.response?.data?.message || error.message || '网络错误';
-        alert('发送失败: ' + errorMessage);
+        await showAlert({
+          title: '发送失败',
+          message: '发送失败: ' + errorMessage,
+          variant: 'error'
+        });
         this.refreshCaptcha();
       } finally {
         this.loading = false;
@@ -215,24 +232,24 @@ export default {
     // 重置密码
     async handleResetPassword() {
       if (!this.formData.resetCode || this.formData.resetCode.trim() === '') {
-        alert('请输入验证码');
+        await showAlert({ title: '提示', message: '请输入验证码', variant: 'warning' });
         return;
       }
 
       if (!this.formData.newPassword || this.formData.newPassword.trim() === '') {
-        alert('请输入新密码');
+        await showAlert({ title: '提示', message: '请输入新密码', variant: 'warning' });
         return;
       }
 
       if (this.formData.newPassword !== this.formData.confirmPassword) {
-        alert('两次密码输入不一致');
+        await showAlert({ title: '提示', message: '两次密码输入不一致', variant: 'warning' });
         return;
       }
 
       // 验证密码强度
       const passwordPattern = /^(?=.*[A-Za-z])(?=.*\d)[A-Za-z\d@$!%*#?&]{8,20}$/;
       if (!passwordPattern.test(this.formData.newPassword)) {
-        alert('密码必须为8-20位，且包含字母和数字');
+        await showAlert({ title: '提示', message: '密码必须为8-20位，且包含字母和数字', variant: 'warning' });
         return;
       }
 
@@ -250,11 +267,19 @@ export default {
         if (response.code === 200) {
           this.step = 3; // 显示成功页面
         } else {
-          alert('重置失败: ' + response.message);
+          await showAlert({
+            title: '重置失败',
+            message: '重置失败: ' + response.message,
+            variant: 'error'
+          });
         }
       } catch (error) {
         const errorMessage = error.response?.data?.message || error.message;
-        alert('重置失败: ' + errorMessage);
+        await showAlert({
+          title: '重置失败',
+          message: '重置失败: ' + errorMessage,
+          variant: 'error'
+        });
       } finally {
         this.loading = false;
       }

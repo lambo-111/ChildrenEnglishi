@@ -246,6 +246,7 @@
 <script>
 import { childEnglishApi } from '@/api/childEnglishApi';
 import * as XLSX from 'xlsx';
+import { showAlert } from '@/services/dialogService';
 
 export default {
   name: 'ChildProgress',
@@ -330,7 +331,7 @@ export default {
           this.selectedChildId = null;
           // 如果是认证错误，不显示alert（可能token过期，会由全局错误处理）
           if (response && response.message && !response.message.includes('登录')) {
-            alert('获取孩子列表失败：' + response.message);
+            showAlert({ title: '提示', message: '获取孩子列表失败：' + response.message, variant: 'error' });
           }
         }
       } catch (error) {
@@ -840,7 +841,7 @@ export default {
     refreshData() {
       this.loadChildProgress();
       // 显示刷新提示
-      alert('数据已刷新！');
+      showAlert({ title: '成功', message: '数据已刷新！', variant: 'success' });
     },
     
     exportReport() {
@@ -989,10 +990,10 @@ export default {
         XLSX.writeFile(workbook, fileName);
         
         // 提示用户
-        alert('报告导出成功！');
+        showAlert({ title: '成功', message: '报告导出成功！', variant: 'success' });
       } catch (error) {
         console.error('导出报告失败:', error);
-        alert('导出报告失败，请稍后重试。');
+        showAlert({ title: '导出失败', message: '导出报告失败，请稍后重试。', variant: 'error' });
       }
     },
     

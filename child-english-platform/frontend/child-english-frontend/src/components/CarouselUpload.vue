@@ -172,6 +172,7 @@
 
 <script>
 import { childEnglishApi } from '@/api/childEnglishApi';
+import { showAlert, showConfirm } from '@/services/dialogService';
 
 export default {
   name: 'CarouselUpload',
@@ -255,9 +256,14 @@ export default {
       this.resetForm();
     },
     async deleteSlide(id) {
-      if (!confirm('确定要删除这张轮播图吗？删除后无法恢复。')) {
-        return;
-      }
+      const ok = await showConfirm({
+        title: '删除轮播图',
+        message: '确定要删除这张轮播图吗？删除后无法恢复。',
+        confirmText: '删除',
+        cancelText: '取消',
+        variant: 'warning'
+      });
+      if (!ok) return;
 
       try {
         const response = await childEnglishApi.deleteCarouselSlide(id);
@@ -274,7 +280,7 @@ export default {
         }
       } catch (error) {
         console.error('删除失败:', error);
-        alert('删除失败: ' + (error.message || '未知错误'));
+        showAlert({ title: '删除失败', message: '删除失败: ' + (error.message || '未知错误'), variant: 'error' });
       }
     },
     triggerFileInput() {
@@ -305,18 +311,18 @@ export default {
         if (file.type.startsWith('image/')) {
           this.validateAndSetFile(file);
         } else {
-          alert('请上传图片文件');
+          showAlert({ title: '提示', message: '请上传图片文件', variant: 'warning' });
         }
       }
     },
     validateAndSetFile(file) {
       if (!file.type.startsWith('image/')) {
-        alert('请上传图片文件');
+        showAlert({ title: '提示', message: '请上传图片文件', variant: 'warning' });
         return;
       }
 
       if (file.size > 10 * 1024 * 1024) {
-        alert('图片大小不能超过10MB');
+        showAlert({ title: '提示', message: '图片大小不能超过10MB', variant: 'warning' });
         return;
       }
 
@@ -393,14 +399,14 @@ export default {
           }
         } catch (error) {
           console.error('更新失败:', error);
-          alert('更新失败: ' + (error.message || '未知错误'));
+          showAlert({ title: '更新失败', message: '更新失败: ' + (error.message || '未知错误'), variant: 'error' });
         }
         return;
       }
 
       // 上传新图片或更新图片
       if (!this.selectedFile) {
-        alert('请先选择图片');
+        showAlert({ title: '提示', message: '请先选择图片', variant: 'warning' });
         return;
       }
 
@@ -443,7 +449,7 @@ export default {
         }
       } catch (error) {
         console.error('操作失败:', error);
-        alert('操作失败: ' + (error.message || '未知错误'));
+        showAlert({ title: '操作失败', message: '操作失败: ' + (error.message || '未知错误'), variant: 'error' });
       } finally {
         this.uploading = false;
         this.uploadProgress = 0;

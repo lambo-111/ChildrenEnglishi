@@ -207,6 +207,23 @@ CREATE TABLE IF NOT EXISTS `message` (
   KEY `idx_sender_receiver` (`sender_id`, `receiver_id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='消息表';
 
+-- 留言表（帮助中心留言/管理员回复）
+CREATE TABLE IF NOT EXISTS `feedback_message` (
+  `id` bigint NOT NULL AUTO_INCREMENT COMMENT '留言ID',
+  `user_id` bigint NOT NULL COMMENT '提交用户ID（家长）',
+  `title` varchar(200) DEFAULT NULL COMMENT '留言标题（可选）',
+  `content` text NOT NULL COMMENT '留言内容',
+  `status` int DEFAULT 0 COMMENT '状态：0=待处理, 1=已回复',
+  `create_time` datetime DEFAULT CURRENT_TIMESTAMP COMMENT '创建时间',
+  `reply_content` text DEFAULT NULL COMMENT '管理员回复内容',
+  `replier` varchar(100) DEFAULT NULL COMMENT '回复人',
+  `reply_time` datetime DEFAULT NULL COMMENT '回复时间',
+  PRIMARY KEY (`id`),
+  KEY `idx_user_id` (`user_id`),
+  KEY `idx_status` (`status`),
+  KEY `idx_create_time` (`create_time`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='帮助中心留言表';
+
 -- 轮播图表
 CREATE TABLE IF NOT EXISTS `carousel_slide` (
   `id` bigint NOT NULL AUTO_INCREMENT COMMENT '轮播图ID',
@@ -304,6 +321,8 @@ CREATE TABLE IF NOT EXISTS `study_plan` (
   `plan_name` varchar(200) NOT NULL COMMENT '计划名称',
   `start_date` date NOT NULL COMMENT '开始日期',
   `end_date` date NOT NULL COMMENT '结束日期',
+  `module` varchar(50) DEFAULT 'other' COMMENT '所属模块',
+  `duration` int DEFAULT 15 COMMENT '预计时长（分钟）',
   `goals` text COMMENT '学习目标',
   `status` char(1) DEFAULT '0' COMMENT '状态：0=进行中, 1=已完成, 2=已取消',
   `completion_image` varchar(500) DEFAULT NULL COMMENT '完成证明图片URL',

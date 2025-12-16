@@ -125,6 +125,16 @@ file:
   cleanup-enabled: true
   cleanup-age: 86400000  # 24小时
 
+storage:
+  type: ${STORAGE_TYPE:local}
+  minio:
+    endpoint: ${MINIO_ENDPOINT:http://localhost:9000}
+    access-key: ${MINIO_ACCESS_KEY:minioadmin}
+    secret-key: ${MINIO_SECRET_KEY:minioadmin}
+    bucket: ${MINIO_BUCKET:child-english}
+    prefix: ${MINIO_PREFIX:uploads}
+    auto-create-bucket: ${MINIO_AUTO_CREATE_BUCKET:true}
+
 # 集群配置
 cluster:
   enabled: true
@@ -169,7 +179,7 @@ mybatis:
     lazy-loading-enabled: true
     aggressive-lazy-loading: false
 
-# 日志配置
+# 日志配置，框架：Logback
 logging:
   level:
     com.childenglish: INFO

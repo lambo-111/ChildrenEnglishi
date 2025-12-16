@@ -84,6 +84,7 @@ public class ShiroConfig {
         filterMap.put("/user/permissions", "anon");
         filterMap.put("/unauthorized", "anon");
         filterMap.put("/error", "anon");
+        filterMap.put("/admin/feedback/**", "cors,restAuthc"); // 留言管理接口，使用REST认证
         filterMap.put("/admin/**", "anon");
         filterMap.put("/health", "anon");
         filterMap.put("/test", "anon");
@@ -128,6 +129,7 @@ public class ShiroConfig {
         filterMap.put("/parent/study-plan", "cors,restAuthc"); // 创建学习计划接口，使用REST认证
         filterMap.put("/parent/study-plans/**", "cors,restAuthc"); // 学习计划相关接口（包括删除），使用REST认证
         filterMap.put("/parent/study-plans", "cors,restAuthc"); // 获取学习计划列表接口，使用REST认证
+        filterMap.put("/parent/feedback/**", "cors,restAuthc"); // 帮助中心留言接口，使用REST认证
         filterMap.put("/parent/**", "cors,authc");
         filterMap.put("/child/study-plans", "cors,restAuthc"); // 学生获取学习计划列表接口，使用REST认证
         filterMap.put("/child/study-plans/**", "cors,restAuthc"); // 学生完成学习计划接口，使用REST认证

@@ -160,7 +160,7 @@
       <div class="section-header">
         <h2>个性化指导面板</h2>
         <button class="btn-primary" @click="saveGuidance">
-          💾 保存指导
+          📤 发送指导
         </button>
       </div>
 
@@ -449,6 +449,7 @@
 import AudioRecorder from '@/components/AudioRecorder.vue';
 import CoursewareUploadDialog from '@/components/CoursewareUploadDialog.vue';
 import { childEnglishApi } from '@/api/childEnglishApi';
+import { showAlert, showConfirm } from '@/services/dialogService';
 
 export default {
   name: 'LearningReport',
@@ -688,13 +689,21 @@ export default {
         const item = event.target.closest('.editable-item');
         if (item) {
           // 确认删除
-          if (confirm('确定要删除这个' + (item.classList.contains('audio-embed') ? '语音' : '文件') + '吗？')) {
+          const kind = item.classList.contains('audio-embed') ? '语音' : '文件';
+          showConfirm({
+            title: '删除确认',
+            message: '确定要删除这个' + kind + '吗？',
+            confirmText: '删除',
+            cancelText: '取消',
+            variant: 'warning'
+          }).then((ok) => {
+            if (!ok) return;
             item.remove();
             // 更新编辑器内容
             if (this.$refs.richEditor) {
               this.updateEditorContent({ target: this.$refs.richEditor });
             }
-          }
+          });
         }
         return;
       }
@@ -766,14 +775,14 @@ export default {
     },
     insertVoice() {
       if (!this.selectedStudent) {
-        alert('请先选择学生');
+        showAlert({ title: '提示', message: '请先选择学生', variant: 'warning' });
         return;
       }
       this.showAudioRecorder = true;
     },
     insertLink() {
       if (!this.selectedStudent) {
-        alert('请先选择学生');
+        showAlert({ title: '提示', message: '请先选择学生', variant: 'warning' });
         return;
       }
       this.showCoursewareUpload = true;
@@ -937,7 +946,7 @@ export default {
     },
     previewGuidance() {
       if (!this.selectedStudent) {
-        alert('请先选择学生');
+        showAlert({ title: '提示', message: '请先选择学生', variant: 'warning' });
         return;
       }
       // 重置选中项
@@ -1139,15 +1148,20 @@ export default {
         });
       }
     },
-    deleteSelectedItems() {
+    async deleteSelectedItems() {
       if (this.selectedPreviewItems.length === 0) {
-        alert('请先选择要删除的项');
+        showAlert({ title: '提示', message: '请先选择要删除的项', variant: 'warning' });
         return;
       }
       
-      if (!confirm(`确定要删除选中的 ${this.selectedPreviewItems.length} 项吗？`)) {
-        return;
-      }
+      const ok = await showConfirm({
+        title: '删除确认',
+        message: `确定要删除选中的 ${this.selectedPreviewItems.length} 项吗？`,
+        confirmText: '删除',
+        cancelText: '取消',
+        variant: 'warning'
+      });
+      if (!ok) return;
       
       // 从编辑器中删除选中的项
       const editor = this.$refs.richEditor || document.querySelector('.rich-editor');
@@ -1176,14 +1190,14 @@ export default {
         this.setupPreviewCheckboxes();
       });
       
-      alert('删除成功');
+      showAlert({ title: '成功', message: '删除成功', variant: 'success' });
     },
     sendGuidance() {
       if (!this.selectedStudent) {
-        alert('请先选择学生');
+        showAlert({ title: '提示', message: '请先选择学生', variant: 'warning' });
         return;
       }
-      alert('指导已发送');
+      showAlert({ title: '成功', message: '指导已发送', variant: 'success' });
     },
     toggleSelectAll() {
       const items = this.pushType === 'courseware' ? this.coursewares :
@@ -1200,7 +1214,11 @@ export default {
       const selected = items.filter(item => item.selected);
       const className = this.batchSelectedClass ?
         this.classes.find(c => c.id === this.batchSelectedClass)?.name : '全部班级';
-      alert(`将向${className}推送${selected.length}个${this.pushType === 'courseware' ? '课件' : this.pushType === 'picturebook' ? '绘本' : '学习指导'}`);
+      showAlert({
+        title: '提示',
+        message: `将向${className}推送${selected.length}个${this.pushType === 'courseware' ? '课件' : this.pushType === 'picturebook' ? '绘本' : '学习指导'}`,
+        variant: 'info'
+      });
     }
   }
 };

@@ -342,7 +342,7 @@
         <h2>每日课件或英语绘本推荐</h2>
         <div class="header-actions">
           <button class="btn-primary" @click="saveRecommendation">
-            💾 保存推荐
+            📤 发送推荐
           </button>
         </div>
       </div>
@@ -707,6 +707,7 @@ import { fileService } from '@/services/fileService';
 import { childEnglishApi } from '@/api/childEnglishApi';
 import { usePreviewStore } from '@/stores/previewStore';
 import { userService } from '@/services/userService';
+import { showAlert, showConfirm } from '@/services/dialogService';
 
 export default {
   name: 'TeachingContent',
@@ -1151,16 +1152,23 @@ export default {
         return;
       }
 
-      if (confirm(`确定要删除课件 "${fileName}" 吗？`)) {
-        try {
-          await fileService.deleteFile(fileName);
-          this.$message?.success(`课件 "${fileName}" 删除成功`);
-          // 重新加载列表
-          this.loadCoursewares();
-        } catch (error) {
-          console.error('删除课件失败:', error);
-          this.$message?.error(`删除课件失败: ${error.message || '未知错误'}`);
-        }
+      const ok = await showConfirm({
+        title: '删除课件',
+        message: `确定要删除课件 "${fileName}" 吗？`,
+        confirmText: '删除',
+        cancelText: '取消',
+        variant: 'warning'
+      });
+      if (!ok) return;
+
+      try {
+        await fileService.deleteFile(fileName);
+        this.$message?.success(`课件 "${fileName}" 删除成功`);
+        // 重新加载列表
+        this.loadCoursewares();
+      } catch (error) {
+        console.error('删除课件失败:', error);
+        this.$message?.error(`删除课件失败: ${error.message || '未知错误'}`);
       }
     },
 
@@ -1236,16 +1244,23 @@ export default {
         return;
       }
 
-      if (confirm(`确定要删除绘本 "${fileName}" 吗？`)) {
-        try {
-          await fileService.deleteFile(fileName);
-          this.$message?.success(`绘本 "${fileName}" 删除成功`);
-          // 重新加载列表
-          this.loadPicturebooks();
-        } catch (error) {
-          console.error('删除绘本失败:', error);
-          this.$message?.error(`删除绘本失败: ${error.message || '未知错误'}`);
-        }
+      const ok = await showConfirm({
+        title: '删除绘本',
+        message: `确定要删除绘本 "${fileName}" 吗？`,
+        confirmText: '删除',
+        cancelText: '取消',
+        variant: 'warning'
+      });
+      if (!ok) return;
+
+      try {
+        await fileService.deleteFile(fileName);
+        this.$message?.success(`绘本 "${fileName}" 删除成功`);
+        // 重新加载列表
+        this.loadPicturebooks();
+      } catch (error) {
+        console.error('删除绘本失败:', error);
+        this.$message?.error(`删除绘本失败: ${error.message || '未知错误'}`);
       }
     },
 
@@ -1322,16 +1337,23 @@ export default {
         return;
       }
 
-      if (confirm(`确定要删除音频 "${fileName}" 吗？`)) {
-        try {
-          await fileService.deleteFile(fileName);
-          this.$message?.success(`音频 "${fileName}" 删除成功`);
-          // 重新加载列表
-          this.loadAudios();
-        } catch (error) {
-          console.error('删除音频失败:', error);
-          this.$message?.error(`删除音频失败: ${error.message || '未知错误'}`);
-        }
+      const ok = await showConfirm({
+        title: '删除音频',
+        message: `确定要删除音频 "${fileName}" 吗？`,
+        confirmText: '删除',
+        cancelText: '取消',
+        variant: 'warning'
+      });
+      if (!ok) return;
+
+      try {
+        await fileService.deleteFile(fileName);
+        this.$message?.success(`音频 "${fileName}" 删除成功`);
+        // 重新加载列表
+        this.loadAudios();
+      } catch (error) {
+        console.error('删除音频失败:', error);
+        this.$message?.error(`删除音频失败: ${error.message || '未知错误'}`);
       }
     },
 
@@ -1494,9 +1516,14 @@ export default {
     },
     // 删除音频库音频
     async deleteAudioLibrary(id) {
-      if (!confirm('确定要删除这个音频吗？')) {
-        return;
-      }
+      const ok = await showConfirm({
+        title: '删除音频',
+        message: '确定要删除这个音频吗？',
+        confirmText: '删除',
+        cancelText: '取消',
+        variant: 'warning'
+      });
+      if (!ok) return;
       try {
         const response = await childEnglishApi.deleteAudioLibraryAudio(id);
         if (response && response.code === 200) {
@@ -1515,7 +1542,7 @@ export default {
       const file = event.target.files[0];
       if (file) {
         if (!file.type.startsWith('audio/')) {
-          alert('请选择音频文件');
+          showAlert({ title: '提示', message: '请选择音频文件', variant: 'warning' });
           return;
         }
         this.audioLibraryForm.selectedFile = file;
@@ -1524,19 +1551,19 @@ export default {
     // 提交音频库上传
     async submitAudioLibraryUpload() {
       if (!this.audioLibraryForm.title || !this.audioLibraryForm.title.trim()) {
-        alert('请输入音频标题');
+        await showAlert({ title: '提示', message: '请输入音频标题', variant: 'warning' });
         return;
       }
       if (!this.audioLibraryForm.audioType) {
-        alert('请选择音频类型');
+        await showAlert({ title: '提示', message: '请选择音频类型', variant: 'warning' });
         return;
       }
       if (!this.audioLibraryForm.difficulty) {
-        alert('请选择难度');
+        await showAlert({ title: '提示', message: '请选择难度', variant: 'warning' });
         return;
       }
       if (!this.audioLibraryForm.selectedFile) {
-        alert('请选择音频文件');
+        await showAlert({ title: '提示', message: '请选择音频文件', variant: 'warning' });
         return;
       }
 
@@ -1545,7 +1572,7 @@ export default {
         const uploadUser = await this.getCurrentUserIdentifier();
         
         if (!uploadUser) {
-          alert('无法获取用户信息，请重新登录');
+          await showAlert({ title: '提示', message: '无法获取用户信息，请重新登录', variant: 'warning' });
           this.uploadingAudioLibrary = false;
           return;
         }
@@ -1909,13 +1936,21 @@ export default {
         const item = event.target.closest('.editable-item');
         if (item) {
           // 确认删除
-          if (confirm('确定要删除这个' + (item.classList.contains('audio-embed') ? '语音' : '文件') + '吗？')) {
+          const targetName = item.classList.contains('audio-embed') ? '语音' : '文件';
+          showConfirm({
+            title: '删除',
+            message: '确定要删除这个' + targetName + '吗？',
+            confirmText: '删除',
+            cancelText: '取消',
+            variant: 'warning'
+          }).then((ok) => {
+            if (!ok) return;
             item.remove();
             // 更新编辑器内容
             if (this.$refs.richEditor) {
               this.updateRecommendationContent({ target: this.$refs.richEditor });
             }
-          }
+          });
         }
         return;
       }

@@ -20,9 +20,6 @@ import org.springframework.web.multipart.MultipartFile;
 
 import java.io.FileNotFoundException;
 import java.io.IOException;
-import java.nio.file.Files;
-import java.nio.file.Path;
-import java.nio.file.Paths;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -282,42 +279,40 @@ public class FileController {
     public ResponseEntity<Resource> previewFile(@PathVariable String fileName) {
         try {
             logger.info("文件预览请求: {}", fileName);
-            
+
             byte[] fileData = fileStorageService.loadFile(fileName);
-            
+
             if (fileData == null || fileData.length == 0) {
                 logger.error("预览文件数据为空: {}", fileName);
                 return ResponseEntity.notFound().build();
             }
-            
+
             ByteArrayResource resource = new ByteArrayResource(fileData);
-            
+
             // 获取文件MIME类型
             String contentType = "application/octet-stream";
             try {
-                Path filePath = Paths.get(fileStorageService.getUploadDir()).resolve(fileName);
-                if (Files.exists(filePath)) {
-                    String detectedType = Files.probeContentType(filePath);
-                    if (detectedType != null) {
-                        contentType = detectedType;
-                    }
+                Map<String, Object> info = fileStorageService.getFileInfo(fileName);
+                Object mime = info != null ? info.get("mimeType") : null;
+                if (mime != null && !mime.toString().trim().isEmpty() && !"unknown".equalsIgnoreCase(mime.toString())) {
+                    contentType = mime.toString();
                 }
             } catch (Exception e) {
                 logger.warn("无法检测文件类型: {}", fileName, e);
             }
-            
+
             // 获取原始文件名用于Content-Disposition
             String originalName = fileStorageService.getOriginalFileName(fileName);
             String displayName = originalName != null && !originalName.equals(fileName) ? originalName : fileName;
 
             HttpHeaders headers = new HttpHeaders();
             // 使用 inline 而不是 attachment，这样浏览器会尝试预览而不是下载
-            headers.add(HttpHeaders.CONTENT_DISPOSITION, "inline; filename=\"" + 
+            headers.add(HttpHeaders.CONTENT_DISPOSITION, "inline; filename=\"" +
                     java.net.URLEncoder.encode(displayName, "UTF-8") + "\"");
             headers.add(HttpHeaders.CONTENT_TYPE, contentType);
             headers.add(HttpHeaders.CACHE_CONTROL, "public, max-age=3600");
 
-            logger.info("文件预览准备完成: {}, 大小: {} bytes, contentType: {}", 
+            logger.info("文件预览准备完成: {}, 大小: {} bytes, contentType: {}",
                     fileName, fileData.length, contentType);
 
             return ResponseEntity.ok()

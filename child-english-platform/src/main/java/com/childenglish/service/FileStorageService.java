@@ -1,10 +1,14 @@
 package com.childenglish.service;
 
+import com.childenglish.storage.StoredObjectStat;
+import com.childenglish.storage.StorageService;
+import com.childenglish.storage.StorageType;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.scheduling.annotation.Scheduled;
+
 import org.springframework.stereotype.Service;
 import org.springframework.web.multipart.MultipartFile;
 
@@ -57,6 +61,9 @@ public class FileStorageService {
     @org.springframework.context.annotation.Lazy
     private FileChunkService fileChunkService;
 
+    @Autowired
+    private StorageService storageService;
+
     // 文件名映射缓存（UUID文件名 -> 原始文件名）
     private final Map<String, String> fileNameMapping = new ConcurrentHashMap<>();
     
@@ -105,18 +112,24 @@ public class FileStorageService {
         // 安全检查（使用字节数组进行验证）
         validateFile(file, fileBytes);
 
+        StorageType storageType = storageService.getType();
+
         // 创建上传目录
         Path uploadPath = Paths.get(uploadDir);
-        if (!Files.exists(uploadPath)) {
-            Files.createDirectories(uploadPath);
-            logger.debug("创建上传目录: {}", uploadPath.toAbsolutePath());
+        if (storageType == StorageType.LOCAL) {
+            if (!Files.exists(uploadPath)) {
+                Files.createDirectories(uploadPath);
+                logger.debug("创建上传目录: {}", uploadPath.toAbsolutePath());
+            }
         }
 
         // 初始化元数据文件路径
-        if (metadataFilePath == null) {
-            metadataFilePath = uploadPath.resolve(".file-metadata.json");
-            // 初始化时加载已有的文件名映射
-            loadFileNameMapping();
+        if (storageType == StorageType.LOCAL) {
+            if (metadataFilePath == null) {
+                metadataFilePath = uploadPath.resolve(".file-metadata.json");
+                // 初始化时加载已有的文件名映射
+                loadFileNameMapping();
+            }
         }
 
         // 生成唯一文件名
@@ -124,62 +137,53 @@ public class FileStorageService {
         String fileExtension = getFileExtension(originalFileName).toLowerCase();
         String fileName = UUID.randomUUID().toString() + "." + fileExtension;
 
-        Path filePath = uploadPath.resolve(fileName);
-
         // 检查磁盘空间（在保存前检查）
-        try {
-            long freeSpace = uploadPath.toFile().getFreeSpace();
-            if (freeSpace < fileBytes.length) {
-                logger.error("磁盘空间不足: 需要 {} bytes, 可用 {} bytes", fileBytes.length, freeSpace);
-                throw new IOException("存储空间不足，请联系管理员");
+        if (storageType == StorageType.LOCAL) {
+            try {
+                long freeSpace = uploadPath.toFile().getFreeSpace();
+                if (freeSpace < fileBytes.length) {
+                    logger.error("磁盘空间不足: 需要 {} bytes, 可用 {} bytes", fileBytes.length, freeSpace);
+                    throw new IOException("存储空间不足，请联系管理员");
+                }
+            } catch (Exception e) {
+                if (e instanceof IOException) {
+                    throw e;
+                }
+                logger.warn("检查磁盘空间失败: {}", e.getMessage());
             }
-        } catch (Exception e) {
-            if (e instanceof IOException) {
-                throw e;
-            }
-            logger.warn("检查磁盘空间失败: {}", e.getMessage());
         }
-        
+
         // 保存文件（使用字节数组）
         try {
-            Files.write(filePath, fileBytes, StandardOpenOption.CREATE, StandardOpenOption.TRUNCATE_EXISTING);
+            storageService.put(fileName, fileBytes, file.getContentType());
         } catch (IOException e) {
-            // 检查是否是磁盘空间不足
             String errorMsg = e.getMessage();
             if (errorMsg != null && (errorMsg.contains("No space left") || errorMsg.contains("磁盘空间不足"))) {
-                logger.error("磁盘空间不足: {}", filePath.toAbsolutePath(), e);
                 throw new IOException("存储空间不足，请联系管理员", e);
             }
-            // 清理已上传的部分文件
             try {
-                Files.deleteIfExists(filePath);
-            } catch (IOException cleanupEx) {
-                logger.warn("清理部分上传文件失败: {}", filePath, cleanupEx);
+                storageService.delete(fileName);
+            } catch (Exception cleanupEx) {
+                logger.warn("清理部分上传文件失败: {}", fileName, cleanupEx);
             }
             throw new IOException("文件保存失败: " + e.getMessage(), e);
         }
-        
-        // 验证文件是否成功保存
-        if (!Files.exists(filePath)) {
-            logger.error("文件保存失败: 文件不存在 {}", filePath.toAbsolutePath());
-            throw new IOException("文件保存失败: 文件不存在");
-        }
-        
-        long savedFileSize = Files.size(filePath);
+
+        StoredObjectStat stat = storageService.stat(fileName);
+        long savedFileSize = stat.getSize();
         if (savedFileSize != fileBytes.length) {
             logger.error("文件保存失败: 大小不匹配 期望: {} bytes, 实际: {} bytes", fileBytes.length, savedFileSize);
-            // 清理不完整的文件
             try {
-                Files.deleteIfExists(filePath);
-            } catch (IOException cleanupEx) {
-                logger.warn("清理不完整文件失败: {}", filePath, cleanupEx);
+                storageService.delete(fileName);
+            } catch (Exception cleanupEx) {
+                logger.warn("清理不完整文件失败: {}", fileName, cleanupEx);
             }
             throw new IOException("文件保存失败: 大小不匹配");
         }
 
         // 保存文件名映射（UUID文件名 -> 原始文件名）
         saveFileNameMapping(fileName, originalFileName);
-        
+
         // 验证映射是否保存成功
         String verifyOriginalName = getOriginalFileName(fileName);
         if (!verifyOriginalName.equals(originalFileName)) {
@@ -190,7 +194,7 @@ public class FileStorageService {
 
         logger.debug("文件保存成功: {} -> {}, 大小: {} bytes, 保存后验证: {} bytes", 
                 originalFileName, fileName, fileBytes.length, savedFileSize);
-        
+
         // 如果指定了文件类型，保存到数据库
         if (fileType != null && !fileType.isEmpty()) {
             try {
@@ -202,24 +206,30 @@ public class FileStorageService {
                     fileInfo.setOriginalName(originalFileName);
                     fileInfo.setFileSize((long) fileBytes.length);
                     fileInfo.setFileType(fileType); // 使用传入的文件类型
-                    fileInfo.setFilePath(Paths.get(uploadDir, fileName).toString());
-                    
+                    fileInfo.setFilePath(storageService.toPath(fileName));
+
                     // 设置MIME类型
                     try {
-                        String contentType = Files.probeContentType(filePath);
+                        String contentType = file.getContentType();
+                        if (contentType != null) {
+                            contentType = contentType.split(";")[0].trim();
+                        }
+                        if (contentType == null || contentType.isEmpty()) {
+                            contentType = stat.getContentType();
+                        }
                         fileInfo.setMimeType(contentType != null ? contentType : "application/octet-stream");
                     } catch (Exception e) {
                         fileInfo.setMimeType("application/octet-stream");
                     }
-                    
+
                     fileInfo.setStatus(2); // 合并完成
                     fileInfo.setReviewStatus(0); // 待审核
                     fileInfo.setChunked(0);
-                    
+
                     Date now = new Date();
                     fileInfo.setUploadTime(now);
                     fileInfo.setCompleteTime(now);
-                    
+
                     int insertResult = fileInfoMapper.insert(fileInfo);
                     if (insertResult > 0) {
                         logger.info("文件信息已保存到数据库: fileName={}, fileType={}, id={}", 
@@ -244,7 +254,7 @@ public class FileStorageService {
                 // 文件保存成功，数据库保存失败不影响文件上传
             }
         }
-        
+
         return fileName;
     }
 
@@ -254,6 +264,12 @@ public class FileStorageService {
     public synchronized void saveFileNameMapping(String fileName, String originalName) {
         try {
             // 确保元数据文件路径已初始化
+            fileNameMapping.put(fileName, originalName);
+
+            if (storageService.getType() != StorageType.LOCAL) {
+                return;
+            }
+
             if (metadataFilePath == null) {
                 Path uploadPath = Paths.get(uploadDir);
                 if (!Files.exists(uploadPath)) {
@@ -262,19 +278,16 @@ public class FileStorageService {
                 metadataFilePath = uploadPath.resolve(".file-metadata.json");
                 logger.debug("初始化元数据文件路径: {}", metadataFilePath);
             }
-            
-            // 更新内存缓存
-            fileNameMapping.put(fileName, originalName);
-            
+
             // 读取现有元数据
             Map<String, String> metadata = loadFileNameMapping();
             metadata.put(fileName, originalName);
-            
+
             // 保存到文件
             String json = objectMapper.writeValueAsString(metadata);
             Files.write(metadataFilePath, json.getBytes(StandardCharsets.UTF_8), 
                     StandardOpenOption.CREATE, StandardOpenOption.TRUNCATE_EXISTING);
-            
+
             logger.debug("保存文件名映射: {} -> {}", fileName, originalName);
         } catch (Exception e) {
             logger.warn("保存文件名映射失败: {} -> {}, error={}", fileName, originalName, e.getMessage(), e);
@@ -290,7 +303,7 @@ public class FileStorageService {
             if (metadataFilePath != null && Files.exists(metadataFilePath)) {
                 byte[] bytes = Files.readAllBytes(metadataFilePath);
                 String json = new String(bytes, StandardCharsets.UTF_8);
-                
+
                 if (json != null && !json.trim().isEmpty()) {
                     Map<String, String> metadata = objectMapper.readValue(json, 
                             objectMapper.getTypeFactory().constructMapType(Map.class, String.class, String.class));
@@ -319,16 +332,25 @@ public class FileStorageService {
         if (originalName != null) {
             return originalName;
         }
-        
+
+        try {
+            com.childenglish.entity.FileInfo fileInfo = fileInfoMapper.selectByFileName(fileName);
+            if (fileInfo != null && fileInfo.getOriginalName() != null && !fileInfo.getOriginalName().isEmpty()) {
+                fileNameMapping.put(fileName, fileInfo.getOriginalName());
+                return fileInfo.getOriginalName();
+            }
+        } catch (Exception ignored) {
+        }
+
         // 从元数据文件加载
         Map<String, String> metadata = loadFileNameMapping();
         originalName = metadata.get(fileName);
-        
+
         if (originalName != null) {
             fileNameMapping.put(fileName, originalName);
             return originalName;
         }
-        
+
         // 如果找不到映射，返回文件名本身（去掉UUID部分，保留扩展名）
         return fileName;
     }
@@ -337,35 +359,28 @@ public class FileStorageService {
      * 加载文件
      */
     public byte[] loadFile(String fileName) throws IOException {
-        Path filePath = Paths.get(uploadDir).resolve(fileName);
-
-        // 安全检查：防止路径遍历攻击
-        if (!isSafeFilePath(filePath)) {
-            logger.warn("非法文件路径访问尝试: {}", fileName);
+        if (!isSafeFileName(fileName)) {
+            logger.warn("非法文件名访问尝试: {}", fileName);
             throw new SecurityException("非法文件路径访问");
         }
 
-        if (!Files.exists(filePath)) {
-            logger.warn("文件不存在: {}", filePath.toAbsolutePath());
-            throw new IOException("文件不存在: " + fileName);
-        }
+        StoredObjectStat stat = storageService.stat(fileName);
+        long fileSize = stat.getSize();
+        logger.debug("加载文件: {}, 大小: {} bytes", fileName, fileSize);
 
-        long fileSize = Files.size(filePath);
-        logger.debug("加载文件: {}, 路径: {}, 大小: {} bytes", fileName, filePath.toAbsolutePath(), fileSize);
-        
         if (fileSize == 0) {
             logger.warn("文件大小为0: {}", fileName);
             throw new IOException("文件大小为0: " + fileName);
         }
-        
-        byte[] fileData = Files.readAllBytes(filePath);
+
+        byte[] fileData = storageService.get(fileName);
         logger.debug("文件加载成功: {}, 读取大小: {} bytes", fileName, fileData.length);
-        
+
         if (fileData.length == 0) {
             logger.error("读取的文件数据为空: {}", fileName);
             throw new IOException("读取的文件数据为空: " + fileName);
         }
-        
+
         return fileData;
     }
 
@@ -374,10 +389,7 @@ public class FileStorageService {
      */
     public boolean deleteFile(String fileName) {
         try {
-            Path filePath = Paths.get(uploadDir).resolve(fileName);
-
-            // 安全检查：防止路径遍历攻击
-            if (!isSafeFilePath(filePath)) {
+            if (!isSafeFileName(fileName)) {
                 logger.warn("非法文件删除尝试: {}", fileName);
                 throw new SecurityException("非法文件路径访问");
             }
@@ -395,7 +407,7 @@ public class FileStorageService {
             } catch (Exception e) {
                 logger.warn("查询文件信息失败: fileName={}, error={}", fileName, e.getMessage());
             }
-            
+
             // 如果通过fileName查询不到，尝试从文件名提取MD5（如果文件名是MD5格式）
             if (fileMd5 == null || fileMd5.isEmpty()) {
                 if (fileName.length() >= 32) {
@@ -407,7 +419,7 @@ public class FileStorageService {
                     }
                 }
             }
-            
+
             // 如果仍然没有MD5，尝试通过原始文件名查询（从文件名映射获取）
             if ((fileMd5 == null || fileMd5.isEmpty()) && originalName == null) {
                 try {
@@ -429,7 +441,7 @@ public class FileStorageService {
                     logger.debug("通过原始文件名查询失败: fileName={}, error={}", fileName, e.getMessage());
                 }
             }
-            
+
             // 先删除所有相同MD5的记录（防止重复上传检测，必须在删除fileName之前）
             if (fileMd5 != null && !fileMd5.isEmpty()) {
                 try {
@@ -444,7 +456,7 @@ public class FileStorageService {
                     logger.error("❌ 删除MD5相关记录失败: fileMd5={}, error={}", fileMd5, e.getMessage(), e);
                 }
             }
-            
+
             // 删除数据库记录（删除fileName对应的记录，即使MD5已删除也要删除，以防万一）
             try {
                 int deletedCount = fileInfoMapper.deleteByFileName(fileName);
@@ -457,7 +469,7 @@ public class FileStorageService {
                 logger.error("❌ 删除数据库记录失败: fileName={}, error={}", fileName, e.getMessage(), e);
                 // 数据库删除失败不影响文件删除
             }
-            
+
             // 如果知道原始文件名，也尝试通过原始文件名删除（双重保险）
             if (originalName != null && !originalName.equals(fileName)) {
                 try {
@@ -469,7 +481,7 @@ public class FileStorageService {
                     logger.warn("通过原始文件名删除记录失败: originalName={}, error={}", originalName, e.getMessage());
                 }
             }
-            
+
             // 清理分片文件
             if (fileMd5 != null && !fileMd5.isEmpty()) {
                 try {
@@ -481,18 +493,20 @@ public class FileStorageService {
             }
 
             // 删除文件系统中的文件
-            boolean deleted = Files.deleteIfExists(filePath);
+            boolean deleted = storageService.delete(fileName);
             if (deleted) {
                 logger.info("文件删除成功: {}", fileName);
-                
+
                 // 删除文件名映射
                 try {
-                    Map<String, String> metadata = loadFileNameMapping();
-                    metadata.remove(fileName);
-                    if (metadataFilePath != null) {
-                        String json = objectMapper.writeValueAsString(metadata);
-                        Files.write(metadataFilePath, json.getBytes(StandardCharsets.UTF_8), 
-                                StandardOpenOption.CREATE, StandardOpenOption.TRUNCATE_EXISTING);
+                    if (storageService.getType() == StorageType.LOCAL) {
+                        Map<String, String> metadata = loadFileNameMapping();
+                        metadata.remove(fileName);
+                        if (metadataFilePath != null) {
+                            String json = objectMapper.writeValueAsString(metadata);
+                            Files.write(metadataFilePath, json.getBytes(StandardCharsets.UTF_8), 
+                                    StandardOpenOption.CREATE, StandardOpenOption.TRUNCATE_EXISTING);
+                        }
                     }
                     fileNameMapping.remove(fileName);
                 } catch (Exception e) {
@@ -546,7 +560,7 @@ public class FileStorageService {
                         String baseAllowed = allowed.split(";")[0].trim().toLowerCase();
                         return baseAllowed.equals(baseContentType) || allowed.equalsIgnoreCase(contentType);
                     });
-            
+
             if (!isAllowed) {
                 throw new IOException("不支持的文件格式: " + contentType);
             }
@@ -558,7 +572,7 @@ public class FileStorageService {
         // 多层安全检查（使用字节数组创建临时MultipartFile进行验证）
         // 注意：这里简化安全检查，避免多次读取流
         // 只进行基本的扩展名和MIME类型检查，更深入的检查在文件保存后进行
-        
+
         logger.debug("文件验证通过: {} ({}), 大小: {} bytes",
                 originalFileName, contentType, file.getSize());
     }
@@ -574,7 +588,7 @@ public class FileStorageService {
         } catch (IOException e) {
             throw new IOException("读取文件内容失败: " + e.getMessage());
         }
-        
+
         // 调用重载方法
         validateFile(file, fileBytes);
     }
@@ -604,32 +618,34 @@ public class FileStorageService {
         }
     }
 
+    private boolean isSafeFileName(String fileName) {
+        if (fileName == null || fileName.trim().isEmpty()) {
+            return false;
+        }
+        return !fileName.contains("..") && !fileName.contains("/") && !fileName.contains("\\");
+    }
+
     /**
      * 获取文件信息
      */
     public Map<String, Object> getFileInfo(String fileName) throws IOException {
-        Path filePath = Paths.get(uploadDir).resolve(fileName);
-
-        // 安全检查
-        if (!isSafeFilePath(filePath)) {
+        if (!isSafeFileName(fileName)) {
             throw new SecurityException("非法文件路径访问");
         }
 
-        if (!Files.exists(filePath)) {
-            throw new IOException("文件不存在: " + fileName);
-        }
+        StoredObjectStat stat = storageService.stat(fileName);
 
         Map<String, Object> fileInfo = new HashMap<>();
         fileInfo.put("fileName", fileName);
-        fileInfo.put("size", Files.size(filePath));
-        fileInfo.put("lastModified", Files.getLastModifiedTime(filePath).toMillis());
-        fileInfo.put("isRegularFile", Files.isRegularFile(filePath));
-        fileInfo.put("isReadable", Files.isReadable(filePath));
-        fileInfo.put("isWritable", Files.isWritable(filePath));
+        fileInfo.put("size", stat.getSize());
+        fileInfo.put("lastModified", stat.getLastModified() != null ? stat.getLastModified().toEpochMilli() : null);
+        fileInfo.put("isRegularFile", true);
+        fileInfo.put("isReadable", true);
+        fileInfo.put("isWritable", true);
 
         try {
-            fileInfo.put("mimeType", Files.probeContentType(filePath));
-        } catch (IOException e) {
+            fileInfo.put("mimeType", stat.getContentType() != null ? stat.getContentType() : "unknown");
+        } catch (Exception e) {
             fileInfo.put("mimeType", "unknown");
         }
 
@@ -642,6 +658,9 @@ public class FileStorageService {
      */
     @Scheduled(cron = "0 0 2 * * ?") // 每天凌晨2点执行
     public void cleanupOldFiles() {
+        if (storageService.getType() != StorageType.LOCAL) {
+            return;
+        }
         if (!cleanupEnabled) {
             logger.debug("文件清理功能已禁用");
             return;
@@ -696,6 +715,18 @@ public class FileStorageService {
         Map<String, Object> storageInfo = new HashMap<>();
 
         try {
+            if (storageService.getType() != StorageType.LOCAL) {
+                storageInfo.put("fileCount", 0);
+                storageInfo.put("totalSize", 0);
+                storageInfo.put("totalSizeMB", 0);
+                storageInfo.put("uploadDir", "");
+                storageInfo.put("maxFileSize", maxFileSize);
+                storageInfo.put("maxFileSizeMB", maxFileSize / 1024 / 1024);
+                storageInfo.put("cleanupEnabled", cleanupEnabled);
+                storageInfo.put("cleanupAge", cleanupAge);
+                storageInfo.put("allowedExtensions", ALLOWED_EXTENSIONS);
+                return storageInfo;
+            }
             Path uploadPath = Paths.get(uploadDir);
             if (Files.exists(uploadPath)) {
                 try (Stream<Path> files = Files.list(uploadPath)) {
@@ -781,7 +812,7 @@ public class FileStorageService {
                 // 查询所有文件
                 dbFiles = fileInfoMapper.selectByStatus(2); // 合并完成的文件
             }
-            
+
             if (dbFiles != null && !dbFiles.isEmpty()) {
                 for (com.childenglish.entity.FileInfo fileInfo : dbFiles) {
                     Map<String, Object> fileMap = new HashMap<>();
@@ -808,14 +839,14 @@ public class FileStorageService {
         } catch (Exception e) {
             logger.warn("从数据库读取文件列表失败，将只使用文件系统数据: {}", e.getMessage());
         }
-        
+
         // 从文件系统获取文件列表
         List<Map<String, Object>> fsFileList = getFileListFromFileSystem(type);
-        
+
         // 合并数据库和文件系统的数据
         // 优先使用数据库中的数据（包含审核状态等信息），文件系统中存在但数据库中没有的文件也添加
         List<Map<String, Object>> mergedFileList = new ArrayList<>();
-        
+
         // 先添加数据库中的文件（需要再次按类型筛选，确保类型正确）
         for (Map<String, Object> dbFile : dbFileMap.values()) {
             // 如果指定了类型筛选，确保文件类型匹配
@@ -829,7 +860,7 @@ public class FileStorageService {
             }
             mergedFileList.add(dbFile);
         }
-        
+
         // 添加文件系统中存在但数据库中没有的文件，并自动同步到数据库
         for (Map<String, Object> fsFile : fsFileList) {
             String fileName = (String) fsFile.get("fileName");
@@ -870,8 +901,8 @@ public class FileStorageService {
                     fileInfo.setMimeType((String) fsFile.get("mimeType"));
                     
                     // 设置文件路径
-                    Path filePath = Paths.get(uploadDir, fileName);
-                    fileInfo.setFilePath(filePath.toString());
+                    String filePath = storageService.toPath(fileName);
+                    fileInfo.setFilePath(filePath);
                     
                     // 尝试从文件名提取MD5（如果文件名是MD5格式）
                     if (fileName.length() == 32 && fileName.matches("[0-9a-f]{32}")) {
@@ -979,7 +1010,7 @@ public class FileStorageService {
                 }
             }
         }
-        
+
         // 按上传时间倒序排序
         mergedFileList.sort((a, b) -> {
             Long timeA = (Long) a.get("uploadTime");
@@ -988,7 +1019,7 @@ public class FileStorageService {
             if (timeB == null) timeB = 0L;
             return timeB.compareTo(timeA);
         });
-        
+
         logger.debug("合并后的文件列表，共 {} 个文件（类型筛选: {}）", mergedFileList.size(), type);
         return mergedFileList;
     }
@@ -998,16 +1029,21 @@ public class FileStorageService {
      */
     public List<Map<String, Object>> getFileListFromFileSystem(String type) throws IOException {
         List<Map<String, Object>> fileList = new java.util.ArrayList<>();
-        
+
+        if (storageService.getType() != StorageType.LOCAL) {
+            return fileList;
+        }
+
         logger.debug("开始从文件系统获取文件列表，上传目录: {}, 类型筛选: {}", uploadDir, type);
-        
+
         try {
             Path uploadPath = Paths.get(uploadDir);
+
             if (!Files.exists(uploadPath)) {
                 logger.warn("上传目录不存在: {}", uploadPath.toAbsolutePath());
                 return fileList;
             }
-            
+
             logger.debug("上传目录存在: {}", uploadPath.toAbsolutePath());
 
             // 排除元数据文件

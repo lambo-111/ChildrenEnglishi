@@ -391,6 +391,7 @@
 <script>
 import { childEnglishApi } from '@/api/childEnglishApi';
 import websocketService from '@/utils/websocket';
+import { showAlert, showConfirm } from '@/services/dialogService';
 
 export default {
   name: 'ContactParent',
@@ -726,7 +727,7 @@ export default {
       } else if (message.type === 'error') {
         // 错误消息
         console.error('WebSocket错误:', message.message);
-        alert(message.message);
+        showAlert({ title: '提示', message: message.message, variant: 'error' });
       }
     },
 
@@ -819,7 +820,7 @@ export default {
       files.forEach(file => {
         // 检查文件大小（最大50MB）
         if (file.size > 50 * 1024 * 1024) {
-          alert(`文件 ${file.name} 大小超过50MB限制`);
+          showAlert({ title: '提示', message: `文件 ${file.name} 大小超过50MB限制`, variant: 'warning' });
           return;
         }
         this.selectedFiles.push(file);
@@ -833,12 +834,12 @@ export default {
       files.forEach(file => {
         // 检查是否为图片
         if (!file.type.startsWith('image/')) {
-          alert(`文件 ${file.name} 不是图片格式`);
+          showAlert({ title: '提示', message: `文件 ${file.name} 不是图片格式`, variant: 'warning' });
           return;
         }
         // 检查文件大小（最大10MB）
         if (file.size > 10 * 1024 * 1024) {
-          alert(`图片 ${file.name} 大小超过10MB限制`);
+          showAlert({ title: '提示', message: `图片 ${file.name} 大小超过10MB限制`, variant: 'warning' });
           return;
         }
         // 创建预览
@@ -902,7 +903,7 @@ export default {
           }
         } catch (error) {
           console.error(`上传文件 ${file.name} 失败:`, error);
-          alert(`文件 ${file.name} 上传失败`);
+          showAlert({ title: '上传失败', message: `文件 ${file.name} 上传失败`, variant: 'error' });
         }
       }
 
@@ -934,7 +935,7 @@ export default {
           }
         } catch (error) {
           console.error(`上传图片 ${imageData.name} 失败:`, error);
-          alert(`图片 ${imageData.name} 上传失败`);
+          showAlert({ title: '上传失败', message: `图片 ${imageData.name} 上传失败`, variant: 'error' });
         }
       }
 
@@ -994,7 +995,7 @@ export default {
         // 验证是否选择了联系人
         if (!this.selectedParent || !this.selectedParent.id) {
           console.error('❌ 发送消息失败: 未选择联系人');
-          alert('请先选择要发送消息的家长');
+          showAlert({ title: '提示', message: '请先选择要发送消息的家长', variant: 'warning' });
           this.messages.pop(); // 移除刚添加的消息
           return;
         }
@@ -1005,7 +1006,7 @@ export default {
             receiverId: this.selectedParent.id,
             currentUserId: this.currentUserId
           });
-          alert('不能发送消息给自己，请选择其他联系人');
+          showAlert({ title: '提示', message: '不能发送消息给自己，请选择其他联系人', variant: 'warning' });
           this.messages.pop(); // 移除刚添加的消息
           return;
         }
@@ -1040,7 +1041,7 @@ export default {
         }
       } catch (error) {
         console.error('发送消息失败:', error);
-        alert('发送消息失败，请稍后重试');
+        showAlert({ title: '发送失败', message: '发送消息失败，请稍后重试', variant: 'error' });
         // 如果发送失败，从消息列表中移除刚添加的消息
         this.messages.pop();
       }
@@ -1071,7 +1072,7 @@ export default {
 
     quickContact(type) {
       if (!this.selectedParent) {
-        alert('请先选择一位家长');
+        showAlert({ title: '提示', message: '请先选择一位家长', variant: 'warning' });
         return;
       }
 
@@ -1115,29 +1116,35 @@ export default {
     deleteParent(parent) {
       // 有关系的联系人不能删除
       if (parent.isRelated) {
-        alert('有关系的联系人不能删除');
+        showAlert({ title: '提示', message: '有关系的联系人不能删除', variant: 'warning' });
         return;
       }
 
-      if (!confirm(`确定要删除与${parent.name}的对话吗？\n（消息记录不会被删除）`)) {
-        return;
-      }
+      showConfirm({
+        title: '删除对话',
+        message: `确定要删除与${parent.name}的对话吗？\n（消息记录不会被删除）`,
+        confirmText: '删除',
+        cancelText: '取消',
+        variant: 'warning'
+      }).then((ok) => {
+        if (!ok) return;
 
-      // 如果删除的是当前选中的家长，清空选中状态
-      if (this.selectedParent && this.selectedParent.id === parent.id) {
-        this.selectedParent = null;
-        this.messages = [];
-      }
+        // 如果删除的是当前选中的家长，清空选中状态
+        if (this.selectedParent && this.selectedParent.id === parent.id) {
+          this.selectedParent = null;
+          this.messages = [];
+        }
 
-      // 从列表中移除
-      const index = this.parents.findIndex(p => p.id === parent.id);
-      if (index > -1) {
-        this.parents.splice(index, 1);
-        console.log('✅ 已删除对话:', parent.name);
-      }
+        // 从列表中移除
+        const index = this.parents.findIndex(p => p.id === parent.id);
+        if (index > -1) {
+          this.parents.splice(index, 1);
+          console.log('✅ 已删除对话:', parent.name);
+        }
 
-      // 从localStorage中删除
-      this.removeSavedContact(parent.id);
+        // 从localStorage中删除
+        this.removeSavedContact(parent.id);
+      });
     },
 
     // 从localStorage加载保存的联系人
@@ -1343,21 +1350,25 @@ export default {
     async saveTeacherInfo() {
       // 验证在线时间格式（允许一位或两位数字，如 9:00 或 09:00）
       if (this.teacherInfo.onlineTime && !this.teacherInfo.onlineTime.match(/^\d{1,2}:\d{2}-\d{1,2}:\d{2}$/)) {
-        alert('在线时间格式不正确，应为：HH:mm-HH:mm（如：9:00-18:00 或 09:00-18:00）');
+        await showAlert({
+          title: '提示',
+          message: '在线时间格式不正确，应为：HH:mm-HH:mm（如：9:00-18:00 或 09:00-18:00）',
+          variant: 'warning'
+        });
         return;
       }
 
       // 验证教学经验（0-50年）
       const experience = parseInt(this.teacherInfo.experience);
       if (isNaN(experience) || experience < 0 || experience > 50) {
-        alert('教学经验应在0-50年之间');
+        await showAlert({ title: '提示', message: '教学经验应在0-50年之间', variant: 'warning' });
         return;
       }
 
       // 验证学生评价（0-5.0）
       const rating = parseFloat(this.teacherInfo.rating);
       if (isNaN(rating) || rating < 0 || rating > 5) {
-        alert('学生评价应在0-5.0之间');
+        await showAlert({ title: '提示', message: '学生评价应在0-5.0之间', variant: 'warning' });
         return;
       }
 
@@ -1372,16 +1383,20 @@ export default {
         });
 
         if (response && response.code === 200) {
-          alert('信息更新成功');
+          await showAlert({ title: '成功', message: '信息更新成功', variant: 'success' });
           this.showEditInfo = false;
           // 重新加载老师信息
           await this.loadTeacherInfo();
         } else {
-          alert(response.msg || '信息更新失败');
+          await showAlert({
+            title: '操作失败',
+            message: response.msg || '信息更新失败',
+            variant: 'error'
+          });
         }
       } catch (error) {
         console.error('❌ 保存老师信息失败:', error);
-        alert('信息更新失败，请稍后重试');
+        await showAlert({ title: '操作失败', message: '信息更新失败，请稍后重试', variant: 'error' });
       }
     },
 
@@ -1401,7 +1416,7 @@ export default {
       }
 
       if (this.uploading) {
-        alert('正在上传文件，请稍候...');
+        showAlert({ title: '提示', message: '正在上传文件，请稍候...', variant: 'info' });
         return;
       }
 
@@ -1416,15 +1431,26 @@ export default {
         if (response && response.data) {
           // 显示AI建议，用户可以选择使用
           const suggestion = response.data;
-          if (confirm(`AI建议回复：\n\n${suggestion}\n\n是否使用此建议？`)) {
+          showConfirm({
+            title: '使用AI建议',
+            message: `AI建议回复：\n\n${suggestion}\n\n是否使用此建议？`,
+            confirmText: '使用',
+            cancelText: '取消',
+            variant: 'info'
+          }).then((ok) => {
+            if (!ok) return;
             this.newMessage = suggestion;
-          }
+          });
         } else {
-          alert('获取AI建议失败，请稍后重试');
+          showAlert({ title: '获取失败', message: '获取AI建议失败，请稍后重试', variant: 'error' });
         }
       } catch (error) {
         console.error('获取AI建议失败:', error);
-        alert('获取AI建议失败：' + (error.message || '请检查网络连接或AI服务配置'));
+        showAlert({
+          title: '获取失败',
+          message: '获取AI建议失败：' + (error.message || '请检查网络连接或AI服务配置'),
+          variant: 'error'
+        });
       }
     },
 

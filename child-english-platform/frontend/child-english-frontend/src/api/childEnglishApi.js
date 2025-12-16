@@ -995,6 +995,27 @@ export const childEnglishApi = {
     return response;
   },
 
+  // 帮助中心留言相关API
+  async submitFeedbackMessage(data) {
+    const response = await api.post('/parent/feedback/messages', data);
+    return response;
+  },
+
+  async getMyFeedbackMessages() {
+    const response = await api.get('/parent/feedback/messages');
+    return response;
+  },
+
+  async getAdminFeedbackMessages() {
+    const response = await api.get('/admin/feedback/messages');
+    return response;
+  },
+
+  async replyFeedbackMessage(id, data) {
+    const response = await api.post(`/admin/feedback/messages/${id}/reply`, data);
+    return response;
+  },
+
   // 学习计划相关API
   // 创建学习计划（家长）
   async createStudyPlan(data) {
@@ -1012,6 +1033,12 @@ export const childEnglishApi = {
   // 删除学习计划
   async deleteStudyPlan(planId) {
     const response = await api.delete(`/parent/study-plans/${planId}`);
+    return response;
+  },
+
+  // 更新学习计划（家长，用于编辑每日任务）
+  async updateStudyPlan(planId, data) {
+    const response = await api.put(`/parent/study-plans/${planId}`, data);
     return response;
   },
 

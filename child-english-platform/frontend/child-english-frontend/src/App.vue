@@ -2,16 +2,19 @@
   <div id="app">
     <router-view />
     <FilePreviewModal />
+    <GlobalDialogHost />
   </div>
 </template>
 
 <script>
 import FilePreviewModal from '@/components/FilePreviewModal.vue';
+import GlobalDialogHost from '@/components/GlobalDialogHost.vue';
 
 export default {
   name: 'App',
   components: {
-    FilePreviewModal
+    FilePreviewModal,
+    GlobalDialogHost
   }
 }
 </script>

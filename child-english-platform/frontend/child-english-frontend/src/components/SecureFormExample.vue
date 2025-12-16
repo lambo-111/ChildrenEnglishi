@@ -51,7 +51,7 @@
       </div>
 
       <button type="submit" :disabled="!isFormValid || submitting" class="submit-btn">
-        {{ submitting ? '提交中...' : '提交' }}
+        {{ submitting ? '保存中...' : '保存' }}
       </button>
     </form>
   </div>
@@ -60,6 +60,7 @@
 <script>
 import { validateUsername, validatePassword, validateEmail, validatePhone } from '@/utils/validation';
 import { debounce } from '@/utils/debounce';
+import { showAlert } from '@/services/dialogService';
 
 export default {
   name: 'SecureFormExample',
@@ -152,11 +153,11 @@ export default {
       try {
         // 这里调用API提交表单
         // const response = await api.submitForm(this.formData);
-        console.log('提交表单:', this.formData);
-        alert('表单提交成功！');
+        console.log('保存表单:', this.formData);
+        showAlert({ title: '成功', message: '保存成功！', variant: 'success' });
       } catch (error) {
-        console.error('提交失败:', error);
-        alert('提交失败，请重试');
+        console.error('保存失败:', error);
+        showAlert({ title: '失败', message: '保存失败，请重试', variant: 'error' });
       } finally {
         this.submitting = false;
       }

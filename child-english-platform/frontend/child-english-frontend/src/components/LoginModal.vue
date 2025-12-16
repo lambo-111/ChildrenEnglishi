@@ -1,13 +1,16 @@
 <template>
   <div class="login-modal-overlay" @click="closeModal">
     <div class="login-modal" @click.stop>
-      <button class="close-btn" @click="closeModal">×</button>
+      <button class="close-btn" @click="closeModal" aria-label="关闭">×</button>
 
-      <h2>用户登录</h2>
+      <div class="modal-header">
+        <h2 class="modal-title">用户登录</h2>
+        <p class="modal-subtitle">欢迎回来，请先完成登录</p>
+      </div>
 
       <form @submit.prevent="handleLogin" method="post">
         <div class="form-group">
-          <label>用户名:</label>
+          <label>用户名</label>
           <input
             v-model="credentials.username"
             type="text"
@@ -17,7 +20,7 @@
         </div>
 
         <div class="form-group">
-          <label>密码:</label>
+          <label>密码</label>
           <input
             v-model="credentials.password"
             type="password"
@@ -27,7 +30,7 @@
         </div>
 
         <div class="form-group">
-          <label>验证码:</label>
+          <label>验证码</label>
           <div class="captcha-container">
             <input
               v-model="credentials.captcha"
@@ -83,6 +86,7 @@
 import { childEnglishApi } from '@/api/childEnglishApi';
 import { encryptPassword } from '@/utils/encryption';
 import ForgotPasswordModal from './ForgotPasswordModal.vue';
+import { showAlert } from '@/services/dialogService';
 
 export default {
   name: 'LoginModal',
@@ -140,11 +144,15 @@ export default {
           this.credentials.captcha = '';
         } else {
           console.error('获取验证码失败:', response.message);
-          alert('获取验证码失败，请刷新页面重试');
+          showAlert({ title: '提示', message: '获取验证码失败，请刷新页面重试', variant: 'error' });
         }
       } catch (error) {
         console.error('获取验证码错误:', error);
-        alert('获取验证码失败: ' + (error.response?.data?.message || error.message));
+        showAlert({
+          title: '提示',
+          message: '获取验证码失败: ' + (error.response?.data?.message || error.message),
+          variant: 'error'
+        });
       }
     },
 
@@ -157,7 +165,7 @@ export default {
 
       // 验证码校验
       if (!this.credentials.captcha || this.credentials.captcha.trim() === '') {
-        alert('请输入验证码');
+        showAlert({ title: '提示', message: '请输入验证码', variant: 'warning' });
         return;
       }
       
@@ -187,13 +195,13 @@ export default {
           this.$emit('login-success', response.data.user);
           this.closeModal();
         } else {
-          alert('登录失败: ' + response.message);
+          showAlert({ title: '登录失败', message: '登录失败: ' + response.message, variant: 'error' });
           // 登录失败后刷新验证码
           this.refreshCaptcha();
         }
       } catch (error) {
         const errorMessage = error.response?.data?.message || error.message;
-        alert('登录失败: ' + errorMessage);
+        showAlert({ title: '登录失败', message: '登录失败: ' + errorMessage, variant: 'error' });
         // 登录失败后刷新验证码
         this.refreshCaptcha();
       } finally {
@@ -211,7 +219,8 @@ export default {
   left: 0;
   right: 0;
   bottom: 0;
-  background: rgba(0, 0, 0, 0.5);
+  background: rgba(15, 23, 42, 0.55);
+  backdrop-filter: blur(10px);
   display: flex;
   justify-content: center;
   align-items: center;
@@ -219,92 +228,137 @@ export default {
 }
 
 .login-modal {
-  background: white;
-  padding: 30px;
-  border-radius: 15px;
-  width: 400px;
+  width: 420px;
   max-width: 90%;
   position: relative;
-  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.3);
+  padding: 28px;
+  border-radius: 20px;
+  background: rgba(255, 255, 255, 0.92);
+  border: 1px solid rgba(255, 255, 255, 0.7);
+  box-shadow:
+    0 24px 60px rgba(0, 0, 0, 0.25),
+    0 8px 18px rgba(0, 0, 0, 0.12);
+  transform: translateY(6px);
+  animation: modalIn 180ms ease-out forwards;
+}
+
+@keyframes modalIn {
+  from {
+    opacity: 0;
+    transform: translateY(10px) scale(0.99);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
 }
 
 .close-btn {
   position: absolute;
-  top: 15px;
-  right: 15px;
-  background: none;
-  border: none;
-  font-size: 24px;
+  top: 12px;
+  right: 12px;
+  width: 36px;
+  height: 36px;
+  border-radius: 10px;
+  background: rgba(2, 6, 23, 0.04);
+  border: 1px solid rgba(2, 6, 23, 0.06);
+  font-size: 22px;
   cursor: pointer;
-  color: #999;
+  color: rgba(2, 6, 23, 0.7);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
 }
 
 .close-btn:hover {
-  color: #333;
+  background: rgba(2, 6, 23, 0.07);
+  border-color: rgba(2, 6, 23, 0.09);
+  color: rgba(2, 6, 23, 0.85);
 }
 
-h2 {
-  text-align: center;
-  color: #2c3e50;
-  margin-bottom: 20px;
+.modal-header {
+  text-align: left;
+  margin-bottom: 18px;
+  padding-right: 44px;
+}
+
+.modal-title {
+  color: #0f172a;
+  font-size: 20px;
+  line-height: 1.2;
+  margin: 0;
+}
+
+.modal-subtitle {
+  margin-top: 6px;
+  color: rgba(15, 23, 42, 0.68);
+  font-size: 13px;
 }
 
 .form-group {
-  margin-bottom: 20px;
+  margin-bottom: 14px;
 }
 
 .form-group label {
   display: block;
-  margin-bottom: 8px;
-  color: #2c3e50;
-  font-weight: bold;
+  margin-bottom: 6px;
+  color: rgba(15, 23, 42, 0.8);
+  font-weight: 600;
+  font-size: 13px;
 }
 
 .form-group input {
   width: 100%;
-  padding: 12px;
-  border: 2px solid #e0e0e0;
-  border-radius: 8px;
-  font-size: 16px;
-  transition: border-color 0.3s;
+  padding: 11px 12px;
+  border: 1px solid rgba(2, 6, 23, 0.12);
+  border-radius: 12px;
+  font-size: 14px;
+  transition: border-color 0.18s, box-shadow 0.18s, background 0.18s;
+  background: rgba(255, 255, 255, 0.9);
 }
 
 .form-group input:focus {
-  border-color: #3498db;
+  border-color: rgba(79, 70, 229, 0.6);
+  box-shadow: 0 0 0 4px rgba(79, 70, 229, 0.18);
   outline: none;
 }
 
 .login-btn {
   width: 100%;
-  padding: 12px;
-  background: #3498db;
+  padding: 11px 12px;
+  background: linear-gradient(135deg, #4f46e5, #7c3aed);
   color: white;
   border: none;
-  border-radius: 8px;
-  font-size: 16px;
+  border-radius: 12px;
+  font-size: 15px;
+  font-weight: 600;
   cursor: pointer;
-  transition: background 0.3s;
+  transition: transform 0.18s, filter 0.18s, box-shadow 0.18s;
+  box-shadow: 0 10px 22px rgba(79, 70, 229, 0.22);
 }
 
 .login-btn:hover:not(:disabled) {
-  background: #2980b9;
+  filter: brightness(1.02);
+  transform: translateY(-1px);
 }
 
 .login-btn:disabled {
-  background: #bdc3c7;
+  background: rgba(148, 163, 184, 0.8);
+  box-shadow: none;
   cursor: not-allowed;
 }
 
 .demo-accounts {
-  margin-top: 20px;
-  padding-top: 20px;
-  border-top: 1px solid #eee;
+  margin-top: 16px;
+  padding-top: 16px;
+  border-top: 1px solid rgba(2, 6, 23, 0.08);
 }
 
 .demo-accounts h4 {
-  color: #7f8c8d;
+  color: rgba(15, 23, 42, 0.62);
   margin-bottom: 10px;
-  font-size: 14px;
+  font-size: 12px;
+  font-weight: 600;
 }
 
 .account-list {
@@ -314,16 +368,19 @@ h2 {
 }
 
 .account-item {
-  padding: 8px 12px;
-  background: #f8f9fa;
-  border-radius: 6px;
+  padding: 8px 10px;
+  background: rgba(2, 6, 23, 0.04);
+  border: 1px solid rgba(2, 6, 23, 0.06);
+  border-radius: 10px;
   font-size: 12px;
   cursor: pointer;
-  transition: background 0.3s;
+  transition: background 0.18s, border-color 0.18s;
+  color: rgba(15, 23, 42, 0.82);
 }
 
 .account-item:hover {
-  background: #e9ecef;
+  background: rgba(2, 6, 23, 0.06);
+  border-color: rgba(2, 6, 23, 0.09);
 }
 
 .captcha-container {
@@ -340,19 +397,20 @@ h2 {
 .captcha-image-wrapper {
   width: 120px;
   height: 40px;
-  border: 2px solid #e0e0e0;
-  border-radius: 8px;
+  border: 1px solid rgba(2, 6, 23, 0.12);
+  border-radius: 12px;
   overflow: hidden;
   cursor: pointer;
-  transition: border-color 0.3s;
+  transition: border-color 0.18s, box-shadow 0.18s;
   display: flex;
   align-items: center;
   justify-content: center;
-  background: #f8f9fa;
+  background: rgba(2, 6, 23, 0.04);
 }
 
 .captcha-image-wrapper:hover {
-  border-color: #3498db;
+  border-color: rgba(79, 70, 229, 0.55);
+  box-shadow: 0 0 0 4px rgba(79, 70, 229, 0.14);
 }
 
 .captcha-image {
@@ -370,13 +428,14 @@ h2 {
 .forgot-password-link {
   text-align: right;
   margin-top: 10px;
-  margin-bottom: 15px;
+  margin-bottom: 6px;
 }
 
 .forgot-password-link a {
-  color: #3498db;
+  color: rgba(79, 70, 229, 0.95);
   text-decoration: none;
-  font-size: 14px;
+  font-size: 13px;
+  font-weight: 500;
 }
 
 .forgot-password-link a:hover {

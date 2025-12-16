@@ -13,6 +13,8 @@ import ModuleTimeDetail from '@/views/parent/ModuleTimeDetail.vue';
 import ModuleStarDetail from '@/views/parent/ModuleStarDetail.vue';
 import StudyPlan from '@/views/parent/StudyPlan.vue';
 import ContactTeacher from '@/views/parent/ContactTeacher.vue';
+import HelpCenter from '@/views/parent/HelpCenter.vue';
+import { showAlert } from '@/services/dialogService';
 // 儿童功能页面
 import ListeningLearning from '@/views/child/ListeningLearning.vue';
 import ReadingLearning from '@/views/child/ReadingLearning.vue';
@@ -100,6 +102,12 @@ const routes = [
     component: ContactTeacher,
     meta: { requiresAuth: true, role: 'parent' }
   },
+  {
+    path: '/parent/help',
+    name: 'HelpCenter',
+    component: HelpCenter,
+    meta: { requiresAuth: true, role: 'parent' }
+  },
   // 儿童功能路由
   {
     path: '/child/listening',
@@ -152,7 +160,7 @@ router.beforeEach((to, from, next) => {
     const userData = sessionStorage.getItem('user');
     
     if (!userData) {
-      alert('请先登录');
+      showAlert({ title: '提示', message: '请先登录', variant: 'warning' });
       next('/');
       return;
     }
@@ -160,7 +168,7 @@ router.beforeEach((to, from, next) => {
     try {
       const user = JSON.parse(userData);
       if (!user || !user.role) {
-        alert('用户信息不完整，请重新登录');
+        showAlert({ title: '提示', message: '用户信息不完整，请重新登录', variant: 'warning' });
         // 清除无效的用户数据
         sessionStorage.removeItem('user');
         sessionStorage.removeItem('token');
@@ -171,13 +179,13 @@ router.beforeEach((to, from, next) => {
       // 检查角色权限
       if (to.meta.role && user.role !== to.meta.role) {
         console.warn(`权限检查失败: 用户角色=${user.role}, 需要角色=${to.meta.role}`);
-        alert('您没有权限访问此页面');
+        showAlert({ title: '提示', message: '您没有权限访问此页面', variant: 'warning' });
         next('/');
         return;
       }
     } catch (error) {
       console.error('解析用户数据失败:', error);
-      alert('用户信息格式错误，请重新登录');
+      showAlert({ title: '提示', message: '用户信息格式错误，请重新登录', variant: 'warning' });
       // 清除无效的用户数据
       sessionStorage.removeItem('user');
       sessionStorage.removeItem('token');

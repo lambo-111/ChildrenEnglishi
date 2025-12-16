@@ -7,11 +7,8 @@
       </button>
       <h1>📅 学习计划</h1>
       <div class="header-actions">
-        <button class="action-btn create-btn" @click="showCreatePlan = true">
-          ➕ 创建计划
-        </button>
-        <button class="action-btn template-btn" @click="showPlanList = true">
-          📋 计划列表
+        <button class="action-btn create-btn" @click="openAddTaskModal">
+          ➕ 创建任务
         </button>
       </div>
     </div>
@@ -37,6 +34,62 @@
             </select>
             <span v-if="children.length === 0" class="no-children-hint">（请先关联孩子）</span>
             <span v-else class="children-count">（共{{ children.length }}个孩子）</span>
+          </div>
+        </div>
+
+        <div class="plan-statistics">
+          <div class="tasks-header" style="margin-bottom: 12px;">
+            <h3 style="cursor: pointer;" @click="statsExpanded = !statsExpanded">📈 统计（点击{{ statsExpanded ? '收起' : '展开' }}）</h3>
+            <button class="filter-btn" @click="statsExpanded = !statsExpanded">{{ statsExpanded ? '收起' : '展开' }}</button>
+          </div>
+
+          <div v-if="statsExpanded" class="settings-grid" style="margin-bottom: 12px;">
+            <div class="setting-item">
+              <label>时间范围</label>
+              <input v-if="statsMode === 'day'" type="date" v-model="statsDay" class="time-input">
+              <input v-else-if="statsMode === 'week'" type="week" v-model="statsWeek" class="time-input">
+              <input v-else type="month" v-model="statsMonth" class="time-input">
+              <div class="setting-value">{{ statsRangeLabel }}</div>
+            </div>
+            <div class="setting-item">
+              <label>统计周期</label>
+              <div class="tasks-filter" style="justify-content: flex-start;">
+                <button class="filter-btn" :class="{ active: statsMode === 'day' }" @click="statsMode = 'day'">今日</button>
+                <button class="filter-btn" :class="{ active: statsMode === 'week' }" @click="statsMode = 'week'">按周</button>
+                <button class="filter-btn" :class="{ active: statsMode === 'month' }" @click="statsMode = 'month'">按月</button>
+              </div>
+            </div>
+          </div>
+
+          <div v-if="statsExpanded" class="overview-stats">
+            <div class="overview-stat">
+              <div class="stat-icon">🧾</div>
+              <div class="stat-info">
+                <div class="stat-value">{{ statsSummary.total }}</div>
+                <div class="stat-label">任务总数</div>
+              </div>
+            </div>
+            <div class="overview-stat">
+              <div class="stat-icon">⏳</div>
+              <div class="stat-info">
+                <div class="stat-value">{{ statsSummary.pending }}</div>
+                <div class="stat-label">待完成</div>
+              </div>
+            </div>
+            <div class="overview-stat">
+              <div class="stat-icon">✅</div>
+              <div class="stat-info">
+                <div class="stat-value">{{ statsSummary.completed }}</div>
+                <div class="stat-label">已完成</div>
+              </div>
+            </div>
+            <div class="overview-stat">
+              <div class="stat-icon">📊</div>
+              <div class="stat-info">
+                <div class="stat-value">{{ statsSummary.completionRate }}%</div>
+                <div class="stat-label">完成率</div>
+              </div>
+            </div>
           </div>
         </div>
         
@@ -100,6 +153,7 @@
               :class="{
                 'other-month': date.otherMonth,
                 'today': date.isToday,
+                'selected': date.dateStr === selectedDate,
                 'has-task': date.hasTask,
                 'completed': date.completed
               }"
@@ -117,7 +171,7 @@
         <!-- 任务列表 -->
         <div class="tasks-section">
           <div class="tasks-header">
-            <h3>📝 今日任务</h3>
+            <h3>📝 {{ selectedDateLabel }}任务</h3>
             <div class="tasks-filter">
               <button 
                 v-for="filter in taskFilters" 
@@ -149,6 +203,12 @@
                 </div>
               </div>
               <div class="task-actions">
+                <button
+                  v-if="selectedDate === todayStr && task.completionImage"
+                  class="task-action-btn"
+                  title="查看学生完成证明"
+                  @click.stop="viewTaskFeedback(task)"
+                >👁️</button>
                 <button class="task-action-btn" @click="editTask(task)">✏️</button>
                 <button class="task-action-btn" @click="deleteTask(task)">🗑️</button>
               </div>
@@ -160,7 +220,7 @@
             </div>
           </div>
 
-          <button class="add-task-btn" @click="showAddTask = true">
+          <button class="add-task-btn" @click="openAddTaskModal">
             ➕ 添加任务
           </button>
         </div>
@@ -219,7 +279,7 @@
     </div>
 
     <!-- 创建计划弹窗 -->
-    <div v-if="showCreatePlan" class="modal-overlay" @click="showCreatePlan = false">
+    <div v-if="false && showCreatePlan" class="modal-overlay" @click="showCreatePlan = false">
       <div class="modal-content" @click.stop>
         <div class="modal-header">
           <h3>创建学习计划</h3>
@@ -268,11 +328,25 @@
               <option value="listening">磨耳朵听力</option>
               <option value="reading">绘本阅读</option>
               <option value="game">单词游戏</option>
+              <option value="other">其他</option>
             </select>
           </div>
           <div class="form-group">
             <label>计划日期</label>
             <input type="date" v-model="newTask.date" class="form-input">
+          </div>
+          <div class="form-group">
+            <label>持续时间</label>
+            <select v-model="newTask.repeatType" class="form-input">
+              <option value="single">1天</option>
+              <option value="week">1周（每天）</option>
+              <option value="month">1月（每天）</option>
+              <option value="custom">自定义天数（每天）</option>
+            </select>
+          </div>
+          <div v-if="newTask.repeatType === 'custom'" class="form-group">
+            <label>自定义天数</label>
+            <input type="number" v-model="newTask.customDays" min="1" max="365" step="1" class="form-input">
           </div>
           <div class="form-group">
             <label>预计时长（分钟）</label>
@@ -281,71 +355,44 @@
         </div>
         <div class="modal-footer">
           <button class="btn-cancel" @click="showAddTask = false">取消</button>
-          <button class="btn-confirm" @click="addTask">添加</button>
+          <button class="btn-confirm" :disabled="creatingTask" @click="addTask">{{ creatingTask ? '添加中…' : '添加' }}</button>
         </div>
       </div>
     </div>
 
-    <!-- 计划列表弹窗 -->
-    <div v-if="showPlanList" class="modal-overlay" @click="showPlanList = false">
-      <div class="modal-content plan-list-modal" @click.stop>
+    <!-- 编辑任务弹窗 -->
+    <div v-if="showEditTask" class="modal-overlay" @click="closeEditTask">
+      <div class="modal-content" @click.stop>
         <div class="modal-header">
-          <h3>📋 我的计划列表</h3>
-          <button class="modal-close" @click="showPlanList = false">×</button>
+          <h3>编辑任务</h3>
+          <button class="modal-close" @click="closeEditTask">×</button>
         </div>
         <div class="modal-body">
-          <div v-if="loadingPlans" class="loading-state">
-            <p>加载中...</p>
+          <div class="form-group">
+            <label>任务名称</label>
+            <input type="text" v-model="editTaskForm.title" placeholder="例如：完成单词游戏第3关" class="form-input">
           </div>
-          <div v-else-if="planList.length === 0" class="empty-state">
-            <div class="empty-icon">📭</div>
-            <h3>暂无计划</h3>
-            <p>您还没有为孩子创建学习计划</p>
+          <div class="form-group">
+            <label>所属模块</label>
+            <select v-model="editTaskForm.module" class="form-input">
+              <option value="listening">磨耳朵听力</option>
+              <option value="reading">绘本阅读</option>
+              <option value="game">单词游戏</option>
+              <option value="other">其他</option>
+            </select>
           </div>
-          <div v-else class="plans-list">
-            <div v-for="plan in planList" :key="plan.planId" class="plan-list-item">
-              <div class="plan-list-header">
-                <h4>{{ plan.planName }}</h4>
-                <div class="plan-header-actions">
-                  <span class="plan-status-badge" :class="'status-' + plan.status">
-                    {{ plan.status === '0' ? '进行中' : plan.status === '1' ? '已完成' : '已取消' }}
-                  </span>
-                  <button 
-                    class="delete-plan-btn" 
-                    @click="deletePlan(plan.planId, plan.planName)"
-                    title="删除计划"
-                  >
-                    🗑️
-                  </button>
-                </div>
-              </div>
-              <div class="plan-list-dates">
-                <span>📆 {{ formatDate(plan.startDate) }} 至 {{ formatDate(plan.endDate) }}</span>
-              </div>
-              <div v-if="plan.goals" class="plan-list-goals">
-                <strong>学习目标：</strong>
-                <p>{{ plan.goals }}</p>
-              </div>
-              <!-- 完成证明 -->
-              <div v-if="plan.status === '1' && plan.completionImage" class="completion-proof">
-                <strong>✅ 完成证明：</strong>
-                <div class="completion-image-wrapper">
-                  <img 
-                    :src="getImageUrl(plan.completionImage)" 
-                    alt="完成证明" 
-                    class="completion-image-thumb"
-                    @click="openImagePreview(getImageUrl(plan.completionImage))"
-                  >
-                  <button class="view-proof-btn" @click="openImagePreview(getImageUrl(plan.completionImage))">
-                    👁️ 查看大图
-                  </button>
-                </div>
-              </div>
-            </div>
+          <div class="form-group">
+            <label>计划日期</label>
+            <input type="date" v-model="editTaskForm.date" class="form-input">
+          </div>
+          <div class="form-group">
+            <label>预计时长（分钟）</label>
+            <input type="number" v-model="editTaskForm.duration" min="5" max="60" step="5" class="form-input">
           </div>
         </div>
         <div class="modal-footer">
-          <button class="btn-confirm" @click="showPlanList = false">关闭</button>
+          <button class="btn-cancel" @click="closeEditTask">取消</button>
+          <button class="btn-confirm" @click="saveEditTask">保存</button>
         </div>
       </div>
     </div>
@@ -367,6 +414,7 @@
 
 <script>
 import { childEnglishApi } from '@/api/childEnglishApi';
+import { showAlert, showConfirm } from '@/services/dialogService';
 
 export default {
   name: 'StudyPlan',
@@ -375,14 +423,15 @@ export default {
       selectedChildId: null,
       children: [],
       currentPlan: {
-        name: '11月学习计划',
-        duration: 30,
-        completedTasks: 18,
-        totalTasks: 30,
-        completionRate: 60,
-        streakDays: 7
+        name: '每日任务',
+        duration: 0,
+        completedTasks: 0,
+        totalTasks: 0,
+        completionRate: 0,
+        streakDays: 0
       },
       currentDate: new Date(),
+      selectedDate: new Date().toISOString().split('T')[0],
       weekdays: ['日', '一', '二', '三', '四', '五', '六'],
       selectedFilter: 'all',
       taskFilters: [
@@ -390,32 +439,7 @@ export default {
         { label: '待完成', value: 'pending' },
         { label: '已完成', value: 'completed' }
       ],
-      tasks: [
-        {
-          id: 1,
-          title: '完成单词游戏第3关',
-          module: '单词游戏',
-          time: '15分钟',
-          date: new Date().toISOString().split('T')[0],
-          completed: false
-        },
-        {
-          id: 2,
-          title: '阅读绘本《小王子》第5-8页',
-          module: '绘本阅读',
-          time: '20分钟',
-          date: new Date().toISOString().split('T')[0],
-          completed: true
-        },
-        {
-          id: 3,
-          title: '听力练习：英文儿歌3首',
-          module: '磨耳朵听力',
-          time: '25分钟',
-          date: new Date().toISOString().split('T')[0],
-          completed: false
-        }
-      ],
+      tasks: [],
       planSettings: {
         dailyDuration: 30,
         weeklyDays: 5,
@@ -424,12 +448,14 @@ export default {
       },
       showCreatePlan: false,
       showAddTask: false,
-      showPlanList: false,
-      planList: [], // 计划列表
-      loadingPlans: false,
-      notificationCheckInterval: null, // 通知检查定时器
+      showEditTask: false,
+      creatingTask: false,
+      statsExpanded: false,
+      statsMode: 'day',
+      statsDay: new Date().toISOString().split('T')[0],
+      statsWeek: '',
+      statsMonth: '',
       previewImageUrl: null, // 预览图片URL
-      lastCheckTime: null, // 上次检查时间
       newPlan: {
         name: '',
         startDate: '',
@@ -440,11 +466,29 @@ export default {
         title: '',
         module: 'game',
         date: new Date().toISOString().split('T')[0],
+        duration: 15,
+        repeatType: 'single',
+        customDays: 7
+      },
+      editTaskForm: {
+        id: null,
+        title: '',
+        module: 'game',
+        date: '',
         duration: 15
       }
     };
   },
   computed: {
+    todayStr() {
+      return new Date().toISOString().split('T')[0];
+    },
+    selectedDateLabel() {
+      if (!this.selectedDate) return '';
+      if (this.selectedDate === this.todayStr) return '今日';
+      const [y, m, d] = this.selectedDate.split('-');
+      return `${y}年${m}月${d}日`;
+    },
     currentMonthYear() {
       return `${this.currentDate.getFullYear()}年${this.currentDate.getMonth() + 1}月`;
     },
@@ -459,46 +503,59 @@ export default {
       const prevMonthLastDay = new Date(year, month, 0).getDate();
       const firstDayWeekday = firstDay.getDay();
       for (let i = firstDayWeekday - 1; i >= 0; i--) {
+        const day = prevMonthLastDay - i;
+        const fullDate = new Date(year, month - 1, day);
+        const dateStr = `${fullDate.getFullYear()}-${String(fullDate.getMonth() + 1).padStart(2, '0')}-${String(fullDate.getDate()).padStart(2, '0')}`;
+        const dayTasks = this.tasks.filter(t => t.date === dateStr);
         days.push({
-          day: prevMonthLastDay - i,
+          day,
+          fullDate,
+          dateStr,
           otherMonth: true,
           isToday: false,
-          hasTask: false,
-          completed: false
+          hasTask: dayTasks.length > 0,
+          completed: dayTasks.length > 0 ? dayTasks.every(t => t.completed) : false
         });
       }
       
       // 当前月的日期
       const today = new Date();
       for (let day = 1; day <= lastDay.getDate(); day++) {
+        const fullDate = new Date(year, month, day);
         const dateStr = `${year}-${String(month + 1).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
-        const task = this.tasks.find(t => t.date === dateStr);
+        const dayTasks = this.tasks.filter(t => t.date === dateStr);
         days.push({
           day,
+          fullDate,
+          dateStr,
           otherMonth: false,
           isToday: today.getFullYear() === year && today.getMonth() === month && today.getDate() === day,
-          hasTask: !!task,
-          completed: task?.completed || false
+          hasTask: dayTasks.length > 0,
+          completed: dayTasks.length > 0 ? dayTasks.every(t => t.completed) : false
         });
       }
       
       // 下个月的日期（补齐到42天）
       const remainingDays = 42 - days.length;
       for (let day = 1; day <= remainingDays; day++) {
+        const fullDate = new Date(year, month + 1, day);
+        const dateStr = `${fullDate.getFullYear()}-${String(fullDate.getMonth() + 1).padStart(2, '0')}-${String(fullDate.getDate()).padStart(2, '0')}`;
+        const dayTasks = this.tasks.filter(t => t.date === dateStr);
         days.push({
           day,
+          fullDate,
+          dateStr,
           otherMonth: true,
           isToday: false,
-          hasTask: false,
-          completed: false
+          hasTask: dayTasks.length > 0,
+          completed: dayTasks.length > 0 ? dayTasks.every(t => t.completed) : false
         });
       }
       
       return days;
     },
     filteredTasks() {
-      const today = new Date().toISOString().split('T')[0];
-      let filtered = this.tasks.filter(t => t.date === today);
+      let filtered = this.tasks.filter(t => t.date === this.selectedDate);
       
       if (this.selectedFilter === 'completed') {
         filtered = filtered.filter(t => t.completed);
@@ -507,9 +564,79 @@ export default {
       }
       
       return filtered;
+    },
+    statsRange() {
+      if (this.statsMode === 'day') {
+        const d = this.statsDay || this.todayStr;
+        return { start: d, end: d };
+      }
+      if (this.statsMode === 'week') {
+        const weekStr = this.statsWeek || this.getIsoWeekString(this.todayStr);
+        const start = this.getWeekStartDateFromIsoWeek(weekStr);
+        const end = this.addDays(start, 6);
+        return { start, end };
+      }
+      const monthStr = this.statsMonth || this.todayStr.slice(0, 7);
+      const start = `${monthStr}-01`;
+      const end = this.getMonthEndDate(monthStr);
+      return { start, end };
+    },
+    statsRangeLabel() {
+      const { start, end } = this.statsRange;
+      if (start === end) return start;
+      return `${start} 至 ${end}`;
+    },
+    statsSummary() {
+      const { start, end } = this.statsRange;
+      const totalTasks = this.tasks.filter(t => t.date && t.date >= start && t.date <= end);
+      const total = totalTasks.length;
+      const completed = totalTasks.filter(t => t.completed).length;
+      const pending = total - completed;
+      const completionRate = total > 0 ? Math.round((completed / total) * 100) : 0;
+      return { total, pending, completed, completionRate };
     }
   },
   methods: {
+    getIsoWeekString(dateStr) {
+      const d = new Date(dateStr);
+      const tmp = new Date(Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()));
+      const dayNum = tmp.getUTCDay() || 7;
+      tmp.setUTCDate(tmp.getUTCDate() + 4 - dayNum);
+      const yearStart = new Date(Date.UTC(tmp.getUTCFullYear(), 0, 1));
+      const weekNo = Math.ceil((((tmp - yearStart) / 86400000) + 1) / 7);
+      return `${tmp.getUTCFullYear()}-W${String(weekNo).padStart(2, '0')}`;
+    },
+    getWeekStartDateFromIsoWeek(isoWeekStr) {
+      const match = String(isoWeekStr || '').match(/^(\d{4})-W(\d{2})$/);
+      if (!match) {
+        return this.todayStr;
+      }
+      const year = Number(match[1]);
+      const week = Number(match[2]);
+      const simple = new Date(Date.UTC(year, 0, 1 + (week - 1) * 7));
+      const dow = simple.getUTCDay();
+      const isoWeekStart = new Date(simple);
+      if (dow <= 4) {
+        isoWeekStart.setUTCDate(simple.getUTCDate() - (dow === 0 ? 6 : dow - 1));
+      } else {
+        isoWeekStart.setUTCDate(simple.getUTCDate() + (8 - dow));
+      }
+      return `${isoWeekStart.getUTCFullYear()}-${String(isoWeekStart.getUTCMonth() + 1).padStart(2, '0')}-${String(isoWeekStart.getUTCDate()).padStart(2, '0')}`;
+    },
+    addDays(dateStr, days) {
+      const d = new Date(dateStr);
+      if (Number.isNaN(d.getTime())) return dateStr;
+      d.setDate(d.getDate() + Number(days || 0));
+      return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+    },
+    getMonthEndDate(monthStr) {
+      const match = String(monthStr || '').match(/^(\d{4})-(\d{2})$/);
+      if (!match) return this.todayStr;
+      const year = Number(match[1]);
+      const month = Number(match[2]);
+      const lastDay = new Date(year, month, 0);
+      return `${lastDay.getFullYear()}-${String(lastDay.getMonth() + 1).padStart(2, '0')}-${String(lastDay.getDate()).padStart(2, '0')}`;
+    },
     previousMonth() {
       this.currentDate = new Date(this.currentDate.getFullYear(), this.currentDate.getMonth() - 1, 1);
     },
@@ -517,55 +644,219 @@ export default {
       this.currentDate = new Date(this.currentDate.getFullYear(), this.currentDate.getMonth() + 1, 1);
     },
     selectDate(date) {
-      if (date.otherMonth) return;
-      // 后续实现选择日期查看任务
-      console.log('选择日期:', date);
+      if (!date || !date.fullDate || !date.dateStr) return;
+      this.selectedDate = date.dateStr;
+      this.currentDate = new Date(date.fullDate.getFullYear(), date.fullDate.getMonth(), 1);
     },
     toggleTask(task) {
-      task.completed = !task.completed;
-      this.updatePlanStats();
-    },
-    editTask(task) {
-      // 后续实现编辑任务
-      alert('编辑任务功能开发中...');
-    },
-    deleteTask(task) {
-      if (confirm('确定要删除这个任务吗？')) {
-        const index = this.tasks.findIndex(t => t.id === task.id);
-        if (index > -1) {
-          this.tasks.splice(index, 1);
-          this.updatePlanStats();
-        }
-      }
-    },
-    addTask() {
-      if (!this.newTask.title) {
-        alert('请输入任务名称');
-        return;
-      }
-      this.tasks.push({
-        id: Date.now(),
-        ...this.newTask,
-        completed: false,
-        time: `${this.newTask.duration}分钟`
+      showAlert({
+        title: '提示',
+        message: '任务完成由学生端操作，家长端仅查看',
+        confirmText: '我知道了',
+        variant: 'info'
       });
+    },
+    openAddTaskModal() {
       this.newTask = {
         title: '',
         module: 'game',
-        date: new Date().toISOString().split('T')[0],
+        date: this.selectedDate || new Date().toISOString().split('T')[0],
+        duration: 15,
+        repeatType: 'single',
+        customDays: 7
+      };
+      this.showAddTask = true;
+    },
+    editTask(task) {
+      if (!task) return;
+      const duration = Number(String(task.time || '').replace('分钟', ''));
+      this.editTaskForm = {
+        id: task.id,
+        title: task.title || '',
+        module: task.module || 'game',
+        date: task.date || (this.selectedDate || new Date().toISOString().split('T')[0]),
+        duration: Number.isFinite(duration) ? duration : (task.duration || 15)
+      };
+      this.showEditTask = true;
+    },
+    closeEditTask() {
+      this.showEditTask = false;
+      this.editTaskForm = {
+        id: null,
+        title: '',
+        module: 'game',
+        date: '',
         duration: 15
       };
-      this.showAddTask = false;
-      this.updatePlanStats();
+    },
+    async saveEditTask() {
+      if (!this.editTaskForm.title) {
+        await showAlert({ title: '提示', message: '请输入任务名称', variant: 'warning' });
+        return;
+      }
+      if (!this.editTaskForm.date) {
+        await showAlert({ title: '提示', message: '请选择计划日期', variant: 'warning' });
+        return;
+      }
+      const idx = this.tasks.findIndex(t => t.id === this.editTaskForm.id);
+      if (idx === -1) {
+        await showAlert({ title: '提示', message: '任务不存在或已被删除', variant: 'warning' });
+        this.closeEditTask();
+        return;
+      }
+      try {
+        const response = await childEnglishApi.updateStudyPlan(this.editTaskForm.id, {
+          name: this.editTaskForm.title,
+          startDate: this.editTaskForm.date,
+          endDate: this.editTaskForm.date,
+          module: this.editTaskForm.module,
+          duration: this.editTaskForm.duration,
+          goals: ''
+        });
+        if (response.code === 200) {
+          this.closeEditTask();
+          await this.loadPlans();
+        } else {
+          await showAlert({
+            title: '操作失败',
+            message: '编辑任务失败：' + (response.message || '未知错误'),
+            variant: 'error'
+          });
+        }
+      } catch (error) {
+        console.error('编辑任务失败:', error);
+        await showAlert({
+          title: '操作失败',
+          message: '编辑任务失败：' + (error.response?.data?.message || error.message || '网络错误'),
+          variant: 'error'
+        });
+      }
+    },
+    deleteTask(task) {
+      if (!task) return;
+      showConfirm({
+        title: '删除任务',
+        message: '确定要删除这个任务吗？',
+        confirmText: '删除',
+        cancelText: '取消',
+        variant: 'warning'
+      }).then((ok) => {
+        if (!ok) return;
+        this.deletePlan(task.id, task.title);
+      });
+    },
+
+    viewTaskFeedback(task) {
+      if (!task || !task.completionImage) {
+        showAlert({ title: '提示', message: '该任务暂无学生完成反馈', variant: 'info' });
+        return;
+      }
+      this.openImagePreview(this.getImageUrl(task.completionImage));
+    },
+    addTask() {
+      if (!this.newTask.title) {
+        showAlert({ title: '提示', message: '请输入任务名称', variant: 'warning' });
+        return;
+      }
+      if (!this.newTask.date) {
+        showAlert({ title: '提示', message: '请选择计划日期', variant: 'warning' });
+        return;
+      }
+      if (this.newTask.repeatType === 'custom') {
+        const days = Number(this.newTask.customDays);
+        if (!Number.isFinite(days) || days <= 0) {
+          showAlert({ title: '提示', message: '请输入有效的自定义天数', variant: 'warning' });
+          return;
+        }
+      }
+      if (!this.selectedChildId) {
+        showAlert({ title: '提示', message: '请先选择孩子', variant: 'warning' });
+        return;
+      }
+      if (this.creatingTask) {
+        return;
+      }
+      this.createTask();
+    },
+
+    async createTask() {
+      try {
+        this.creatingTask = true;
+        const dates = this.expandTaskDates(this.newTask.date, this.newTask.repeatType, this.newTask.customDays);
+
+        for (const dateStr of dates) {
+          await childEnglishApi.createStudyPlan({
+            childId: this.selectedChildId,
+            name: this.newTask.title,
+            startDate: dateStr,
+            endDate: dateStr,
+            module: this.newTask.module,
+            duration: this.newTask.duration,
+            goals: ''
+          });
+        }
+
+        this.showAddTask = false;
+        this.newTask = {
+          title: '',
+          module: 'game',
+          date: this.selectedDate || new Date().toISOString().split('T')[0],
+          duration: 15,
+          repeatType: 'single',
+          customDays: 7
+        };
+        await this.loadPlans();
+      } catch (error) {
+        console.error('创建任务失败:', error);
+        await showAlert({
+          title: '操作失败',
+          message: '创建任务失败：' + (error.response?.data?.message || error.message || '网络错误'),
+          variant: 'error'
+        });
+      } finally {
+        this.creatingTask = false;
+      }
+    },
+
+    expandTaskDates(startDateStr, repeatType, customDays) {
+      const start = new Date(startDateStr);
+      if (Number.isNaN(start.getTime())) {
+        return [startDateStr];
+      }
+
+      let totalDays = 1;
+      if (repeatType === 'week') {
+        totalDays = 7;
+      } else if (repeatType === 'month') {
+        const startYear = start.getFullYear();
+        const startMonth = start.getMonth();
+        const startDay = start.getDate();
+        const nextMonthLastDay = new Date(startYear, startMonth + 2, 0).getDate();
+        const endDay = Math.min(startDay, nextMonthLastDay);
+        const end = new Date(startYear, startMonth + 1, endDay);
+        totalDays = Math.floor((end.getTime() - start.getTime()) / (1000 * 60 * 60 * 24)) + 1;
+      } else if (repeatType === 'custom') {
+        const days = Number(customDays);
+        totalDays = Number.isFinite(days) && days > 0 ? days : 1;
+      }
+
+      const dates = [];
+      for (let i = 0; i < totalDays; i++) {
+        const d = new Date(start);
+        d.setDate(d.getDate() + i);
+        const dateStr = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+        dates.push(dateStr);
+      }
+      return dates;
     },
     async createPlan() {
       if (!this.newPlan.name || !this.newPlan.startDate || !this.newPlan.endDate) {
-        alert('请填写完整信息');
+        await showAlert({ title: '提示', message: '请填写完整信息', variant: 'warning' });
         return;
       }
       
       if (!this.selectedChildId) {
-        alert('请选择孩子');
+        await showAlert({ title: '提示', message: '请选择孩子', variant: 'warning' });
         return;
       }
       
@@ -581,7 +872,7 @@ export default {
         const response = await childEnglishApi.createStudyPlan(planData);
         
         if (response.code === 200) {
-          alert('学习计划创建成功！');
+          await showAlert({ title: '成功', message: '学习计划创建成功！', variant: 'success' });
           this.showCreatePlan = false;
           // 重置表单
           this.newPlan = {
@@ -592,15 +883,20 @@ export default {
           };
           // 刷新计划列表和当前计划概览
           await this.loadPlans();
-          if (this.showPlanList) {
-            await this.loadPlanList();
-          }
         } else {
-          alert('创建计划失败：' + (response.message || '未知错误'));
+          await showAlert({
+            title: '操作失败',
+            message: '创建计划失败：' + (response.message || '未知错误'),
+            variant: 'error'
+          });
         }
       } catch (error) {
         console.error('创建计划失败:', error);
-        alert('创建计划失败：' + (error.response?.data?.message || error.message || '网络错误'));
+        await showAlert({
+          title: '操作失败',
+          message: '创建计划失败：' + (error.response?.data?.message || error.message || '网络错误'),
+          variant: 'error'
+        });
       }
     },
     
@@ -640,7 +936,11 @@ export default {
           this.selectedChildId = null;
           // 如果是认证错误，不显示alert（可能token过期，会由全局错误处理）
           if (response && response.message && !response.message.includes('登录')) {
-            alert('获取孩子列表失败：' + response.message);
+            await showAlert({
+              title: '加载失败',
+              message: '获取孩子列表失败：' + response.message,
+              variant: 'error'
+            });
           }
         }
       } catch (error) {
@@ -656,7 +956,11 @@ export default {
           const errorMessage = error.response?.data?.message || error.message || '网络错误';
           // 如果是登录相关的错误，不显示（可能是token过期）
           if (!errorMessage.includes('登录') && !errorMessage.includes('POST方法')) {
-            alert('获取孩子列表失败：' + errorMessage);
+            await showAlert({
+              title: '加载失败',
+              message: '获取孩子列表失败：' + errorMessage,
+              variant: 'error'
+            });
           }
         }
       }
@@ -679,9 +983,6 @@ export default {
       if (this.selectedChildId) {
         // 切换孩子时重新加载计划
         await this.loadPlans();
-        if (this.showPlanList) {
-          await this.loadPlanList();
-        }
       }
     },
     
@@ -690,101 +991,82 @@ export default {
       
       try {
         const response = await childEnglishApi.getParentStudyPlans(this.selectedChildId);
-        if (response.code === 200 && response.data && response.data.length > 0) {
-          // 后端返回的计划列表已经按创建时间降序排列（最新的在前）
-          // 总是显示最新创建的计划（第一个）
-          const selectedPlan = response.data[0];
-          
-          // 计算计划周期（天数）
-          const startDate = new Date(selectedPlan.startDate);
-          const endDate = new Date(selectedPlan.endDate);
-          const duration = Math.ceil((endDate - startDate) / (1000 * 60 * 60 * 24)) + 1;
-          
-          // 计算完成率（如果计划已完成，完成率为100%）
-          let completionRate = 0;
-          if (selectedPlan.status === '1') {
-            completionRate = 100;
-          } else {
-            // 对于进行中的计划，可以根据实际任务完成情况计算
-            completionRate = this.currentPlan.completionRate || 0;
-          }
-          
-          this.currentPlan = {
-            name: selectedPlan.planName,
-            duration: duration,
-            completedTasks: this.currentPlan.completedTasks || 0,
-            totalTasks: this.currentPlan.totalTasks || 0,
-            completionRate: completionRate,
-            streakDays: this.currentPlan.streakDays || 0
-          };
+        if (response.code === 200 && Array.isArray(response.data)) {
+          const plans = response.data;
+          this.tasks = plans.map(p => ({
+            id: p.planId,
+            title: p.planName,
+            module: p.module || 'other',
+            time: `${p.duration || 15}分钟`,
+            date: p.startDate,
+            completed: p.status === '1',
+            completionImage: p.completionImage || null
+          }));
+          this.updatePlanStatsFromTasks();
         } else {
-          // 如果没有计划，重置为默认值
-          this.currentPlan = {
-            name: '暂无计划',
-            duration: 0,
-            completedTasks: 0,
-            totalTasks: 0,
-            completionRate: 0,
-            streakDays: 0
-          };
+          this.tasks = [];
+          this.updatePlanStatsFromTasks();
         }
       } catch (error) {
         console.error('获取学习计划失败:', error);
-        // 出错时也重置为默认值
-        this.currentPlan = {
-          name: '加载失败',
-          duration: 0,
-          completedTasks: 0,
-          totalTasks: 0,
-          completionRate: 0,
-          streakDays: 0
-        };
+        this.tasks = [];
+        this.updatePlanStatsFromTasks();
       }
     },
-    
-    // 加载计划列表
-    async loadPlanList() {
-      this.loadingPlans = true;
-      try {
-        const response = await childEnglishApi.getParentStudyPlans(this.selectedChildId);
-        if (response.code === 200 && response.data) {
-          this.planList = response.data;
-          // 检查是否有新完成的计划
-          this.checkNewCompletions();
-        } else {
-          this.planList = [];
+
+    updatePlanStatsFromTasks() {
+      const total = this.tasks.length;
+      const completed = this.tasks.filter(t => t.completed).length;
+      const streakDays = this.calculateStreakDaysFromTasks();
+
+      let duration = 0;
+      if (total > 0) {
+        const dates = this.tasks
+          .map(t => t.date)
+          .filter(Boolean)
+          .map(d => new Date(d).getTime())
+          .sort((a, b) => a - b);
+        if (dates.length > 0) {
+          duration = Math.ceil((dates[dates.length - 1] - dates[0]) / (1000 * 60 * 60 * 24)) + 1;
         }
-      } catch (error) {
-        console.error('获取计划列表失败:', error);
-        this.planList = [];
-      } finally {
-        this.loadingPlans = false;
       }
+
+      this.currentPlan = {
+        ...this.currentPlan,
+        name: '每日任务',
+        duration,
+        completedTasks: completed,
+        totalTasks: total,
+        completionRate: total > 0 ? Math.round((completed / total) * 100) : 0,
+        streakDays
+      };
     },
-    
-    // 检查新完成的计划
-    checkNewCompletions() {
-      if (!this.lastCheckTime) {
-        this.lastCheckTime = new Date();
-        return;
+
+    calculateStreakDaysFromTasks() {
+      const completedDates = new Set(
+        this.tasks
+          .filter(t => t && t.completed && t.date)
+          .map(t => t.date)
+      );
+
+      const today = new Date();
+      const todayStr = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`;
+
+      if (!completedDates.has(todayStr)) {
+        return 0;
       }
-      
-      const newCompletions = this.planList.filter(plan => {
-        if (plan.status !== '1' || !plan.completionImage) return false;
-        // 检查是否有完成证明（说明是新完成的）
-        // 使用updateTime或createTime来判断
-        const timeStr = plan.updateTime || plan.createTime;
-        if (!timeStr) return false;
-        const updateTime = new Date(timeStr);
-        return updateTime > this.lastCheckTime;
-      });
-      
-      if (newCompletions.length > 0) {
-        // 显示通知
-        const planNames = newCompletions.map(p => p.planName).join('、');
-        alert(`🎉 好消息！您的孩子完成了以下学习计划：\n${planNames}\n\n请查看计划列表查看完成证明！`);
-        this.lastCheckTime = new Date();
+
+      let streak = 0;
+      let cursor = new Date(today.getFullYear(), today.getMonth(), today.getDate());
+      while (true) {
+        const cursorStr = `${cursor.getFullYear()}-${String(cursor.getMonth() + 1).padStart(2, '0')}-${String(cursor.getDate()).padStart(2, '0')}`;
+        if (!completedDates.has(cursorStr)) {
+          break;
+        }
+        streak += 1;
+        cursor.setDate(cursor.getDate() - 1);
       }
+      return streak;
     },
     
     // 格式化日期
@@ -817,7 +1099,14 @@ export default {
     
     // 删除计划
     async deletePlan(planId, planName) {
-      if (!confirm(`确定要删除学习计划"${planName}"吗？\n\n删除后无法恢复！`)) {
+      const ok = await showConfirm({
+        title: '删除学习计划',
+        message: `确定要删除学习计划"${planName}"吗？\n\n删除后无法恢复！`,
+        confirmText: '删除',
+        cancelText: '取消',
+        variant: 'warning'
+      });
+      if (!ok) {
         return;
       }
       
@@ -825,66 +1114,64 @@ export default {
         const response = await childEnglishApi.deleteStudyPlan(planId);
         
         if (response.code === 200) {
-          alert('学习计划删除成功！');
-          // 从列表中移除
-          this.planList = this.planList.filter(plan => plan.planId !== planId);
+          await showAlert({ title: '成功', message: '学习计划删除成功！', variant: 'success' });
           // 如果删除的是当前计划，刷新计划概览
           await this.loadPlans();
         } else {
-          alert('删除计划失败：' + (response.message || '未知错误'));
+          await showAlert({
+            title: '操作失败',
+            message: '删除计划失败：' + (response.message || '未知错误'),
+            variant: 'error'
+          });
         }
       } catch (error) {
         console.error('删除计划失败:', error);
-        alert('删除计划失败：' + (error.response?.data?.message || error.message || '网络错误'));
+        await showAlert({
+          title: '操作失败',
+          message: '删除计划失败：' + (error.response?.data?.message || error.message || '网络错误'),
+          variant: 'error'
+        });
       }
     },
     saveSettings() {
       // 后续实现保存设置
-      alert('设置已保存！');
+      showAlert({ title: '成功', message: '设置已保存！', variant: 'success' });
     },
     updatePlanStats() {
-      const completed = this.tasks.filter(t => t.completed).length;
-      const total = this.tasks.length;
-      this.currentPlan.completedTasks = completed;
-      this.currentPlan.totalTasks = total;
-      this.currentPlan.completionRate = total > 0 ? Math.round((completed / total) * 100) : 0;
+      this.updatePlanStatsFromTasks();
     },
     goBack() {
       this.$router.push('/');
     }
   },
   async mounted() {
+    this.statsWeek = this.getIsoWeekString(this.todayStr);
+    this.statsMonth = this.todayStr.slice(0, 7);
+
     this.updatePlanStats();
     await this.loadChildren();
     if (this.selectedChildId) {
       await this.loadPlans();
     }
-    // 启动通知检查定时器（每30秒检查一次）
-    this.notificationCheckInterval = setInterval(async () => {
-      if (this.selectedChildId) {
-        await this.loadPlanList();
-      }
-    }, 30000);
-  },
-  
-  beforeUnmount() {
-    // 清理定时器
-    if (this.notificationCheckInterval) {
-      clearInterval(this.notificationCheckInterval);
-    }
   },
   watch: {
+    statsMode(newVal) {
+      if (newVal === 'week' && !this.statsWeek) {
+        this.statsWeek = this.getIsoWeekString(this.todayStr);
+      }
+      if (newVal === 'month' && !this.statsMonth) {
+        this.statsMonth = this.todayStr.slice(0, 7);
+      }
+      if (newVal === 'day' && !this.statsDay) {
+        this.statsDay = this.todayStr;
+      }
+    },
     async selectedChildId(newVal) {
       if (newVal) {
         await this.loadPlans();
-        await this.loadPlanList();
       }
     },
-    async showPlanList(newVal) {
-      if (newVal && this.selectedChildId) {
-        await this.loadPlanList();
-      }
-    }
+    
   }
 };
 </script>
@@ -1191,13 +1478,19 @@ export default {
 
 .calendar-day.other-month {
   opacity: 0.3;
-  cursor: default;
+  cursor: pointer;
 }
 
 .calendar-day.today {
   border-color: #667eea;
   background: #f0f4ff;
   font-weight: 600;
+}
+
+.calendar-day.selected {
+  border-color: #667eea;
+  background: rgba(102, 126, 234, 0.18);
+  box-shadow: 0 2px 10px rgba(102, 126, 234, 0.18);
 }
 
 .calendar-day.has-task {

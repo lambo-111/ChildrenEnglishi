@@ -468,6 +468,7 @@
 <script>
 import { childEnglishApi } from '@/api/childEnglishApi';
 import { userService } from '@/services/userService';
+import { showAlert, showConfirm } from '@/services/dialogService';
 
 export default {
   name: 'ListeningLearning',
@@ -1062,9 +1063,13 @@ export default {
                   this.loadingLyrics = false;
                   
                   if (audioData.lyricsStatus === 2) {
-                    alert('歌词识别成功！');
+                    showAlert({ title: '成功', message: '歌词识别成功！', variant: 'success' });
                   } else {
-                    alert('歌词识别失败，请检查Whisper服务是否正常运行（http://localhost:5000）');
+                    showAlert({
+                      title: '识别失败',
+                      message: '歌词识别失败，请检查Whisper服务是否正常运行（http://localhost:5000）',
+                      variant: 'error'
+                    });
                   }
                   return;
                 }
@@ -1083,17 +1088,25 @@ export default {
             if (pollCount >= maxPolls) {
               clearInterval(pollInterval);
               this.loadingLyrics = false;
-              alert('识别超时，请稍后手动刷新查看结果');
+              showAlert({ title: '提示', message: '识别超时，请稍后手动刷新查看结果', variant: 'warning' });
             }
           }, 5000); // 每5秒轮询一次
         } else {
           this.loadingLyrics = false;
-          alert('识别失败: ' + (response?.message || '未知错误'));
+          showAlert({
+            title: '识别失败',
+            message: '识别失败: ' + (response?.message || '未知错误'),
+            variant: 'error'
+          });
         }
       } catch (error) {
         console.error('识别歌词失败:', error);
         this.loadingLyrics = false;
-        alert('识别歌词失败: ' + (error.message || '请检查Whisper服务是否运行'));
+        showAlert({
+          title: '识别失败',
+          message: '识别歌词失败: ' + (error.message || '请检查Whisper服务是否运行'),
+          variant: 'error'
+        });
       }
     },
     // 重试识别歌词
@@ -1103,7 +1116,7 @@ export default {
     togglePlay() {
       if (!this.currentAudio.url) {
         // 如果没有音频URL，提示用户
-        alert('请从音频库中选择音频');
+        showAlert({ title: '提示', message: '请从音频库中选择音频', variant: 'warning' });
         return;
       }
       if (this.isPlaying) {
@@ -1114,7 +1127,7 @@ export default {
           this.isPlaying = true;
         }).catch(error => {
           console.error('播放失败:', error);
-          alert('播放失败，请检查音频文件');
+          showAlert({ title: '播放失败', message: '播放失败，请检查音频文件', variant: 'error' });
         });
       }
     },
@@ -1309,7 +1322,7 @@ export default {
       this.timerMinutes = minutes;
       this.timerId = setTimeout(() => {
         this.stopPlayback();
-        alert('定时关闭时间到，已停止播放');
+        showAlert({ title: '提示', message: '定时关闭时间到，已停止播放', variant: 'info' });
         this.timerMinutes = 0;
       }, minutes * 60 * 1000);
     },
@@ -1373,7 +1386,14 @@ export default {
       this.saveSettings();
     },
     clearPlaylist() {
-      if (confirm('确定要清空播放列表吗？')) {
+      showConfirm({
+        title: '清空播放列表',
+        message: '确定要清空播放列表吗？',
+        confirmText: '清空',
+        cancelText: '取消',
+        variant: 'warning'
+      }).then((ok) => {
+        if (!ok) return;
         this.playlist = [];
         this.stopPlayback();
         this.currentAudio = {
@@ -1385,8 +1405,10 @@ export default {
           difficulty: 'easy',
           duration: 0
         };
+        this.isPlaying = false;
+        this.currentTime = 0;
         this.saveSettings();
-      }
+      });
     },
     // 保存设置到localStorage
     saveSettings() {
@@ -1489,7 +1511,7 @@ export default {
       this.saveSettings();
       
       // 提示保存成功
-      alert('设置已保存！');
+      showAlert({ title: '成功', message: '设置已保存！', variant: 'success' });
     },
     // 取消设置更改
     cancelSettingsChanges() {

@@ -10,8 +10,8 @@ public interface StudyPlanMapper {
     /**
      * 插入学习计划
      */
-    @Insert("INSERT INTO study_plan(parent_id, child_id, plan_name, start_date, end_date, goals, status, create_time, update_time) " +
-            "VALUES (#{parentId}, #{childId}, #{planName}, #{startDate}, #{endDate}, #{goals}, #{status}, #{createTime}, #{updateTime})")
+    @Insert("INSERT INTO study_plan(parent_id, child_id, plan_name, start_date, end_date, module, duration, goals, status, create_time, update_time) " +
+            "VALUES (#{parentId}, #{childId}, #{planName}, #{startDate}, #{endDate}, #{module}, #{duration}, #{goals}, #{status}, #{createTime}, #{updateTime})")
     @Options(useGeneratedKeys = true, keyProperty = "planId")
     int insert(StudyPlan plan);
 
@@ -26,6 +26,8 @@ public interface StudyPlanMapper {
             @Result(property = "planName", column = "plan_name"),
             @Result(property = "startDate", column = "start_date"),
             @Result(property = "endDate", column = "end_date"),
+            @Result(property = "module", column = "module"),
+            @Result(property = "duration", column = "duration"),
             @Result(property = "goals", column = "goals"),
             @Result(property = "status", column = "status"),
             @Result(property = "completionImage", column = "completion_image"),
@@ -45,6 +47,8 @@ public interface StudyPlanMapper {
             @Result(property = "planName", column = "plan_name"),
             @Result(property = "startDate", column = "start_date"),
             @Result(property = "endDate", column = "end_date"),
+            @Result(property = "module", column = "module"),
+            @Result(property = "duration", column = "duration"),
             @Result(property = "goals", column = "goals"),
             @Result(property = "status", column = "status"),
             @Result(property = "completionImage", column = "completion_image"),
@@ -56,7 +60,7 @@ public interface StudyPlanMapper {
     /**
      * 根据学生ID查询学习计划列表
      */
-    @Select("SELECT * FROM study_plan WHERE child_id = #{childId} AND status != '1' ORDER BY create_time DESC")
+    @Select("SELECT * FROM study_plan WHERE child_id = #{childId} ORDER BY create_time DESC")
     @Results({
             @Result(property = "planId", column = "plan_id"),
             @Result(property = "parentId", column = "parent_id"),
@@ -64,6 +68,8 @@ public interface StudyPlanMapper {
             @Result(property = "planName", column = "plan_name"),
             @Result(property = "startDate", column = "start_date"),
             @Result(property = "endDate", column = "end_date"),
+            @Result(property = "module", column = "module"),
+            @Result(property = "duration", column = "duration"),
             @Result(property = "goals", column = "goals"),
             @Result(property = "status", column = "status"),
             @Result(property = "completionImage", column = "completion_image"),
@@ -83,6 +89,8 @@ public interface StudyPlanMapper {
             @Result(property = "planName", column = "plan_name"),
             @Result(property = "startDate", column = "start_date"),
             @Result(property = "endDate", column = "end_date"),
+            @Result(property = "module", column = "module"),
+            @Result(property = "duration", column = "duration"),
             @Result(property = "goals", column = "goals"),
             @Result(property = "status", column = "status"),
             @Result(property = "completionImage", column = "completion_image"),
@@ -95,7 +103,7 @@ public interface StudyPlanMapper {
      * 更新学习计划
      */
     @Update("UPDATE study_plan SET plan_name = #{planName}, start_date = #{startDate}, end_date = #{endDate}, " +
-            "goals = #{goals}, status = #{status}, completion_image = #{completionImage}, update_time = #{updateTime} WHERE plan_id = #{planId}")
+            "module = #{module}, duration = #{duration}, goals = #{goals}, status = #{status}, completion_image = #{completionImage}, update_time = #{updateTime} WHERE plan_id = #{planId}")
     int update(StudyPlan plan);
     
     /**

@@ -566,6 +566,80 @@
       </div>
     </div>
 
+    <!-- 留言管理 -->
+    <div v-if="activeTab === 'feedback'" class="tab-content">
+      <div class="section-header">
+        <h3>📝 留言管理</h3>
+        <button class="btn-primary" @click="loadFeedbackMessages">🔄 刷新</button>
+      </div>
+
+      <div class="feedback-layout">
+        <div class="feedback-list">
+          <div class="feedback-list-header">
+            <div class="feedback-list-title">留言列表</div>
+          </div>
+
+          <div class="feedback-items">
+            <div
+              v-for="item in feedbackMessages"
+              :key="item.id"
+              class="feedback-item"
+              :class="{ active: selectedFeedback?.id === item.id }"
+              @click="selectFeedback(item)"
+            >
+              <div class="feedback-item-title">{{ item.title || '留言' }}</div>
+              <div class="feedback-item-meta">
+                <span class="feedback-status" :class="item.status === 1 ? 'replied' : 'pending'">
+                  {{ item.statusLabel || '待处理' }}
+                </span>
+                <span>{{ formatDate(item.createTime) }}</span>
+              </div>
+              <div class="feedback-item-preview">{{ item.content }}</div>
+            </div>
+
+            <div v-if="feedbackMessages.length === 0" class="empty-state">
+              <p>暂无留言</p>
+            </div>
+          </div>
+        </div>
+
+        <div class="feedback-detail">
+          <div v-if="selectedFeedback" class="feedback-detail-card">
+            <div class="feedback-detail-header">
+              <h4>{{ selectedFeedback.title || '留言详情' }}</h4>
+              <div class="feedback-detail-meta">
+                <span>提交时间：{{ formatDate(selectedFeedback.createTime) }}</span>
+                <span>状态：{{ selectedFeedback.statusLabel || '待处理' }}</span>
+              </div>
+            </div>
+
+            <div class="feedback-detail-content">
+              {{ selectedFeedback.content }}
+            </div>
+
+            <div class="feedback-reply">
+              <div class="feedback-reply-title">管理员回复</div>
+              <textarea
+                v-model="feedbackReply"
+                class="feedback-reply-input"
+                rows="4"
+                placeholder="请输入回复内容（后续会保存并回显给家长）"
+              ></textarea>
+              <div class="feedback-reply-actions">
+                <button class="btn-primary" @click="submitFeedbackReply">提交回复</button>
+              </div>
+            </div>
+          </div>
+
+          <div v-else class="empty-state">
+            <div class="empty-icon">📝</div>
+            <h3>请选择一条留言</h3>
+            <p>在左侧选择留言后进行回复处理</p>
+          </div>
+        </div>
+      </div>
+    </div>
+
     <!-- 数据监控 -->
     <div v-if="activeTab === 'monitor'" class="tab-content">
       <div class="section-header">
@@ -1128,6 +1202,7 @@ import { encrypt } from '@/utils/encryption';
 import { usePreviewStore } from '@/stores/previewStore';
 import { exportToExcel } from '@/utils/excelExport';
 import CarouselUpload from '@/components/CarouselUpload.vue';
+import { showAlert } from '@/services/dialogService';
 
 export default {
   name: 'AdminManagement',
@@ -1143,6 +1218,7 @@ export default {
         { id: 'assign', name: '角色分配' },
         { id: 'carousel', name: '首页轮播图' },
         { id: 'review', name: '内容审核' },
+        { id: 'feedback', name: '留言管理' },
         { id: 'monitor', name: '数据监控' },
         { id: 'logs', name: '日志管理' }
       ],
@@ -1225,6 +1301,10 @@ export default {
         onlineUsers: 0,
         roleDistribution: []
       },
+      // 留言管理相关
+      feedbackMessages: [],
+      selectedFeedback: null,
+      feedbackReply: '',
       // 自定义对话框相关
       showConfirmDialog: false,
       confirmDialogConfig: {
@@ -1286,6 +1366,8 @@ export default {
     activeTab(newTab) {
       if (newTab === 'review') {
         this.loadPendingReviewItems();
+      } else if (newTab === 'feedback') {
+        this.loadFeedbackMessages();
       } else if (newTab === 'monitor') {
         this.loadMonitorData();
       } else if (newTab === 'logs') {
@@ -1449,6 +1531,65 @@ export default {
     }
   },
   methods: {
+    async loadFeedbackMessages() {
+      try {
+        const response = await childEnglishApi.getAdminFeedbackMessages();
+        if (response && response.code === 200) {
+          const items = response.data?.items || [];
+          this.feedbackMessages = items.map((it) => ({
+            ...it,
+            statusLabel: it.status === 1 ? '已回复' : '待处理'
+          }));
+
+          // 如果当前有选中项，尽量保持选中并同步最新数据
+          if (this.selectedFeedback?.id) {
+            const latest = this.feedbackMessages.find(m => m.id === this.selectedFeedback.id);
+            this.selectedFeedback = latest || null;
+            this.feedbackReply = latest?.replyContent || '';
+          } else {
+            this.selectedFeedback = null;
+            this.feedbackReply = '';
+          }
+        }
+      } catch (e) {
+        console.error('加载留言失败:', e);
+        await showAlert({
+          title: '加载失败',
+          message: e?.response?.data?.message || e.message || '网络错误',
+          variant: 'error'
+        });
+      }
+    },
+    selectFeedback(item) {
+      this.selectedFeedback = item;
+      this.feedbackReply = item.replyContent || '';
+    },
+    async submitFeedbackReply() {
+      if (!this.selectedFeedback) {
+        await showAlert({ title: '提示', message: '请先选择一条留言', variant: 'warning' });
+        return;
+      }
+      if (!this.feedbackReply.trim()) {
+        await showAlert({ title: '提示', message: '请输入回复内容', variant: 'warning' });
+        return;
+      }
+      try {
+        const response = await childEnglishApi.replyFeedbackMessage(this.selectedFeedback.id, {
+          replyContent: this.feedbackReply.trim()
+        });
+        if (response && response.code === 200) {
+          this.showSuccess('回复成功', 'success');
+          await this.loadFeedbackMessages();
+        }
+      } catch (e) {
+        console.error('回复失败:', e);
+        await showAlert({
+          title: '回复失败',
+          message: e?.response?.data?.message || e.message || '网络错误',
+          variant: 'error'
+        });
+      }
+    },
     async loadAdminData() {
       try {
         console.log('开始加载管理数据...');
@@ -1951,7 +2092,7 @@ export default {
         });
 
         if (allUsers.length === 0) {
-          alert('暂无用户数据可导出');
+          showAlert({ title: '提示', message: '暂无用户数据可导出', variant: 'info' });
           return;
         }
 
@@ -1971,7 +2112,7 @@ export default {
         this.showSuccess('用户列表导出成功！', 'success');
       } catch (error) {
         console.error('导出用户列表失败:', error);
-        alert('导出失败: ' + error.message);
+        showAlert({ title: '导出失败', message: '导出失败: ' + error.message, variant: 'error' });
       }
     },
 
@@ -2005,7 +2146,7 @@ export default {
     async saveUser() {
       // 最终验证
       if (!this.isUserFormValid) {
-        alert('请正确填写所有必填信息');
+        showAlert({ title: '提示', message: '请正确填写所有必填信息', variant: 'warning' });
         return;
       }
 
@@ -4103,34 +4244,390 @@ h2 {
   transform: translateY(-1px);
 }
 
-/* 数据监控样式 */
-.monitor-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
-  gap: 20px;
-  margin-bottom: 30px;
-}
+ /* 留言管理样式 */
+ .feedback-layout {
+   display: grid;
+   grid-template-columns: 360px 1fr;
+   gap: 20px;
+ }
+ 
+ .feedback-list,
+ .feedback-detail-card {
+   background: white;
+   border-radius: 12px;
+   box-shadow: 0 2px 10px rgba(0, 0, 0, 0.1);
+ }
+ 
+ .feedback-list {
+   overflow: hidden;
+ }
+ 
+ .feedback-list-header {
+   padding: 16px 18px;
+   border-bottom: 1px solid #eef2f7;
+   display: flex;
+   align-items: center;
+   justify-content: space-between;
+ }
+ 
+ .feedback-list-title {
+   font-weight: 700;
+   color: #2c3e50;
+ }
+ 
+ .feedback-items {
+   padding: 10px;
+   max-height: 520px;
+   overflow-y: auto;
+ }
+ 
+ .feedback-item {
+   padding: 12px;
+   border-radius: 10px;
+   border: 1px solid #eef2f7;
+   background: #f8f9fa;
+   cursor: pointer;
+   transition: all 0.15s ease;
+ }
+ 
+ .feedback-item + .feedback-item {
+   margin-top: 10px;
+ }
+ 
+ .feedback-item:hover {
+   background: #eef2ff;
+   border-color: #dbe4ff;
+ }
+ 
+ .feedback-item.active {
+   background: #eef2ff;
+   border-color: #667eea;
+ }
+ 
+ .feedback-item-title {
+   font-weight: 700;
+   color: #2c3e50;
+   margin-bottom: 6px;
+ }
+ 
+ .feedback-item-meta {
+   display: flex;
+   justify-content: space-between;
+   gap: 10px;
+   font-size: 12px;
+   color: #7f8c8d;
+   margin-bottom: 8px;
+ }
 
-.stat-card {
-  background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
-  border-radius: 12px;
-  padding: 20px;
-  color: white;
-  display: flex;
-  align-items: center;
-  gap: 15px;
-  box-shadow: 0 4px 15px rgba(102, 126, 234, 0.3);
-  transition: all 0.3s ease;
-}
+ .feedback-status {
+   display: inline-flex;
+   align-items: center;
+   padding: 2px 8px;
+   border-radius: 999px;
+   font-weight: 700;
+   border: 1px solid transparent;
+   line-height: 1.4;
+   flex: 0 0 auto;
+ }
 
-.stat-card.clickable {
-  cursor: pointer;
-}
+ .feedback-status.pending {
+   background: #fff5f5;
+   border-color: #fed7d7;
+   color: #c53030;
+ }
 
-.stat-card:hover {
-  transform: translateY(-5px);
-  box-shadow: 0 8px 25px rgba(102, 126, 234, 0.4);
-}
+ .feedback-status.replied {
+   background: #f0fff4;
+   border-color: #c6f6d5;
+   color: #2f855a;
+ }
+ 
+ .feedback-item-preview {
+   font-size: 13px;
+   color: #2c3e50;
+   opacity: 0.9;
+   display: -webkit-box;
+   -webkit-line-clamp: 2;
+   -webkit-box-orient: vertical;
+   overflow: hidden;
+   word-break: break-word;
+ }
+ 
+ .feedback-detail {
+   min-height: 240px;
+ }
+ 
+ .feedback-detail-card {
+   padding: 18px;
+ }
+ 
+ .feedback-detail-header h4 {
+   margin: 0;
+   color: #2c3e50;
+ }
+ 
+ .feedback-detail-meta {
+   margin-top: 8px;
+   display: flex;
+   gap: 12px;
+   flex-wrap: wrap;
+   font-size: 12px;
+   color: #7f8c8d;
+ }
+ 
+ .feedback-detail-content {
+   margin-top: 14px;
+   padding: 12px;
+   background: #f8f9fa;
+   border-radius: 10px;
+   border: 1px solid #eef2f7;
+   color: #2c3e50;
+   line-height: 1.7;
+   word-break: break-word;
+ }
+ 
+ .feedback-reply {
+   margin-top: 14px;
+ }
+ 
+ .feedback-reply-title {
+   font-weight: 700;
+   color: #2c3e50;
+   margin-bottom: 8px;
+ }
+ 
+ .feedback-reply-input {
+   width: 100%;
+   border-radius: 10px;
+   border: 1px solid #dee2e6;
+   padding: 12px;
+   outline: none;
+   resize: vertical;
+ }
+ 
+ .feedback-reply-input:focus {
+   border-color: #667eea;
+   box-shadow: 0 0 0 3px rgba(102, 126, 234, 0.18);
+ }
+ 
+ .feedback-reply-actions {
+   display: flex;
+   justify-content: flex-end;
+   margin-top: 10px;
+ }
+ 
+ @media (max-width: 980px) {
+   .feedback-layout {
+     grid-template-columns: 1fr;
+   }
+ }
+ 
+ /* 数据监控样式 */
+ .monitor-grid {
+   display: grid;
+   grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+   gap: 20px;
+   margin-bottom: 30px;
+ }
+ 
+ .stat-card {
+   background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+   border-radius: 12px;
+   padding: 20px;
+   color: white;
+   display: flex;
+   align-items: center;
+   gap: 15px;
+   box-shadow: 0 4px 15px rgba(102, 126, 234, 0.3);
+   transition: all 0.3s ease;
+ }
+ 
+ .stat-card.clickable {
+   cursor: pointer;
+ }
+ 
+ .stat-card:hover {
+   transform: translateY(-5px);
+   box-shadow: 0 8px 25px rgba(102, 126, 234, 0.4);
+ }
+ 
+ .stat-icon {
+   font-size: 36px;
+   opacity: 0.9;
+ }
+ 
+ .stat-info h4 {
+   margin: 0 0 5px 0;
+   font-size: 14px;
+   opacity: 0.9;
+ }
+ 
+ .stat-value {
+   font-size: 28px;
+   font-weight: bold;
+   margin: 0;
+ }
+ 
+ .monitor-charts {
+   display: grid;
+   grid-template-columns: repeat(auto-fit, minmax(400px, 1fr));
+   gap: 20px;
+ }
+ 
+ .chart-card {
+   background: white;
+   border-radius: 12px;
+   padding: 25px;
+   box-shadow: 0 2px 10px rgba(0, 0, 0, 0.1);
+ }
+ 
+ .chart-card h4 {
+   margin: 0 0 20px 0;
+   color: #2c3e50;
+   font-size: 18px;
+ }
+ 
+ .role-distribution {
+   display: flex;
+   flex-direction: column;
+   gap: 15px;
+ }
+ 
+ .role-stat {
+   display: flex;
+   align-items: center;
+   gap: 15px;
+ }
+ 
+ .role-name {
+   min-width: 80px;
+   font-weight: bold;
+   color: #2c3e50;
+ }
+ 
+ .progress-bar {
+   flex: 1;
+   height: 20px;
+   background: #ecf0f1;
+   border-radius: 10px;
+   overflow: hidden;
+ }
+ 
+ .progress-fill {
+   height: 100%;
+   background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+   transition: width 0.3s ease;
+ }
+ 
+ .role-count {
+   min-width: 40px;
+   text-align: right;
+   font-weight: bold;
+   color: #2c3e50;
+ }
+ 
+ .review-stats {
+   display: flex;
+   flex-direction: column;
+   gap: 15px;
+ }
+ 
+ .review-stat-item {
+   display: flex;
+   justify-content: space-between;
+   align-items: center;
+   padding: 15px;
+   background: #f8f9fa;
+   border-radius: 8px;
+ }
+ 
+ .stat-label {
+   font-weight: bold;
+   color: #2c3e50;
+ }
+ 
+ .stat-number {
+   font-size: 24px;
+   font-weight: bold;
+   color: #667eea;
+ }
+ 
+ .stat-number.success {
+   color: #27ae60;
+ }
+ 
+ .stat-number.danger {
+   color: #e74c3c;
+ }
+ 
+ /* 自定义对话框样式 - 统一美化 */
+ .custom-dialog-overlay {
+   position: fixed;
+   top: 0;
+   left: 0;
+   right: 0;
+   bottom: 0;
+   background: rgba(0, 0, 0, 0.55);
+   backdrop-filter: blur(4px);
+   display: flex;
+   justify-content: center;
+   align-items: center;
+   z-index: 3000;
+   animation: fadeIn 0.25s cubic-bezier(0.4, 0, 0.2, 1);
+ }
+ 
+ /* 文件列表对话框的 overlay */
+ .file-list-overlay {
+   z-index: 3000;
+ }
+ 
+ /* 确认对话框的 overlay 需要更高的 z-index，确保在文件列表对话框之上 */
+ .confirm-dialog-overlay {
+   z-index: 4000 !important;
+   background: rgba(0, 0, 0, 0.65);
+   backdrop-filter: blur(6px);
+ }
+ 
+ .custom-dialog {
+   background: white;
+   border-radius: 20px;
+   box-shadow: 0 20px 60px rgba(0, 0, 0, 0.3), 0 0 0 1px rgba(255, 255, 255, 0.1);
+   min-width: 420px;
+   max-width: 520px;
+   overflow: hidden;
+   animation: slideUpScale 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+   transform-origin: center;
+ }
+ 
+ .custom-input-dialog {
+   min-width: 480px;
+   max-width: 580px;
+ }
+ 
+ .confirm-dialog {
+   min-width: 420px;
+   max-width: 500px;
+ }
+ 
+ @keyframes fadeIn {
+   from {
+     opacity: 0;
+   }
+   to {
+     opacity: 1;
+   }
+ }
+ 
+ @keyframes slideUpScale {
+   from {
+     transform: translateY(30px) scale(0.95);
+     opacity: 0;
+   }
+   to {
+     transform: translateY(0) scale(1);
+     opacity: 1;
+   }
+ }
 
 .stat-icon {
   font-size: 36px;

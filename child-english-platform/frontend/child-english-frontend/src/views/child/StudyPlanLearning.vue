@@ -32,129 +32,142 @@
           <div class="loading-text">正在加载学习计划...</div>
         </div>
         
-        <!-- 计划列表 -->
         <div v-else class="plans-content">
-          <!-- 按状态分组的计划列表 -->
-          <div v-if="studyPlans.length > 0" class="plans-by-status">
-            <!-- 进行中的计划 -->
-            <div v-if="plansByStatus.inProgress.length > 0" class="status-section">
-              <div class="status-header status-in-progress-header">
-                <span class="status-icon">📅</span>
-                <span class="status-title">进行中</span>
-                <span class="status-count">({{ plansByStatus.inProgress.length }}个)</span>
-              </div>
-              <div class="plans-grid">
-                <div
-                  v-for="plan in plansByStatus.inProgress"
-                  :key="plan.planId"
-                  class="plan-item"
-                  @click="openPlanDetail(plan)"
-                >
-                  <!-- 计划卡片 -->
-                  <div class="plan-cover">
-                    <div class="cover-image" :style="getPlanGradientStyle(plan)">
-                      <div class="cover-icon">📚</div>
-                    </div>
-                    <!-- 状态角标 -->
-                    <div class="status-badge status-in-progress">
-                      进行中
-                    </div>
-                  </div>
-                  <!-- 计划标题 -->
-                  <div class="plan-title">{{ plan.planName }}</div>
-                  <!-- 计划日期 -->
-                  <div class="plan-dates">
-                    {{ formatDate(plan.startDate) }} 至 {{ formatDate(plan.endDate) }}
-                  </div>
-                </div>
-              </div>
-            </div>
-
-            <!-- 已完成的计划 -->
-            <div v-if="plansByStatus.completed.length > 0" class="status-section">
-              <div class="status-header status-completed-header">
-                <span class="status-icon">✅</span>
-                <span class="status-title">已完成</span>
-                <span class="status-count">({{ plansByStatus.completed.length }}个)</span>
-              </div>
-              <div class="plans-grid">
-                <div
-                  v-for="plan in plansByStatus.completed"
-                  :key="plan.planId"
-                  class="plan-item completed"
-                  @click="openPlanDetail(plan)"
-                >
-                  <!-- 计划卡片 -->
-                  <div class="plan-cover">
-                    <div class="cover-image" :style="getPlanGradientStyle(plan)">
-                      <div class="cover-icon">🎉</div>
-                    </div>
-                    <!-- 状态角标 -->
-                    <div class="status-badge status-completed">
-                      已完成
-                    </div>
-                  </div>
-                  <!-- 计划标题 -->
-                  <div class="plan-title">{{ plan.planName }}</div>
-                  <!-- 计划日期 -->
-                  <div class="plan-dates">
-                    {{ formatDate(plan.startDate) }} 至 {{ formatDate(plan.endDate) }}
-                  </div>
-                </div>
-              </div>
-            </div>
-          </div>
-
-          <!-- 空状态 -->
-          <div v-else class="empty-state">
+          <div v-if="tasks.length === 0" class="empty-state">
             <div class="empty-icon">📭</div>
-            <div class="empty-text">暂无学习计划</div>
-            <div class="empty-hint">家长还没有为您制定学习计划</div>
+            <div class="empty-text">暂无学习任务</div>
+            <div class="empty-hint">家长还没有为您制定每日任务</div>
           </div>
-        </div>
-        
-        <!-- 历史记录部分 -->
-        <div v-if="!loadingPlans && plansByStatus.completed.length > 0" class="history-section">
-          <div class="history-header">
-            <span class="history-icon">📊</span>
-            <span class="history-title">历史记录</span>
-            <span class="history-count">(共{{ plansByStatus.completed.length }}个已完成计划)</span>
-          </div>
-          <div class="history-content">
-            <div class="history-stats">
-              <div class="history-stat-item">
-                <div class="stat-value">{{ plansByStatus.completed.length }}</div>
-                <div class="stat-label">已完成计划</div>
+
+          <div v-else class="plan-content-grid">
+            <div class="tasks-section" style="grid-column: 1 / -1;">
+              <div class="tasks-header" style="margin-bottom: 12px;">
+                <h3 style="cursor: pointer;" @click="statsExpanded = !statsExpanded">📈 统计（点击{{ statsExpanded ? '收起' : '展开' }}）</h3>
+                <button class="filter-btn" @click="statsExpanded = !statsExpanded">{{ statsExpanded ? '收起' : '展开' }}</button>
               </div>
-              <div class="history-stat-item">
-                <div class="stat-value">{{ getTotalDays(plansByStatus.completed) }}</div>
-                <div class="stat-label">累计学习天数</div>
-              </div>
-              <div class="history-stat-item">
-                <div class="stat-value">{{ getCompletedWithProof(plansByStatus.completed) }}</div>
-                <div class="stat-label">有完成证明</div>
-              </div>
-            </div>
-            <div class="history-list">
-              <div
-                v-for="plan in plansByStatus.completed"
-                :key="plan.planId"
-                class="history-item"
-                @click="openPlanDetail(plan)"
-              >
-                <div class="history-item-icon">📅</div>
-                <div class="history-item-content">
-                  <div class="history-item-title">{{ plan.planName }}</div>
-                  <div class="history-item-dates">
-                    {{ formatDate(plan.startDate) }} 至 {{ formatDate(plan.endDate) }}
-                  </div>
-                  <div v-if="plan.goals" class="history-item-goals">
-                    {{ plan.goals }}
+
+              <div v-if="statsExpanded" class="settings-grid" style="margin-bottom: 12px;">
+                <div class="setting-item">
+                  <label>时间范围</label>
+                  <input v-if="statsMode === 'day'" type="date" v-model="statsDay" class="time-input">
+                  <input v-else-if="statsMode === 'week'" type="week" v-model="statsWeek" class="time-input">
+                  <input v-else type="month" v-model="statsMonth" class="time-input">
+                  <div class="setting-value">{{ statsRangeLabel }}</div>
+                </div>
+                <div class="setting-item">
+                  <label>统计周期</label>
+                  <div class="tasks-filter" style="justify-content: flex-start;">
+                    <button class="filter-btn" :class="{ active: statsMode === 'day' }" @click="statsMode = 'day'">今日</button>
+                    <button class="filter-btn" :class="{ active: statsMode === 'week' }" @click="statsMode = 'week'">按周</button>
+                    <button class="filter-btn" :class="{ active: statsMode === 'month' }" @click="statsMode = 'month'">按月</button>
                   </div>
                 </div>
-                <div class="history-item-actions">
-                  <span v-if="plan.completionImage" class="proof-badge">✅ 有证明</span>
-                  <span class="view-detail">查看详情 →</span>
+              </div>
+
+              <div v-if="statsExpanded" class="overview-stats" style="margin-bottom: 0;">
+                <div class="overview-stat">
+                  <div class="stat-icon">🧾</div>
+                  <div class="stat-info">
+                    <div class="stat-value">{{ statsSummary.total }}</div>
+                    <div class="stat-label">任务总数</div>
+                  </div>
+                </div>
+                <div class="overview-stat">
+                  <div class="stat-icon">⏳</div>
+                  <div class="stat-info">
+                    <div class="stat-value">{{ statsSummary.pending }}</div>
+                    <div class="stat-label">待完成</div>
+                  </div>
+                </div>
+                <div class="overview-stat">
+                  <div class="stat-icon">✅</div>
+                  <div class="stat-info">
+                    <div class="stat-value">{{ statsSummary.completed }}</div>
+                    <div class="stat-label">已完成</div>
+                  </div>
+                </div>
+                <div class="overview-stat">
+                  <div class="stat-icon">📊</div>
+                  <div class="stat-info">
+                    <div class="stat-value">{{ statsSummary.completionRate }}%</div>
+                    <div class="stat-label">完成率</div>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <div class="calendar-section">
+              <div class="calendar-header">
+                <button class="calendar-nav-btn" @click="previousMonth">←</button>
+                <h3>{{ currentMonthYear }}</h3>
+                <button class="calendar-nav-btn" @click="nextMonth">→</button>
+              </div>
+              <div class="calendar-grid">
+                <div class="calendar-weekday" v-for="day in weekdays" :key="day">{{ day }}</div>
+                <div
+                  v-for="(date, index) in calendarDays"
+                  :key="index"
+                  class="calendar-day"
+                  :class="{
+                    'other-month': date.otherMonth,
+                    'today': date.isToday,
+                    'selected': date.dateStr === selectedDate,
+                    'has-task': date.hasTask,
+                    'completed': date.completed
+                  }"
+                  @click="selectDate(date)"
+                >
+                  <span class="day-number">{{ date.day }}</span>
+                  <div v-if="date.hasTask" class="day-indicator">
+                    <span v-if="date.completed" class="completed-dot">✓</span>
+                    <span v-else class="task-dot">•</span>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <div class="tasks-section">
+              <div class="tasks-header">
+                <h3>📝 {{ selectedDateLabel }}任务</h3>
+                <div class="tasks-filter">
+                  <button
+                    v-for="filter in taskFilters"
+                    :key="filter.value"
+                    class="filter-btn"
+                    :class="{ active: selectedFilter === filter.value }"
+                    @click="selectedFilter = filter.value"
+                  >
+                    {{ filter.label }}
+                  </button>
+                </div>
+              </div>
+
+              <div class="tasks-list">
+                <div
+                  v-for="task in filteredTasks"
+                  :key="task.planId"
+                  class="task-item"
+                  :class="{ completed: task.status === '1' }"
+                  @click="openPlanDetail(task)"
+                >
+                  <div class="task-checkbox">
+                    <span v-if="task.status === '1'" class="check-icon">✓</span>
+                  </div>
+                  <div class="task-content">
+                    <div class="task-title">{{ task.planName }}</div>
+                    <div class="task-meta">
+                      <span class="task-module">{{ formatModule(task.module) }}</span>
+                      <span class="task-time">{{ (task.duration || 15) }}分钟</span>
+                    </div>
+                  </div>
+                  <div class="task-actions">
+                    <span class="view-detail">完成/上传证明 →</span>
+                  </div>
+                </div>
+
+                <div v-if="filteredTasks.length === 0" class="empty-tasks">
+                  <div class="empty-icon">📭</div>
+                  <p>暂无任务</p>
                 </div>
               </div>
             </div>
@@ -307,13 +320,14 @@
 
 <script>
 import { childEnglishApi } from '@/api/childEnglishApi';
+import { showAlert, showConfirm } from '@/services/dialogService';
 
 export default {
   name: 'StudyPlanLearning',
   data() {
     return {
       currentTab: 'plans',
-      studyPlans: [],
+      tasks: [],
       loadingPlans: false,
       showPlanDetail: false,
       selectedPlan: null,
@@ -321,7 +335,21 @@ export default {
       completingPlanId: null, // 正在完成的计划ID
       previewImageUrl: null, // 预览图片URL
       teacherRecommendations: [], // 教师推送列表
-      loadingRecommendations: false // 加载教师推送状态
+      loadingRecommendations: false, // 加载教师推送状态
+      statsExpanded: false,
+      statsMode: 'day',
+      statsDay: new Date().toISOString().split('T')[0],
+      statsWeek: '',
+      statsMonth: '',
+      currentDate: new Date(),
+      selectedDate: new Date().toISOString().split('T')[0],
+      weekdays: ['日', '一', '二', '三', '四', '五', '六'],
+      selectedFilter: 'all',
+      taskFilters: [
+        { label: '全部', value: 'all' },
+        { label: '待完成', value: 'pending' },
+        { label: '已完成', value: 'completed' }
+      ]
     };
   },
   watch: {
@@ -329,25 +357,172 @@ export default {
       if (newTab === 'teacher') {
         this.loadTeacherRecommendations();
       }
-    }
-  },
-  mounted() {
-    this.loadStudyPlans();
-    if (this.currentTab === 'teacher') {
-      this.loadTeacherRecommendations();
+    },
+    statsMode(newVal) {
+      if (newVal === 'week' && !this.statsWeek) {
+        this.statsWeek = this.getIsoWeekString(this.todayStr);
+      }
+      if (newVal === 'month' && !this.statsMonth) {
+        this.statsMonth = this.todayStr.slice(0, 7);
+      }
+      if (newVal === 'day' && !this.statsDay) {
+        this.statsDay = this.todayStr;
+      }
     }
   },
   computed: {
-    plansByStatus() {
-      const inProgress = this.studyPlans.filter(plan => plan.status === '0');
-      const completed = this.studyPlans.filter(plan => plan.status === '1');
-      return {
-        inProgress,
-        completed
-      };
+    todayStr() {
+      return new Date().toISOString().split('T')[0];
+    },
+    selectedDateLabel() {
+      if (!this.selectedDate) return '';
+      if (this.selectedDate === this.todayStr) return '今日';
+      const [y, m, d] = this.selectedDate.split('-');
+      return `${y}年${m}月${d}日`;
+    },
+    currentMonthYear() {
+      return `${this.currentDate.getFullYear()}年${this.currentDate.getMonth() + 1}月`;
+    },
+    calendarDays() {
+      const year = this.currentDate.getFullYear();
+      const month = this.currentDate.getMonth();
+      const firstDay = new Date(year, month, 1);
+      const lastDay = new Date(year, month + 1, 0);
+      const days = [];
+
+      const prevMonthLastDay = new Date(year, month, 0).getDate();
+      const firstDayWeekday = firstDay.getDay();
+      for (let i = firstDayWeekday - 1; i >= 0; i--) {
+        const day = prevMonthLastDay - i;
+        const fullDate = new Date(year, month - 1, day);
+        const dateStr = `${fullDate.getFullYear()}-${String(fullDate.getMonth() + 1).padStart(2, '0')}-${String(fullDate.getDate()).padStart(2, '0')}`;
+        const dayTasks = this.tasks.filter(t => t.startDate === dateStr);
+        days.push({
+          day,
+          fullDate,
+          dateStr,
+          otherMonth: true,
+          isToday: false,
+          hasTask: dayTasks.length > 0,
+          completed: dayTasks.length > 0 ? dayTasks.every(t => t.status === '1') : false
+        });
+      }
+
+      const today = new Date();
+      for (let day = 1; day <= lastDay.getDate(); day++) {
+        const fullDate = new Date(year, month, day);
+        const dateStr = `${year}-${String(month + 1).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+        const dayTasks = this.tasks.filter(t => t.startDate === dateStr);
+        days.push({
+          day,
+          fullDate,
+          dateStr,
+          otherMonth: false,
+          isToday: today.getFullYear() === year && today.getMonth() === month && today.getDate() === day,
+          hasTask: dayTasks.length > 0,
+          completed: dayTasks.length > 0 ? dayTasks.every(t => t.status === '1') : false
+        });
+      }
+
+      const remainingDays = 42 - days.length;
+      for (let day = 1; day <= remainingDays; day++) {
+        const fullDate = new Date(year, month + 1, day);
+        const dateStr = `${fullDate.getFullYear()}-${String(fullDate.getMonth() + 1).padStart(2, '0')}-${String(fullDate.getDate()).padStart(2, '0')}`;
+        const dayTasks = this.tasks.filter(t => t.startDate === dateStr);
+        days.push({
+          day,
+          fullDate,
+          dateStr,
+          otherMonth: true,
+          isToday: false,
+          hasTask: dayTasks.length > 0,
+          completed: dayTasks.length > 0 ? dayTasks.every(t => t.status === '1') : false
+        });
+      }
+
+      return days;
+    },
+    filteredTasks() {
+      let filtered = this.tasks.filter(t => t.startDate === this.selectedDate);
+      if (this.selectedFilter === 'completed') {
+        filtered = filtered.filter(t => t.status === '1');
+      } else if (this.selectedFilter === 'pending') {
+        filtered = filtered.filter(t => t.status !== '1');
+      }
+      return filtered;
+    },
+    statsRange() {
+      if (this.statsMode === 'day') {
+        const d = this.statsDay || this.todayStr;
+        return { start: d, end: d };
+      }
+      if (this.statsMode === 'week') {
+        const weekStr = this.statsWeek || this.getIsoWeekString(this.todayStr);
+        const start = this.getWeekStartDateFromIsoWeek(weekStr);
+        const end = this.addDays(start, 6);
+        return { start, end };
+      }
+      const monthStr = this.statsMonth || this.todayStr.slice(0, 7);
+      const start = `${monthStr}-01`;
+      const end = this.getMonthEndDate(monthStr);
+      return { start, end };
+    },
+    statsRangeLabel() {
+      const { start, end } = this.statsRange;
+      if (start === end) return start;
+      return `${start} 至 ${end}`;
+    },
+    statsSummary() {
+      const { start, end } = this.statsRange;
+      const totalTasks = this.tasks.filter(t => t.startDate && t.startDate >= start && t.startDate <= end);
+      const total = totalTasks.length;
+      const completed = totalTasks.filter(t => t.status === '1').length;
+      const pending = total - completed;
+      const completionRate = total > 0 ? Math.round((completed / total) * 100) : 0;
+      return { total, pending, completed, completionRate };
     }
   },
   methods: {
+    getIsoWeekString(dateStr) {
+      const d = new Date(dateStr);
+      const tmp = new Date(Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()));
+      const dayNum = tmp.getUTCDay() || 7;
+      tmp.setUTCDate(tmp.getUTCDate() + 4 - dayNum);
+      const yearStart = new Date(Date.UTC(tmp.getUTCFullYear(), 0, 1));
+      const weekNo = Math.ceil((((tmp - yearStart) / 86400000) + 1) / 7);
+      return `${tmp.getUTCFullYear()}-W${String(weekNo).padStart(2, '0')}`;
+    },
+    getWeekStartDateFromIsoWeek(isoWeekStr) {
+      const match = String(isoWeekStr || '').match(/^(\d{4})-W(\d{2})$/);
+      if (!match) {
+        return this.todayStr;
+      }
+      const year = Number(match[1]);
+      const week = Number(match[2]);
+      const simple = new Date(Date.UTC(year, 0, 1 + (week - 1) * 7));
+      const dow = simple.getUTCDay();
+      const isoWeekStart = new Date(simple);
+      if (dow <= 4) {
+        isoWeekStart.setUTCDate(simple.getUTCDate() - (dow === 0 ? 6 : dow - 1));
+      } else {
+        isoWeekStart.setUTCDate(simple.getUTCDate() + (8 - dow));
+      }
+      return `${isoWeekStart.getUTCFullYear()}-${String(isoWeekStart.getUTCMonth() + 1).padStart(2, '0')}-${String(isoWeekStart.getUTCDate()).padStart(2, '0')}`;
+    },
+    addDays(dateStr, days) {
+      const d = new Date(dateStr);
+      if (Number.isNaN(d.getTime())) return dateStr;
+      d.setDate(d.getDate() + Number(days || 0));
+      return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+    },
+    getMonthEndDate(monthStr) {
+      const match = String(monthStr || '').match(/^(\d{4})-(\d{2})$/);
+      if (!match) return this.todayStr;
+      const year = Number(match[1]);
+      const month = Number(match[2]);
+      const lastDay = new Date(year, month, 0);
+      return `${lastDay.getFullYear()}-${String(lastDay.getMonth() + 1).padStart(2, '0')}-${String(lastDay.getDate()).padStart(2, '0')}`;
+    },
     goBack() {
       this.$router.push('/');
     },
@@ -357,16 +532,38 @@ export default {
       try {
         const response = await childEnglishApi.getChildStudyPlans();
         if (response.code === 200 && response.data) {
-          this.studyPlans = response.data;
+          this.tasks = Array.isArray(response.data) ? response.data : [];
         } else {
-          this.studyPlans = [];
+          this.tasks = [];
         }
       } catch (error) {
         console.error('获取学习计划失败:', error);
-        this.studyPlans = [];
+        this.tasks = [];
       } finally {
         this.loadingPlans = false;
       }
+    },
+
+    previousMonth() {
+      this.currentDate = new Date(this.currentDate.getFullYear(), this.currentDate.getMonth() - 1, 1);
+    },
+    nextMonth() {
+      this.currentDate = new Date(this.currentDate.getFullYear(), this.currentDate.getMonth() + 1, 1);
+    },
+    selectDate(date) {
+      if (!date || !date.fullDate || !date.dateStr) return;
+      this.selectedDate = date.dateStr;
+      this.currentDate = new Date(date.fullDate.getFullYear(), date.fullDate.getMonth(), 1);
+    },
+
+    formatModule(module) {
+      const map = {
+        listening: '磨耳朵听力',
+        reading: '绘本阅读',
+        game: '单词游戏',
+        other: '其他'
+      };
+      return map[module] || module || '其他';
     },
     
     openPlanDetail(plan) {
@@ -409,13 +606,13 @@ export default {
       
       // 验证文件类型
       if (!file.type.startsWith('image/')) {
-        alert('请选择图片文件');
+        showAlert({ title: '提示', message: '请选择图片文件', variant: 'warning' });
         return;
       }
       
       // 验证文件大小（限制为5MB）
       if (file.size > 5 * 1024 * 1024) {
-        alert('图片大小不能超过5MB');
+        showAlert({ title: '提示', message: '图片大小不能超过5MB', variant: 'warning' });
         return;
       }
       
@@ -441,9 +638,14 @@ export default {
     
     // 完成计划
     async completePlan(planId) {
-      if (!confirm('确定要完成这个学习计划吗？')) {
-        return;
-      }
+      const ok = await showConfirm({
+        title: '完成学习计划',
+        message: '确定要完成这个学习计划吗？',
+        confirmText: '完成',
+        cancelText: '取消',
+        variant: 'warning'
+      });
+      if (!ok) return;
       
       this.completingPlanId = planId;
       const imageData = this.planImages[planId];
@@ -452,7 +654,7 @@ export default {
         const response = await childEnglishApi.completeStudyPlan(planId, imageData ? imageData.file : null);
         
         if (response.code === 200) {
-          alert('学习计划已完成！');
+          await showAlert({ title: '成功', message: '学习计划已完成！', variant: 'success' });
           // 刷新计划列表
           await this.loadStudyPlans();
           // 关闭详情模态框
@@ -461,11 +663,19 @@ export default {
           delete this.planImages[planId];
           this.planImages = { ...this.planImages };
         } else {
-          alert('完成计划失败：' + (response.message || '未知错误'));
+          await showAlert({
+            title: '操作失败',
+            message: '完成计划失败：' + (response.message || '未知错误'),
+            variant: 'error'
+          });
         }
       } catch (error) {
         console.error('完成计划失败:', error);
-        alert('完成计划失败：' + (error.response?.data?.message || error.message || '网络错误'));
+        await showAlert({
+          title: '操作失败',
+          message: '完成计划失败：' + (error.response?.data?.message || error.message || '网络错误'),
+          variant: 'error'
+        });
       } finally {
         this.completingPlanId = null;
       }
@@ -657,7 +867,13 @@ export default {
     }
   },
   async mounted() {
+    this.statsWeek = this.getIsoWeekString(this.todayStr);
+    this.statsMonth = this.todayStr.slice(0, 7);
+
     await this.loadStudyPlans();
+    if (this.currentTab === 'teacher') {
+      await this.loadTeacherRecommendations();
+    }
   }
 };
 </script>
@@ -755,168 +971,306 @@ export default {
   min-height: 500px;
 }
 
-/* 教师推送内容 */
-.teacher-content {
-  margin-bottom: 40px;
+/* 日历与任务（我的计划） */
+.plan-content-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 25px;
+  margin-top: 10px;
 }
 
-/* 历史记录部分 */
-.history-section {
-  margin-top: 40px;
-  padding-top: 30px;
-  border-top: 2px solid #e0e0e0;
+.calendar-section,
+.tasks-section {
+  background: white;
+  border-radius: 15px;
+  padding: 20px;
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.08);
 }
 
-.history-header {
+.calendar-header {
   display: flex;
   align-items: center;
-  gap: 10px;
-  margin-bottom: 20px;
-  padding: 15px 20px;
-  background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+  justify-content: space-between;
+  margin-bottom: 15px;
+}
+
+.calendar-nav-btn {
+  width: 32px;
+  height: 32px;
+  border: none;
+  background: #f0f4ff;
+  border-radius: 8px;
+  cursor: pointer;
+  font-weight: 700;
+  color: #667eea;
+}
+
+.calendar-grid {
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  gap: 8px;
+}
+
+.calendar-weekday {
+  text-align: center;
+  font-size: 12px;
+  color: #7f8c8d;
+  padding: 6px 0;
+}
+
+.calendar-day {
+  aspect-ratio: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  border: 2px solid #e0e0e0;
   border-radius: 10px;
-  color: white;
+  cursor: pointer;
+  transition: all 0.2s ease;
+  position: relative;
+}
+
+.calendar-day:hover {
+  border-color: #667eea;
+  background: #f8f9fa;
+}
+
+.calendar-day.other-month {
+  opacity: 0.3;
+}
+
+.calendar-day.today {
+  border-color: #667eea;
+  background: rgba(102, 126, 234, 0.12);
   font-weight: 600;
+}
+
+.calendar-day.selected {
+  border-color: #667eea;
+  background: rgba(102, 126, 234, 0.18);
+  box-shadow: 0 2px 10px rgba(102, 126, 234, 0.18);
+}
+
+.calendar-day.has-task {
+  border-color: #27ae60;
+}
+
+.calendar-day.completed {
+  background: #d4edda;
+}
+
+.day-number {
+  font-size: 14px;
+  color: #2c3e50;
+}
+
+.day-indicator {
+  position: absolute;
+  bottom: 6px;
+  font-size: 12px;
+  color: #667eea;
+}
+
+.tasks-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 15px;
+}
+
+.tasks-header h3 {
+  margin: 0;
+  color: #2c3e50;
   font-size: 18px;
 }
 
-.history-icon {
-  font-size: 24px;
+.tasks-filter {
+  display: flex;
+  gap: 8px;
 }
 
-.history-title {
-  flex: 1;
-}
-
-.history-content {
-  min-height: 200px;
-}
-
-.history-empty {
-  padding: 40px 20px;
-}
-
-.history-count {
-  margin-left: auto;
-  font-size: 14px;
-  opacity: 0.9;
-}
-
-/* 历史记录统计 */
-.history-stats {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
-  gap: 20px;
-  margin-bottom: 30px;
-  padding: 20px;
-  background: #f8f9fa;
-  border-radius: 12px;
-}
-
-.history-stat-item {
-  text-align: center;
-  padding: 15px;
+.filter-btn {
+  padding: 6px 12px;
+  border: 2px solid #e0e0e0;
   background: white;
-  border-radius: 10px;
-  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.05);
+  border-radius: 8px;
+  cursor: pointer;
+  font-size: 12px;
+  transition: all 0.2s ease;
 }
 
-.history-stat-item .stat-value {
-  font-size: 32px;
-  font-weight: 700;
-  color: #667eea;
-  margin-bottom: 8px;
+.filter-btn.active {
+  border-color: #667eea;
+  background: #667eea;
+  color: white;
 }
 
-.history-stat-item .stat-label {
-  font-size: 14px;
-  color: #7f8c8d;
-}
+ .settings-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  gap: 20px;
+ }
 
-/* 历史记录列表 */
-.history-list {
+ .setting-item {
   display: flex;
   flex-direction: column;
-  gap: 15px;
-}
+  gap: 8px;
+ }
 
-.history-item {
+ .setting-item label {
+  font-weight: 600;
+  color: #2c3e50;
+  font-size: 13px;
+ }
+
+ .setting-value {
+  color: #667eea;
+  font-size: 12px;
+  font-weight: 600;
+ }
+
+ .time-input {
+  padding: 10px 12px;
+  border: 2px solid #e0e0e0;
+  border-radius: 10px;
+  font-size: 14px;
+  color: #2c3e50;
+  background: white;
+ }
+
+ .overview-stats {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  gap: 20px;
+  margin-bottom: 25px;
+ }
+
+ .overview-stat {
   display: flex;
   align-items: center;
   gap: 15px;
-  padding: 20px;
-  background: white;
-  border: 2px solid #e0e0e0;
+  padding: 15px;
+  background: #f8f9fa;
   border-radius: 12px;
-  cursor: pointer;
-  transition: all 0.3s ease;
-}
+  border: 2px solid #e0e0e0;
+ }
 
-.history-item:hover {
-  border-color: #667eea;
-  box-shadow: 0 4px 12px rgba(102, 126, 234, 0.15);
-  transform: translateY(-2px);
-}
-
-.history-item-icon {
-  font-size: 32px;
-  width: 50px;
-  height: 50px;
+ .stat-icon {
+  width: 40px;
+  height: 40px;
+  border-radius: 10px;
+  background: #f0f4ff;
   display: flex;
   align-items: center;
   justify-content: center;
-  background: #f0f4ff;
-  border-radius: 10px;
+  font-size: 18px;
+ }
+
+ .stat-info {
+  flex: 1;
+ }
+
+ .stat-value {
+  font-size: 22px;
+  font-weight: 700;
+  color: #2c3e50;
+  line-height: 1.1;
+ }
+
+ .stat-label {
+  font-size: 12px;
+  color: #7f8c8d;
+  margin-top: 4px;
+ }
+
+.tasks-list {
+  min-height: 240px;
+}
+
+.task-item {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px;
+  border: 2px solid #e0e0e0;
+  border-radius: 12px;
+  margin-bottom: 10px;
+  cursor: pointer;
+  transition: all 0.2s ease;
+  background: #f8f9fa;
+}
+
+.task-item:hover {
+  border-color: #667eea;
+  box-shadow: 0 2px 10px rgba(102, 126, 234, 0.12);
+}
+
+.task-item.completed {
+  background: #e8f5e9;
+  opacity: 0.9;
+}
+
+.task-checkbox {
+  width: 22px;
+  height: 22px;
+  border: 2px solid #667eea;
+  border-radius: 6px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
   flex-shrink: 0;
 }
 
-.history-item-content {
+.check-icon {
+  color: #27ae60;
+  font-weight: 800;
+}
+
+.task-content {
   flex: 1;
   min-width: 0;
 }
 
-.history-item-title {
-  font-size: 16px;
+.task-title {
+  font-size: 15px;
   font-weight: 600;
   color: #2c3e50;
-  margin-bottom: 5px;
-}
-
-.history-item-dates {
-  font-size: 14px;
-  color: #7f8c8d;
-  margin-bottom: 5px;
-}
-
-.history-item-goals {
-  font-size: 13px;
-  color: #5d6d7e;
+  margin-bottom: 4px;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-.history-item-actions {
+.task-meta {
   display: flex;
-  flex-direction: column;
-  align-items: flex-end;
-  gap: 8px;
+  gap: 12px;
+  font-size: 12px;
+  color: #7f8c8d;
+}
+
+.task-actions {
+  font-size: 12px;
+  color: #667eea;
+  font-weight: 600;
   flex-shrink: 0;
 }
 
-.proof-badge {
-  padding: 4px 10px;
-  background: #d4edda;
-  color: #155724;
-  border-radius: 12px;
-  font-size: 12px;
-  font-weight: 600;
+.empty-tasks {
+  text-align: center;
+  padding: 30px 10px;
+  color: #7f8c8d;
 }
 
-.view-detail {
-  font-size: 14px;
-  color: #667eea;
-  font-weight: 500;
+@media (max-width: 900px) {
+  .plan-content-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+/* 教师推送内容 */
+.teacher-content {
+  margin-bottom: 40px;
 }
 
 /* 加载状态 */
@@ -935,124 +1289,6 @@ export default {
 /* 计划内容 */
 .plans-content {
   padding: 20px 0;
-}
-
-/* 状态分组 */
-.status-section {
-  margin-bottom: 40px;
-}
-
-.status-header {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  padding: 15px 20px;
-  border-radius: 10px;
-  margin-bottom: 20px;
-  font-weight: 600;
-  font-size: 18px;
-}
-
-.status-in-progress-header {
-  background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
-  color: white;
-}
-
-.status-completed-header {
-  background: linear-gradient(135deg, #27ae60 0%, #229954 100%);
-  color: white;
-}
-
-.status-icon {
-  font-size: 24px;
-}
-
-.status-title {
-  flex: 1;
-}
-
-.status-count {
-  opacity: 0.9;
-  font-size: 14px;
-}
-
-/* 计划网格 */
-.plans-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
-  gap: 20px;
-}
-
-.plan-item {
-  cursor: pointer;
-  transition: all 0.3s ease;
-}
-
-.plan-item:hover {
-  transform: translateY(-5px);
-}
-
-.plan-cover {
-  position: relative;
-  width: 100%;
-  aspect-ratio: 3/4;
-  border-radius: 12px;
-  overflow: hidden;
-  margin-bottom: 10px;
-  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.15);
-}
-
-.cover-image {
-  width: 100%;
-  height: 100%;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  border-radius: 12px;
-}
-
-.cover-icon {
-  font-size: 48px;
-  color: white;
-  opacity: 0.9;
-}
-
-.status-badge {
-  position: absolute;
-  top: 8px;
-  left: 8px;
-  padding: 4px 10px;
-  border-radius: 12px;
-  font-size: 12px;
-  font-weight: 600;
-  color: white;
-}
-
-.status-in-progress {
-  background: rgba(102, 126, 234, 0.9);
-}
-
-.status-completed {
-  background: rgba(39, 174, 96, 0.9);
-}
-
-.plan-title {
-  font-size: 16px;
-  font-weight: 600;
-  color: #2c3e50;
-  margin-bottom: 5px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.plan-dates {
-  font-size: 12px;
-  color: #7f8c8d;
-}
-
-.plan-item.completed .plan-title {
-  opacity: 0.7;
 }
 
 /* 空状态 */
@@ -1622,11 +1858,6 @@ export default {
 }
 
 @media (max-width: 768px) {
-  .plans-grid {
-    grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
-    gap: 15px;
-  }
-  
   .plan-detail-modal {
     width: 95%;
   }

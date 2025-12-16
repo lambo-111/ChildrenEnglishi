@@ -499,6 +499,7 @@
 <script>
 import { childEnglishApi } from '@/api/childEnglishApi';
 import { userService } from '@/services/userService';
+import { showAlert } from '@/services/dialogService';
 
 export default {
   name: 'GameLearning',
@@ -1122,7 +1123,7 @@ export default {
     
     selectLevel(level) {
       if (!level.unlocked) {
-        alert('该关卡尚未解锁，请先完成前面的关卡！');
+        showAlert({ title: '提示', message: '该关卡尚未解锁，请先完成前面的关卡！', variant: 'warning' });
         return;
       }
       

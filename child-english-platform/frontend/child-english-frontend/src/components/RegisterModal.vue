@@ -1,9 +1,12 @@
 <template>
   <div class="register-modal-overlay" @click="closeModal">
     <div class="register-modal" @click.stop>
-      <button class="close-btn" @click="closeModal">×</button>
+      <button class="close-btn" @click="closeModal" aria-label="关闭">×</button>
 
-      <h2>用户注册</h2>
+      <div class="modal-header">
+        <h2 class="modal-title">用户注册</h2>
+        <p class="modal-subtitle">创建账号，开启学习之旅</p>
+      </div>
 
       <!-- 注册步骤指示器 -->
       <div class="step-indicator">
@@ -337,6 +340,7 @@
 <script>
 import { childEnglishApi } from '../api/childEnglishApi'
 import { encrypt } from '../utils/encryption'
+import { showAlert } from '../services/dialogService'
 
 export default {
   name: 'RegisterModal',
@@ -480,11 +484,15 @@ export default {
           this.formData.captcha = '';
         } else {
           console.error('获取验证码失败:', response.message);
-          alert('获取验证码失败，请刷新页面重试');
+          showAlert({ title: '提示', message: '获取验证码失败，请刷新页面重试', variant: 'error' });
         }
       } catch (error) {
         console.error('获取验证码错误:', error);
-        alert('获取验证码失败: ' + (error.response?.data?.message || error.message));
+        showAlert({
+          title: '提示',
+          message: '获取验证码失败: ' + (error.response?.data?.message || error.message),
+          variant: 'error'
+        });
       }
     },
 
@@ -802,12 +810,12 @@ export default {
       
       // 最终验证
       if (this.currentStep === 2 && !this.isStep2Valid) {
-        alert('请正确填写所有必填信息');
+        showAlert({ title: '提示', message: '请正确填写所有必填信息', variant: 'warning' });
         return;
       }
 
       if (this.currentStep === 3 && !this.isStep3Valid) {
-        alert('请正确填写所有儿童信息');
+        showAlert({ title: '提示', message: '请正确填写所有儿童信息', variant: 'warning' });
         return;
       }
 
@@ -817,7 +825,7 @@ export default {
         if (this.formData.role === 'parent' && this.currentStep === 2) {
           // 验证码校验
           if (!this.formData.captcha || this.formData.captcha.trim() === '') {
-            alert('请输入验证码');
+            showAlert({ title: '提示', message: '请输入验证码', variant: 'warning' });
             this.loading = false;
             return;
           }
@@ -850,14 +858,18 @@ export default {
             this.currentStep = 3
             this.successMessage = '家长注册成功！请继续填写儿童信息'
           } else {
-            alert(response?.message || response?.msg || '注册失败，请重试')
+            showAlert({
+              title: '注册失败',
+              message: response?.message || response?.msg || '注册失败，请重试',
+              variant: 'error'
+            })
             // 注册失败后刷新验证码
             this.refreshCaptcha()
           }
         } else if (this.formData.role === 'parent' && this.currentStep === 3) {
           // 家长和儿童注册完成
           if (!this.parentUser || !this.parentUser.id) {
-            alert('请先完成家长注册')
+            showAlert({ title: '提示', message: '请先完成家长注册', variant: 'warning' })
             return
           }
 
@@ -908,12 +920,16 @@ export default {
 
             setTimeout(() => this.closeModal(), 3000)
           } else {
-            alert(response?.message || response?.msg || '儿童注册失败，请重试')
+            showAlert({
+              title: '注册失败',
+              message: response?.message || response?.msg || '儿童注册失败，请重试',
+              variant: 'error'
+            })
           }
         } else {
           // 验证码校验
           if (!this.formData.captcha || this.formData.captcha.trim() === '') {
-            alert('请输入验证码');
+            showAlert({ title: '提示', message: '请输入验证码', variant: 'warning' });
             this.loading = false;
             return;
           }
@@ -953,7 +969,11 @@ export default {
 
             setTimeout(() => this.closeModal(), 3000)
           } else {
-            alert(response?.message || response?.msg || '注册失败，请重试')
+            showAlert({
+              title: '注册失败',
+              message: response?.message || response?.msg || '注册失败，请重试',
+              variant: 'error'
+            })
             // 注册失败后刷新验证码
             this.refreshCaptcha()
           }
@@ -976,7 +996,7 @@ export default {
           errorMessage = error.message || errorMessage
         }
         
-        alert(errorMessage)
+        showAlert({ title: '注册失败', message: errorMessage, variant: 'error' })
       } finally {
         this.loading = false
       }
@@ -997,7 +1017,8 @@ export default {
   left: 0;
   right: 0;
   bottom: 0;
-  background: rgba(0, 0, 0, 0.5);
+  background: rgba(15, 23, 42, 0.55);
+  backdrop-filter: blur(10px);
   display: flex;
   justify-content: center;
   align-items: center;
@@ -1005,58 +1026,97 @@ export default {
 }
 
 .register-modal {
-  background: white;
-  padding: 30px;
-  border-radius: 15px;
-  width: 500px;
+  width: 560px;
   max-width: 90%;
   max-height: 90vh;
   overflow-y: auto;
   position: relative;
-  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.3);
+  padding: 28px;
+  border-radius: 20px;
+  background: rgba(255, 255, 255, 0.92);
+  border: 1px solid rgba(255, 255, 255, 0.7);
+  box-shadow:
+    0 24px 60px rgba(0, 0, 0, 0.25),
+    0 8px 18px rgba(0, 0, 0, 0.12);
+  transform: translateY(6px);
+  animation: modalIn 180ms ease-out forwards;
   pointer-events: auto;
+}
+
+@keyframes modalIn {
+  from {
+    opacity: 0;
+    transform: translateY(10px) scale(0.99);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
 }
 
 .close-btn {
   position: absolute;
-  top: 15px;
-  right: 15px;
-  background: none;
-  border: none;
-  font-size: 24px;
+  top: 12px;
+  right: 12px;
+  width: 36px;
+  height: 36px;
+  border-radius: 10px;
+  background: rgba(2, 6, 23, 0.04);
+  border: 1px solid rgba(2, 6, 23, 0.06);
+  font-size: 22px;
   cursor: pointer;
-  color: #999;
+  color: rgba(2, 6, 23, 0.7);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
 }
 
 .close-btn:hover {
-  color: #333;
+  background: rgba(2, 6, 23, 0.07);
+  border-color: rgba(2, 6, 23, 0.09);
+  color: rgba(2, 6, 23, 0.85);
 }
 
-h2 {
-  text-align: center;
-  color: #2c3e50;
-  margin-bottom: 20px;
+.modal-header {
+  text-align: left;
+  margin-bottom: 18px;
+  padding-right: 44px;
+}
+
+.modal-title {
+  color: #0f172a;
+  font-size: 20px;
+  line-height: 1.2;
+  margin: 0;
+}
+
+.modal-subtitle {
+  margin-top: 6px;
+  color: rgba(15, 23, 42, 0.68);
+  font-size: 13px;
 }
 
 .step-indicator {
   display: flex;
   justify-content: center;
-  margin-bottom: 30px;
+  margin-bottom: 20px;
   gap: 10px;
 }
 
 .step {
-  padding: 8px 16px;
-  background: #f8f9fa;
+  padding: 7px 14px;
+  background: rgba(2, 6, 23, 0.05);
+  border: 1px solid rgba(2, 6, 23, 0.06);
   border-radius: 20px;
-  font-size: 14px;
-  color: #6c757d;
-  transition: all 0.3s ease;
+  font-size: 12px;
+  color: rgba(15, 23, 42, 0.62);
+  transition: all 0.18s ease;
 }
 
 .step.active {
-  background: #3498db;
-  color: white;
+  background: rgba(79, 70, 229, 0.1);
+  border-color: rgba(79, 70, 229, 0.2);
+  color: rgba(79, 70, 229, 0.95);
 }
 
 .step-content {
@@ -1078,20 +1138,21 @@ h2 {
   display: flex;
   align-items: center;
   padding: 20px;
-  border: 2px solid #e0e0e0;
-  border-radius: 10px;
+  border: 1px solid rgba(2, 6, 23, 0.12);
+  border-radius: 14px;
   cursor: pointer;
-  transition: all 0.3s ease;
+  transition: all 0.18s ease;
+  background: rgba(255, 255, 255, 0.85);
 }
 
 .role-card:hover {
-  border-color: #3498db;
+  border-color: rgba(79, 70, 229, 0.55);
   transform: translateY(-2px);
 }
 
 .role-card.selected {
-  border-color: #3498db;
-  background: #f0f8ff;
+  border-color: rgba(79, 70, 229, 0.55);
+  background: rgba(79, 70, 229, 0.08);
 }
 
 .role-icon {
@@ -1111,24 +1172,26 @@ h2 {
 }
 
 .form-group {
-  margin-bottom: 20px;
+  margin-bottom: 14px;
 }
 
 .form-group label {
   display: block;
-  margin-bottom: 8px;
-  color: #2c3e50;
-  font-weight: bold;
+  margin-bottom: 6px;
+  color: rgba(15, 23, 42, 0.8);
+  font-weight: 600;
+  font-size: 13px;
 }
 
 .form-group input,
 .form-group select {
   width: 100%;
-  padding: 12px;
-  border: 2px solid #e0e0e0;
-  border-radius: 8px;
-  font-size: 16px;
-  transition: border-color 0.3s;
+  padding: 11px 12px;
+  border: 1px solid rgba(2, 6, 23, 0.12);
+  border-radius: 12px;
+  font-size: 14px;
+  transition: border-color 0.18s, box-shadow 0.18s, background 0.18s;
+  background: rgba(255, 255, 255, 0.9);
   pointer-events: auto;
   position: relative;
   z-index: 1;
@@ -1136,7 +1199,8 @@ h2 {
 
 .form-group input:focus,
 .form-group select:focus {
-  border-color: #3498db;
+  border-color: rgba(79, 70, 229, 0.6);
+  box-shadow: 0 0 0 4px rgba(79, 70, 229, 0.18);
   outline: none;
 }
 
@@ -1205,37 +1269,41 @@ h2 {
 
 .btn-prev, .btn-next, .btn-register {
   flex: 1;
-  padding: 12px;
+  padding: 11px 12px;
   border: none;
-  border-radius: 8px;
-  font-size: 16px;
+  border-radius: 12px;
+  font-size: 15px;
+  font-weight: 600;
   cursor: pointer;
-  transition: all 0.3s ease;
+  transition: transform 0.18s, filter 0.18s, box-shadow 0.18s, background 0.18s;
 }
 
 .btn-prev {
-  background: #95a5a6;
-  color: white;
+  background: rgba(2, 6, 23, 0.05);
+  color: rgba(15, 23, 42, 0.82);
+  border: 1px solid rgba(2, 6, 23, 0.08);
 }
 
 .btn-prev:hover:not(:disabled) {
-  background: #7f8c8d;
+  background: rgba(2, 6, 23, 0.07);
 }
 
 .btn-next, .btn-register {
-  background: #3498db;
+  background: linear-gradient(135deg, #4f46e5, #7c3aed);
   color: white;
+  box-shadow: 0 10px 22px rgba(79, 70, 229, 0.22);
 }
 
 .btn-next:hover:not(:disabled),
 .btn-register:hover:not(:disabled) {
-  background: #2980b9;
+  filter: brightness(1.02);
   transform: translateY(-2px);
 }
 
 .btn-next:disabled,
 .btn-register:disabled {
-  background: #bdc3c7;
+  background: rgba(148, 163, 184, 0.8);
+  box-shadow: none;
   cursor: not-allowed;
   transform: none;
 }
@@ -1311,15 +1379,15 @@ h2 {
 
 .btn-login {
   padding: 10px 20px;
-  background: #3498db;
+  background: linear-gradient(135deg, #4f46e5, #7c3aed);
   color: white;
   border: none;
-  border-radius: 6px;
+  border-radius: 12px;
   cursor: pointer;
 }
 
 .btn-login:hover {
-  background: #2980b9;
+  filter: brightness(1.02);
 }
 
 .register-form {
@@ -1343,19 +1411,20 @@ h2 {
 .captcha-image-wrapper {
   width: 120px;
   height: 40px;
-  border: 2px solid #e0e0e0;
-  border-radius: 8px;
+  border: 1px solid rgba(2, 6, 23, 0.12);
+  border-radius: 12px;
   overflow: hidden;
   cursor: pointer;
-  transition: border-color 0.3s;
+  transition: border-color 0.18s, box-shadow 0.18s;
   display: flex;
   align-items: center;
   justify-content: center;
-  background: #f8f9fa;
+  background: rgba(2, 6, 23, 0.04);
 }
 
 .captcha-image-wrapper:hover {
-  border-color: #3498db;
+  border-color: rgba(79, 70, 229, 0.55);
+  box-shadow: 0 0 0 4px rgba(79, 70, 229, 0.14);
 }
 
 .captcha-image {

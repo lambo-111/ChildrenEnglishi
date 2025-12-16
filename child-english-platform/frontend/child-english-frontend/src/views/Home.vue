@@ -167,6 +167,13 @@
               <p>与老师沟通孩子学习情况</p>
               <div class="action-btn">立即联系</div>
             </div>
+
+            <div class="feature-card" @click="openHelpCenter">
+              <div class="feature-icon">❓</div>
+              <h3>帮助中心</h3>
+              <p>查看常见问题与使用指南</p>
+              <div class="action-btn">查看帮助</div>
+            </div>
           </div>
         </div>
 
@@ -979,6 +986,10 @@ export default {
 
     contactTeacher() {
       this.$router.push('/parent/contact');
+    },
+
+    openHelpCenter() {
+      this.$router.push('/parent/help');
     },
 
     // 老师功能

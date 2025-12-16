@@ -92,6 +92,7 @@
 
 <script>
 import { childEnglishApi } from '@/api/childEnglishApi';
+import { showAlert } from '@/services/dialogService';
 
 export default {
   name: 'ComponentTest',
@@ -201,7 +202,7 @@ export default {
         }
       } catch (error) {
         console.error('测试失败:', error);
-        alert('组件测试失败: ' + error.message);
+        showAlert({ title: '失败', message: '组件测试失败: ' + error.message, variant: 'error' });
       } finally {
         this.testing = false;
       }
@@ -218,10 +219,10 @@ export default {
         }
 
         if (response.code === 200) {
-          alert(`组件测试成功: ${endpoint}`);
+          showAlert({ title: '成功', message: `组件测试成功: ${endpoint}`, variant: 'success' });
         }
       } catch (error) {
-        alert(`组件测试失败: ${error.message}`);
+        showAlert({ title: '失败', message: `组件测试失败: ${error.message}`, variant: 'error' });
       }
     },
 
@@ -236,10 +237,10 @@ export default {
         const response = await childEnglishApi.uploadFile(formData);
         if (response.code === 200) {
           this.uploadResult = response.data;
-          alert('文件上传测试成功');
+          showAlert({ title: '成功', message: '文件上传测试成功', variant: 'success' });
         }
       } catch (error) {
-        alert('文件上传测试失败: ' + error.message);
+        showAlert({ title: '失败', message: '文件上传测试失败: ' + error.message, variant: 'error' });
         this.uploadResult = { error: error.message };
       }
     },
@@ -254,7 +255,7 @@ export default {
         .indexOf(this.currentServer);
       if (index !== -1) {
         childEnglishApi.switchServer(index);
-        alert(`已切换到服务器: ${this.currentServer}`);
+        showAlert({ title: '成功', message: `已切换到服务器: ${this.currentServer}`, variant: 'success' });
       }
     },
 

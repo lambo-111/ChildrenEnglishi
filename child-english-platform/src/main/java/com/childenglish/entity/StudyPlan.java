@@ -10,6 +10,8 @@ public class StudyPlan {
     private String planName;
     private LocalDate startDate;
     private LocalDate endDate;
+    private String module; // 所属模块
+    private Integer duration; // 预计时长（分钟）
     private String goals;
     private String status; // 0=进行中, 1=已完成, 2=已取消
     private String completionImage; // 完成证明图片URL
@@ -27,6 +29,8 @@ public class StudyPlan {
         this.startDate = startDate;
         this.endDate = endDate;
         this.goals = goals;
+        this.module = "other";
+        this.duration = 15;
         this.status = "0";
     }
 
@@ -77,6 +81,22 @@ public class StudyPlan {
 
     public void setEndDate(LocalDate endDate) {
         this.endDate = endDate;
+    }
+
+    public String getModule() {
+        return module;
+    }
+
+    public void setModule(String module) {
+        this.module = module;
+    }
+
+    public Integer getDuration() {
+        return duration;
+    }
+
+    public void setDuration(Integer duration) {
+        this.duration = duration;
     }
 
     public String getGoals() {
