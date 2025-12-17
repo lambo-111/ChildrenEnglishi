@@ -3,6 +3,7 @@ package com.childenglish.controller;
 import com.childenglish.entity.SysUser;
 import com.childenglish.service.FileStorageService;
 import com.childenglish.service.FileChunkService;
+import com.childenglish.service.FileConcurrentService;
 import com.childenglish.mapper.FileInfoMapper;
 import com.childenglish.utils.R;
 import org.apache.shiro.SecurityUtils;
@@ -18,6 +19,7 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.multipart.MultipartFile;
 
+import javax.servlet.http.HttpServletRequest;
 import java.io.FileNotFoundException;
 import java.io.IOException;
 import java.util.HashMap;
@@ -39,19 +41,27 @@ public class FileController {
     @Autowired
     private FileInfoMapper fileInfoMapper;
 
+    @Autowired
+    private FileConcurrentService fileConcurrentService;
+
     /**
      * 普通文件上传（小文件）
      */
     @PostMapping("/upload")
     public R uploadFile(
             @RequestParam("file") MultipartFile file,
-            @RequestParam(value = "fileType", required = false) String fileType) {
+            @RequestParam(value = "fileType", required = false) String fileType,
+            HttpServletRequest request) {
+        Long userId = getCurrentUserId(request);
+        String fileName = null;
+        
         try {
-            logger.info("收到文件上传请求: fileName={}, size={} bytes, contentType={}, fileType={}", 
+            logger.info("收到文件上传请求: fileName={}, size={} bytes, contentType={}, fileType={}, userId={}", 
                     file != null ? file.getOriginalFilename() : "null",
                     file != null ? file.getSize() : 0,
                     file != null ? file.getContentType() : "null",
-                    fileType);
+                    fileType,
+                    userId);
             
             if (file == null || file.isEmpty()) {
                 logger.warn("文件上传失败: 文件为空");
@@ -66,7 +76,15 @@ public class FileController {
                 return R.error("文件大小不能超过100MB");
             }
 
-            String fileName = fileStorageService.storeFile(file, fileType);
+            // 高并发控制：检查是否可以开始上传
+            String originalFileName = file.getOriginalFilename();
+            if (!fileConcurrentService.tryStartUpload(userId, originalFileName, file.getSize())) {
+                logger.warn("文件上传被限流: userId={}, fileName={}", userId, originalFileName);
+                return R.error("上传请求过于频繁，请稍后再试");
+            }
+
+            try {
+                fileName = fileStorageService.storeFile(file, fileType);
             
             // 构建文件访问URL
             String fileUrl = "/file/download/" + fileName;
@@ -79,10 +97,16 @@ public class FileController {
             result.put("contentType", file.getContentType());
             result.put("uploadTime", System.currentTimeMillis());
 
-            logger.info("文件上传成功: originalName={}, savedFileName={}, size={} bytes, fileType={}", 
-                    file.getOriginalFilename(), fileName, file.getSize(), fileType);
-            
-            return R.ok("文件上传成功").data(result);
+                logger.info("文件上传成功: originalName={}, savedFileName={}, size={} bytes, fileType={}", 
+                        file.getOriginalFilename(), fileName, file.getSize(), fileType);
+                
+                return R.ok("文件上传成功").data(result);
+            } finally {
+                // 完成上传，释放并发资源
+                if (fileName != null || originalFileName != null) {
+                    fileConcurrentService.finishUpload(userId, originalFileName);
+                }
+            }
 
         } catch (SecurityException e) {
             logger.error("文件安全验证失败: {}", file != null ? file.getOriginalFilename() : "null", e);
@@ -193,43 +217,62 @@ public class FileController {
     @GetMapping("/download/{fileName:.+}")
     public ResponseEntity<Resource> downloadFile(
             @PathVariable String fileName,
-            @RequestHeader(value = "Range", required = false) String rangeHeader) {
+            @RequestHeader(value = "Range", required = false) String rangeHeader,
+            HttpServletRequest request) {
+        Long userId = getCurrentUserId(request);
+        
         try {
             // 支持断点续传
             if (rangeHeader != null && rangeHeader.startsWith("bytes=")) {
                 return fileChunkService.downloadWithRange(fileName, rangeHeader);
             }
 
-            // 普通下载
-            logger.info("开始下载文件: {}", fileName);
-            byte[] fileData = fileStorageService.loadFile(fileName);
-            
-            if (fileData == null || fileData.length == 0) {
-                logger.error("文件数据为空: {}", fileName);
-                return ResponseEntity.status(404).build();
+            // 高并发控制：检查是否可以开始下载
+            if (!fileConcurrentService.tryStartDownload(userId, fileName)) {
+                logger.warn("文件下载被限流: userId={}, fileName={}", userId, fileName);
+                return ResponseEntity.status(429).build(); // 429 Too Many Requests
             }
-            
-            logger.info("文件下载准备完成: {}, 大小: {} bytes", fileName, fileData.length);
-            
-            ByteArrayResource resource = new ByteArrayResource(fileData);
-            
-            // 获取原始文件名用于下载
-            String originalName = fileStorageService.getOriginalFileName(fileName);
-            String downloadFileName = originalName != null && !originalName.equals(fileName) ? originalName : fileName;
 
-            HttpHeaders headers = new HttpHeaders();
-            headers.add(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=\"" + 
-                    java.net.URLEncoder.encode(downloadFileName, "UTF-8") + "\"");
-            headers.add(HttpHeaders.CACHE_CONTROL, "no-cache, no-store, must-revalidate");
-            headers.add(HttpHeaders.PRAGMA, "no-cache");
-            headers.add(HttpHeaders.EXPIRES, "0");
-            headers.add(HttpHeaders.ACCEPT_RANGES, "bytes");
+            try {
+                // 普通下载
+                logger.info("开始下载文件: {}, userId={}", fileName, userId);
+                byte[] fileData = fileStorageService.loadFile(fileName);
+                
+                if (fileData == null || fileData.length == 0) {
+                    logger.error("文件数据为空: {}", fileName);
+                    return ResponseEntity.status(404).build();
+                }
+                
+                logger.info("文件下载准备完成: {}, 大小: {} bytes", fileName, fileData.length);
+                
+                ByteArrayResource resource = new ByteArrayResource(fileData);
+                
+                // 获取原始文件名用于下载
+                String originalName = fileStorageService.getOriginalFileName(fileName);
+                String downloadFileName = originalName != null && !originalName.equals(fileName) ? originalName : fileName;
 
-            return ResponseEntity.ok()
-                    .headers(headers)
-                    .contentLength(fileData.length)
-                    .contentType(MediaType.APPLICATION_OCTET_STREAM)
-                    .body(resource);
+                HttpHeaders headers = new HttpHeaders();
+                headers.add(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=\"" + 
+                        java.net.URLEncoder.encode(downloadFileName, "UTF-8") + "\"");
+                headers.add(HttpHeaders.CACHE_CONTROL, "no-cache, no-store, must-revalidate");
+                headers.add(HttpHeaders.PRAGMA, "no-cache");
+                headers.add(HttpHeaders.EXPIRES, "0");
+                headers.add(HttpHeaders.ACCEPT_RANGES, "bytes");
+
+                ResponseEntity<Resource> response = ResponseEntity.ok()
+                        .headers(headers)
+                        .contentLength(fileData.length)
+                        .contentType(MediaType.APPLICATION_OCTET_STREAM)
+                        .body(resource);
+                
+                // 完成下载，释放并发资源
+                fileConcurrentService.finishDownload(userId, fileName, fileData.length);
+                
+                return response;
+            } finally {
+                // 确保在异常情况下也释放资源
+                fileConcurrentService.finishDownload(userId, fileName, 0);
+            }
 
         } catch (FileNotFoundException e) {
             logger.warn("文件不存在: {}", fileName);
@@ -428,5 +471,33 @@ public class FileController {
         } catch (Exception e) {
             return R.error("文件服务异常: " + e.getMessage());
         }
+    }
+
+    /**
+     * 获取当前用户ID（辅助方法）
+     */
+    private Long getCurrentUserId(HttpServletRequest request) {
+        try {
+            // 尝试从Shiro Subject获取
+            Subject subject = SecurityUtils.getSubject();
+            if (subject != null && subject.isAuthenticated()) {
+                SysUser user = (SysUser) subject.getPrincipal();
+                if (user != null) {
+                    return user.getId();
+                }
+            }
+            
+            // 尝试从Session获取
+            Object userIdObj = request.getSession(false) != null ? 
+                request.getSession().getAttribute("userId") : null;
+            if (userIdObj instanceof Long) {
+                return (Long) userIdObj;
+            } else if (userIdObj instanceof Integer) {
+                return ((Integer) userIdObj).longValue();
+            }
+        } catch (Exception e) {
+            logger.debug("获取当前用户ID失败", e);
+        }
+        return null; // 匿名用户
     }
 }

@@ -10,6 +10,7 @@ import com.childenglish.mapper.SysClassMapper;
 import com.childenglish.mapper.SysStudentClassMapper;
 import com.childenglish.controller.CaptchaController;
 import com.childenglish.service.OnlineUserService;
+import com.childenglish.service.LoginConcurrentService;
 import com.childenglish.utils.DataEncryptionUtils;
 import com.childenglish.utils.JwtUtil;
 import com.childenglish.utils.PasswordEncoderUtil;
@@ -58,6 +59,9 @@ public class LoginController {
     @Autowired
     private SysClassMapper sysClassMapper;
 
+    @Autowired
+    private LoginConcurrentService loginConcurrentService;
+
     /**
      * 处理GET请求到/login端点（用于直接访问时提供提示）
      */
@@ -86,8 +90,16 @@ public class LoginController {
         try {
             logger.debug("登录请求: {}", request.getUsername());
             
+            // 高并发控制：检查是否可以尝试登录（防暴力破解和限流）
+            if (!loginConcurrentService.canAttemptLogin(request.getUsername(), ipAddress)) {
+                logger.warn("登录请求被阻止: username={}, ip={}", request.getUsername(), ipAddress);
+                SecurityAuditLogger.logLogin(request.getUsername(), false, ipAddress, userAgent);
+                return R.error("登录请求过于频繁或被锁定，请稍后再试");
+            }
+            
             // 验证验证码（业务逻辑校验，保留）
             if (!captchaController.verifyCaptchaFromSession(session, request.getCaptcha())) {
+                loginConcurrentService.recordLoginFailure(request.getUsername(), ipAddress);
                 SecurityAuditLogger.logLogin(request.getUsername(), false, ipAddress, userAgent);
                 return R.error("验证码错误或已过期");
             }
@@ -97,6 +109,7 @@ public class LoginController {
 
             if (user == null) {
                 logger.debug("登录失败: 用户不存在 - {}", request.getUsername());
+                loginConcurrentService.recordLoginFailure(request.getUsername(), ipAddress);
                 // 记录登录失败日志
                 SecurityAuditLogger.logLogin(request.getUsername(), false, ipAddress, userAgent);
                 return R.error("用户名或密码错误");
@@ -151,12 +164,16 @@ public class LoginController {
                 logger.info("登录成功: {} - 角色: {} - 当前会话数: {}", 
                     user.getUsername(), user.getRole(), sessionCount);
                 
+                // 记录登录成功（清除失败计数）
+                loginConcurrentService.recordLoginSuccess(user.getUsername(), ipAddress, user.getId());
+                
                 // 记录登录成功日志
                 SecurityAuditLogger.logLogin(user.getUsername(), true, ipAddress, userAgent);
                 
                 return R.ok("登录成功").data(data);
             } else {
                 logger.debug("登录失败: 用户名或密码错误 - {}", request.getUsername());
+                loginConcurrentService.recordLoginFailure(request.getUsername(), ipAddress);
                 // 记录登录失败日志
                 SecurityAuditLogger.logLogin(request.getUsername(), false, ipAddress, userAgent);
                 return R.error("用户名或密码错误");
