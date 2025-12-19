@@ -2357,18 +2357,13 @@ export default {
     previewAudioLibraryItem(item) {
       const previewStore = usePreviewStore();
       const audioUrl = item.audioUrl;
-      let fullUrl = audioUrl;
-      if (audioUrl && !audioUrl.startsWith('http')) {
-        const baseUrl = window.location.origin.replace(':5173', ':8080').replace(':3000', ':8080');
-        if (audioUrl.startsWith('/')) {
-          fullUrl = baseUrl + audioUrl;
-        } else {
-          fullUrl = baseUrl + '/' + audioUrl;
-        }
-      }
-      previewStore.showPreview({
-        url: fullUrl,
-        fileName: item.audioFileName || item.title,
+      const fileNameFromUrl = audioUrl && audioUrl.includes('/file/preview/')
+        ? decodeURIComponent(audioUrl.split('/file/preview/')[1] || '')
+        : '';
+
+      previewStore.openPreview({
+        fileName: item.audioFileName || fileNameFromUrl || item.title,
+        displayName: item.title || item.audioFileName || fileNameFromUrl || item.title,
         fileType: 'audio'
       });
     },

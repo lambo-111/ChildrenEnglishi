@@ -1,0 +1,32 @@
+node_modules
+**/node_modules
+frontend/**/node_modules
+
+# Java build
+/target
+**/target
+
+# Python
+__pycache__
+**/__pycache__
+*.pyc
+.venv
+venv
+
+# IDE
+.idea
+.vscode
+
+# Logs/uploads
+/logs
+**/logs
+/uploads
+**/uploads
+
+# Git
+.git
+.gitignore
+
+# OS
+.DS_Store
+Thumbs.db

@@ -113,7 +113,7 @@ public class AudioLibraryController {
 
             // 上传音频文件
             String fileName = fileStorageService.storeFile(audioFile, "audio-library");
-            String audioUrl = "/file/download/" + fileName;
+            String audioUrl = "/file/preview/" + fileName;
 
             // 创建音频库对象
             AudioLibrary audioLibrary = new AudioLibrary();
@@ -205,7 +205,7 @@ public class AudioLibraryController {
                 }
 
                 String fileName = fileStorageService.storeFile(audioFile, "audio-library");
-                audioLibrary.setAudioUrl("/file/download/" + fileName);
+                audioLibrary.setAudioUrl("/file/preview/" + fileName);
                 audioLibrary.setAudioFileName(fileName);
                 audioLibrary.setFileSize(audioFile.getSize());
             }

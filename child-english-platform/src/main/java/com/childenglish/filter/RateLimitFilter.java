@@ -32,7 +32,8 @@ public class RateLimitFilter implements Filter {
     // 不需要限流的路径
     private static final String[] EXCLUDED_PATHS = {
         "/health",
-        "/file/health"
+        "/file/health",
+        "/file/"
     };
 
     @Override

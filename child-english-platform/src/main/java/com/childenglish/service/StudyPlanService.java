@@ -7,9 +7,11 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.util.ArrayList;
 import java.util.List;
 
 @Service
@@ -31,7 +33,6 @@ public class StudyPlanService {
         if (!parentChildRelationMapper.existsByParentIdAndChildId(parentId, childId)) {
             throw new RuntimeException("您没有权限为该学生创建学习计划");
         }
-
         // 验证日期
         if (startDate.isAfter(endDate)) {
             throw new RuntimeException("开始日期不能晚于结束日期");
@@ -49,6 +50,47 @@ public class StudyPlanService {
         } else {
             throw new RuntimeException("创建学习计划失败");
         }
+    }
+
+    @Transactional
+    public List<StudyPlan> createPlansBatch(Long parentId, Long childId, String planName, List<LocalDate> dates, String module, Integer duration, String goals) {
+        if (!parentChildRelationMapper.existsByParentIdAndChildId(parentId, childId)) {
+            throw new RuntimeException("您没有权限为该学生创建学习计划");
+        }
+        if (dates == null || dates.isEmpty()) {
+            throw new RuntimeException("创建日期不能为空");
+        }
+        if (dates.size() > 365) {
+            throw new RuntimeException("一次最多创建365天任务");
+        }
+        if (planName == null || planName.trim().isEmpty()) {
+            throw new RuntimeException("计划名称不能为空");
+        }
+
+        String safeModule = (module == null || module.trim().isEmpty()) ? "other" : module;
+        Integer safeDuration = duration == null ? 15 : duration;
+        String safeGoals = goals == null ? "" : goals;
+
+        List<StudyPlan> created = new ArrayList<>();
+        for (LocalDate date : dates) {
+            if (date == null) {
+                continue;
+            }
+            StudyPlan plan = new StudyPlan(parentId, childId, planName, date, date, safeGoals);
+            plan.setModule(safeModule);
+            plan.setDuration(safeDuration);
+            plan.setCreateTime(LocalDateTime.now());
+            plan.setUpdateTime(LocalDateTime.now());
+
+            int result = studyPlanMapper.insert(plan);
+            if (result <= 0) {
+                throw new RuntimeException("创建学习计划失败");
+            }
+            created.add(plan);
+        }
+
+        logger.info("批量创建学习计划成功: parentId={}, childId={}, planName={}, createdCount={}", parentId, childId, planName, created.size());
+        return created;
     }
 
     /**

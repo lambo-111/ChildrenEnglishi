@@ -12,6 +12,7 @@ import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 import org.springframework.web.multipart.MultipartFile;
 
+import java.io.FileNotFoundException;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -355,6 +356,48 @@ public class FileStorageService {
         return fileName;
     }
 
+    private void validateFile(MultipartFile file, byte[] fileBytes) {
+        if (file == null || file.isEmpty()) {
+            throw new IllegalArgumentException("文件不能为空");
+        }
+        if (fileBytes == null || fileBytes.length == 0) {
+            throw new IllegalArgumentException("文件内容为空");
+        }
+        if (fileBytes.length > maxFileSize) {
+            throw new IllegalArgumentException("文件大小超过限制");
+        }
+
+        String originalFileName = file.getOriginalFilename();
+        String extension = getFileExtension(originalFileName).toLowerCase();
+        if (extension.isEmpty() || !ALLOWED_EXTENSIONS.contains(extension)) {
+            throw new SecurityException("文件类型不支持或存在安全风险");
+        }
+
+        String contentType = file.getContentType();
+        if (contentType != null) {
+            contentType = contentType.trim();
+            String baseType = contentType.contains(";") ? contentType.split(";", 2)[0].trim() : contentType;
+            boolean allowed = ALLOWED_MIME_TYPES.contains(contentType) || ALLOWED_MIME_TYPES.contains(baseType);
+            if (!allowed) {
+                throw new SecurityException("文件类型不支持或存在安全风险");
+            }
+        }
+    }
+
+    private String getFileExtension(String fileName) {
+        if (fileName == null || fileName.lastIndexOf(".") == -1) {
+            return "";
+        }
+        return fileName.substring(fileName.lastIndexOf(".") + 1);
+    }
+
+    private boolean isSafeFileName(String fileName) {
+        if (fileName == null || fileName.trim().isEmpty()) {
+            return false;
+        }
+        return !fileName.contains("..") && !fileName.contains("/") && !fileName.contains("\\");
+    }
+
     /**
      * 加载文件
      */
@@ -362,6 +405,10 @@ public class FileStorageService {
         if (!isSafeFileName(fileName)) {
             logger.warn("非法文件名访问尝试: {}", fileName);
             throw new SecurityException("非法文件路径访问");
+        }
+
+        if (!storageService.exists(fileName)) {
+            throw new FileNotFoundException("文件不存在: " + fileName);
         }
 
         StoredObjectStat stat = storageService.stat(fileName);
@@ -382,6 +429,58 @@ public class FileStorageService {
         }
 
         return fileData;
+    }
+
+    /**
+     * 获取文件元信息（供Controller预览/Range使用）
+     */
+    public Map<String, Object> getFileInfo(String fileName) throws IOException {
+        if (!isSafeFileName(fileName)) {
+            throw new SecurityException("非法文件路径访问");
+        }
+
+        if (!storageService.exists(fileName)) {
+            throw new FileNotFoundException("文件不存在: " + fileName);
+        }
+
+        StoredObjectStat stat = storageService.stat(fileName);
+
+        Map<String, Object> fileInfo = new HashMap<>();
+        fileInfo.put("fileName", fileName);
+        fileInfo.put("fileSize", stat.getSize());
+        fileInfo.put("mimeType", stat.getContentType());
+        fileInfo.put("lastModified", stat.getLastModified());
+
+        return fileInfo;
+    }
+
+    public StoredObjectStat statFile(String fileName) throws IOException {
+        if (!isSafeFileName(fileName)) {
+            logger.warn("非法文件名访问尝试: {}", fileName);
+            throw new SecurityException("非法文件路径访问");
+        }
+
+        if (!storageService.exists(fileName)) {
+            throw new FileNotFoundException("文件不存在: " + fileName);
+        }
+
+        return storageService.stat(fileName);
+    }
+
+    /**
+     * 按Range加载文件内容（供音视频播放使用）
+     */
+    public byte[] loadFileRange(String fileName, long start, long end) throws IOException {
+        if (!isSafeFileName(fileName)) {
+            logger.warn("非法文件名访问尝试: {}", fileName);
+            throw new SecurityException("非法文件路径访问");
+        }
+
+        if (!storageService.exists(fileName)) {
+            throw new FileNotFoundException("文件不存在: " + fileName);
+        }
+
+        return storageService.getRange(fileName, start, end);
     }
 
     /**
@@ -526,134 +625,6 @@ public class FileStorageService {
     }
 
     /**
-     * 文件验证 - 增强安全检查（重载方法，接受字节数组）
-     */
-    private void validateFile(MultipartFile file, byte[] fileBytes) throws IOException {
-        if (file == null || file.isEmpty()) {
-            throw new IOException("文件不能为空");
-        }
-
-        // 检查文件大小
-        if (file.getSize() > maxFileSize) {
-            throw new IOException("文件大小不能超过" + (maxFileSize / 1024 / 1024) + "MB");
-        }
-
-        // 检查文件扩展名
-        String originalFileName = file.getOriginalFilename();
-        if (originalFileName == null || originalFileName.contains("..")) {
-            throw new SecurityException("文件名包含非法字符");
-        }
-
-        String fileExtension = getFileExtension(originalFileName).toLowerCase();
-        if (!ALLOWED_EXTENSIONS.contains(fileExtension)) {
-            throw new IOException("不支持的文件类型: " + fileExtension);
-        }
-
-        // 检查MIME类型（支持带参数的MIME类型，如 audio/webm; codecs=opus）
-        String contentType = file.getContentType();
-        if (contentType != null) {
-            // 提取基础MIME类型（去掉参数部分）
-            String baseContentType = contentType.split(";")[0].trim().toLowerCase();
-            // 检查是否在允许的MIME类型列表中（支持完整匹配和基础类型匹配）
-            boolean isAllowed = ALLOWED_MIME_TYPES.stream()
-                    .anyMatch(allowed -> {
-                        String baseAllowed = allowed.split(";")[0].trim().toLowerCase();
-                        return baseAllowed.equals(baseContentType) || allowed.equalsIgnoreCase(contentType);
-                    });
-
-            if (!isAllowed) {
-                throw new IOException("不支持的文件格式: " + contentType);
-            }
-        } else {
-            // 如果contentType为null，只检查文件扩展名
-            logger.warn("文件contentType为null，仅通过扩展名验证: {}", originalFileName);
-        }
-
-        // 多层安全检查（使用字节数组创建临时MultipartFile进行验证）
-        // 注意：这里简化安全检查，避免多次读取流
-        // 只进行基本的扩展名和MIME类型检查，更深入的检查在文件保存后进行
-
-        logger.debug("文件验证通过: {} ({}), 大小: {} bytes",
-                originalFileName, contentType, file.getSize());
-    }
-
-    /**
-     * 文件验证 - 增强安全检查（保留原方法以兼容其他调用）
-     */
-    private void validateFile(MultipartFile file) throws IOException {
-        // 先读取文件内容
-        byte[] fileBytes;
-        try {
-            fileBytes = file.getBytes();
-        } catch (IOException e) {
-            throw new IOException("读取文件内容失败: " + e.getMessage());
-        }
-
-        // 调用重载方法
-        validateFile(file, fileBytes);
-    }
-
-    /**
-     * 获取文件扩展名
-     */
-    private String getFileExtension(String fileName) {
-        if (fileName == null || fileName.lastIndexOf(".") == -1) {
-            return "dat"; // 默认扩展名
-        }
-        return fileName.substring(fileName.lastIndexOf(".") + 1);
-    }
-
-    /**
-     * 安全检查：防止路径遍历攻击
-     */
-    private boolean isSafeFilePath(Path filePath) {
-        try {
-            Path normalizedPath = filePath.normalize();
-            Path uploadDirPath = Paths.get(uploadDir).normalize();
-            return normalizedPath.startsWith(uploadDirPath) &&
-                    !normalizedPath.equals(uploadDirPath);
-        } catch (Exception e) {
-            logger.error("文件路径安全检查异常", e);
-            return false;
-        }
-    }
-
-    private boolean isSafeFileName(String fileName) {
-        if (fileName == null || fileName.trim().isEmpty()) {
-            return false;
-        }
-        return !fileName.contains("..") && !fileName.contains("/") && !fileName.contains("\\");
-    }
-
-    /**
-     * 获取文件信息
-     */
-    public Map<String, Object> getFileInfo(String fileName) throws IOException {
-        if (!isSafeFileName(fileName)) {
-            throw new SecurityException("非法文件路径访问");
-        }
-
-        StoredObjectStat stat = storageService.stat(fileName);
-
-        Map<String, Object> fileInfo = new HashMap<>();
-        fileInfo.put("fileName", fileName);
-        fileInfo.put("size", stat.getSize());
-        fileInfo.put("lastModified", stat.getLastModified() != null ? stat.getLastModified().toEpochMilli() : null);
-        fileInfo.put("isRegularFile", true);
-        fileInfo.put("isReadable", true);
-        fileInfo.put("isWritable", true);
-
-        try {
-            fileInfo.put("mimeType", stat.getContentType() != null ? stat.getContentType() : "unknown");
-        } catch (Exception e) {
-            fileInfo.put("mimeType", "unknown");
-        }
-
-        logger.debug("获取文件信息: {}", fileName);
-        return fileInfo;
-    }
-
-    /**
      * 清理临时文件 - 定时任务
      */
     @Scheduled(cron = "0 0 2 * * ?") // 每天凌晨2点执行
@@ -679,6 +650,18 @@ public class FileStorageService {
             try (Stream<Path> files = Files.list(uploadPath)) {
                 cleanedCount = (int) files
                         .filter(Files::isRegularFile)
+                        .filter(path -> {
+                            String name = path.getFileName().toString();
+                            if (name.startsWith(".")) {
+                                return false;
+                            }
+                            try {
+                                return fileInfoMapper.selectByFileName(name) == null;
+                            } catch (Exception e) {
+                                logger.warn("查询文件数据库记录失败: {}, error={}", name, e.getMessage());
+                                return false;
+                            }
+                        })
                         .filter(path -> {
                             try {
                                 long fileAge = currentTime - Files.getLastModifiedTime(path).toMillis();

@@ -14,6 +14,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.core.io.ByteArrayResource;
 import org.springframework.core.io.Resource;
 import org.springframework.http.HttpHeaders;
+import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
@@ -319,18 +320,12 @@ public class FileController {
      * 文件预览
      */
     @GetMapping("/preview/{fileName:.+}")
-    public ResponseEntity<Resource> previewFile(@PathVariable String fileName) {
+    public ResponseEntity<Resource> previewFile(@PathVariable String fileName, HttpServletRequest request) {
         try {
             logger.info("文件预览请求: {}", fileName);
 
-            byte[] fileData = fileStorageService.loadFile(fileName);
-
-            if (fileData == null || fileData.length == 0) {
-                logger.error("预览文件数据为空: {}", fileName);
-                return ResponseEntity.notFound().build();
-            }
-
-            ByteArrayResource resource = new ByteArrayResource(fileData);
+            com.childenglish.storage.StoredObjectStat stat = fileStorageService.statFile(fileName);
+            long fileSize = stat.getSize();
 
             // 获取文件MIME类型
             String contentType = "application/octet-stream";
@@ -344,9 +339,122 @@ public class FileController {
                 logger.warn("无法检测文件类型: {}", fileName, e);
             }
 
+            if (contentType == null || contentType.trim().isEmpty()
+                    || "unknown".equalsIgnoreCase(contentType)
+                    || MediaType.APPLICATION_OCTET_STREAM_VALUE.equalsIgnoreCase(contentType)) {
+                String ext = null;
+                int dot = fileName != null ? fileName.lastIndexOf('.') : -1;
+                if (dot >= 0 && dot < fileName.length() - 1) {
+                    ext = fileName.substring(dot + 1).toLowerCase();
+                }
+                if (ext != null) {
+                    switch (ext) {
+                        case "pdf":
+                            contentType = MediaType.APPLICATION_PDF_VALUE;
+                            break;
+                        case "mp3":
+                            contentType = "audio/mpeg";
+                            break;
+                        case "wav":
+                            contentType = "audio/wav";
+                            break;
+                        case "ogg":
+                            contentType = "audio/ogg";
+                            break;
+                        case "aac":
+                            contentType = "audio/aac";
+                            break;
+                        case "m4a":
+                        case "mp4":
+                            contentType = "audio/mp4";
+                            break;
+                        case "flac":
+                            contentType = "audio/flac";
+                            break;
+                        case "webm":
+                            contentType = "audio/webm";
+                            break;
+                        case "mpg":
+                        case "mpeg":
+                            contentType = "video/mpeg";
+                            break;
+                        case "mov":
+                            contentType = "video/quicktime";
+                            break;
+                        case "avi":
+                            contentType = "video/x-msvideo";
+                            break;
+                        default:
+                            break;
+                    }
+                }
+            }
+
             // 获取原始文件名用于Content-Disposition
             String originalName = fileStorageService.getOriginalFileName(fileName);
             String displayName = originalName != null && !originalName.equals(fileName) ? originalName : fileName;
+
+            // Range support（音频/视频播放依赖）
+            String range = request != null ? request.getHeader(HttpHeaders.RANGE) : null;
+            if (range != null && range.startsWith("bytes=")) {
+                String spec = range.substring("bytes=".length());
+                String[] parts = spec.split("-", 2);
+
+                long start;
+                long end;
+
+                String startPart = parts.length > 0 ? parts[0] : "";
+                String endPart = parts.length > 1 ? parts[1] : "";
+
+                if ((startPart == null || startPart.isEmpty()) && endPart != null && !endPart.isEmpty()) {
+                    long suffixLen = Long.parseLong(endPart);
+                    if (suffixLen <= 0) {
+                        HttpHeaders headers = new HttpHeaders();
+                        headers.add(HttpHeaders.ACCEPT_RANGES, "bytes");
+                        headers.add(HttpHeaders.CONTENT_RANGE, "bytes */" + fileSize);
+                        return ResponseEntity.status(HttpStatus.REQUESTED_RANGE_NOT_SATISFIABLE).headers(headers).build();
+                    }
+                    suffixLen = Math.min(suffixLen, fileSize);
+                    start = fileSize - suffixLen;
+                    end = fileSize - 1;
+                } else {
+                    start = (startPart == null || startPart.isEmpty()) ? 0 : Long.parseLong(startPart);
+                    end = (endPart == null || endPart.isEmpty()) ? (fileSize - 1) : Long.parseLong(endPart);
+                }
+
+                if (start < 0 || start >= fileSize || end < start) {
+                    HttpHeaders headers = new HttpHeaders();
+                    headers.add(HttpHeaders.ACCEPT_RANGES, "bytes");
+                    headers.add(HttpHeaders.CONTENT_RANGE, "bytes */" + fileSize);
+                    return ResponseEntity.status(HttpStatus.REQUESTED_RANGE_NOT_SATISFIABLE).headers(headers).build();
+                }
+
+                end = Math.min(end, fileSize - 1);
+                byte[] rangeBytes = fileStorageService.loadFileRange(fileName, start, end);
+                ByteArrayResource resource = new ByteArrayResource(rangeBytes);
+
+                HttpHeaders headers = new HttpHeaders();
+                headers.add(HttpHeaders.ACCEPT_RANGES, "bytes");
+                headers.add(HttpHeaders.CONTENT_RANGE, "bytes " + start + "-" + end + "/" + fileSize);
+                headers.add(HttpHeaders.CONTENT_DISPOSITION, "inline; filename=\"" +
+                        java.net.URLEncoder.encode(displayName, "UTF-8") + "\"");
+                headers.add(HttpHeaders.CONTENT_TYPE, contentType);
+                headers.add(HttpHeaders.CACHE_CONTROL, "public, max-age=3600");
+
+                return ResponseEntity.status(HttpStatus.PARTIAL_CONTENT)
+                        .headers(headers)
+                        .contentLength(end - start + 1)
+                        .body(resource);
+            }
+
+            byte[] fileData = fileStorageService.loadFile(fileName);
+
+            if (fileData == null || fileData.length == 0) {
+                logger.error("预览文件数据为空: {}", fileName);
+                return ResponseEntity.notFound().build();
+            }
+
+            ByteArrayResource resource = new ByteArrayResource(fileData);
 
             HttpHeaders headers = new HttpHeaders();
             // 使用 inline 而不是 attachment，这样浏览器会尝试预览而不是下载
@@ -354,15 +462,16 @@ public class FileController {
                     java.net.URLEncoder.encode(displayName, "UTF-8") + "\"");
             headers.add(HttpHeaders.CONTENT_TYPE, contentType);
             headers.add(HttpHeaders.CACHE_CONTROL, "public, max-age=3600");
+            headers.add(HttpHeaders.ACCEPT_RANGES, "bytes");
 
             logger.info("文件预览准备完成: {}, 大小: {} bytes, contentType: {}",
                     fileName, fileData.length, contentType);
+
 
             return ResponseEntity.ok()
                     .headers(headers)
                     .contentLength(fileData.length)
                     .body(resource);
-
         } catch (FileNotFoundException e) {
             logger.warn("预览文件不存在: {}", fileName);
             return ResponseEntity.notFound().build();

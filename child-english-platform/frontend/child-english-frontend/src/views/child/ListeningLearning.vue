@@ -822,7 +822,10 @@ export default {
             // 构建完整的音频URL
             let audioUrl = audio.audioUrl || '';
             if (audioUrl && !audioUrl.startsWith('http')) {
-              const baseUrl = window.location.origin.replace(':5173', ':8080').replace(':3000', ':8080');
+              const { protocol, hostname, port, origin } = window.location;
+              const baseUrl = (hostname === 'localhost' || hostname === '127.0.0.1') && port && port !== '8080'
+                ? `${protocol}//${hostname}:8080`
+                : origin;
               if (audioUrl.startsWith('/')) {
                 audioUrl = baseUrl + audioUrl;
               } else {
@@ -954,6 +957,28 @@ export default {
             lyricsStatus: audioData.lyricsStatus,
             lyricsPreview: audioData.lyrics ? audioData.lyrics.substring(0, 50) + '...' : 'null'
           });
+
+          // 如果当前音频没有URL，从后端详情兜底补全（优先 audioUrl，其次 audioFileName）
+          if (!this.currentAudio.url) {
+            let audioUrl = audioData.audioUrl || '';
+            if (!audioUrl && audioData.audioFileName) {
+              audioUrl = `/file/preview/${audioData.audioFileName}`;
+            }
+
+            if (audioUrl && !audioUrl.startsWith('http')) {
+              const { protocol, hostname, port, origin } = window.location;
+              const baseUrl = (hostname === 'localhost' || hostname === '127.0.0.1') && port && port !== '8080'
+                ? `${protocol}//${hostname}:8080`
+                : origin;
+              if (audioUrl.startsWith('/')) {
+                audioUrl = baseUrl + audioUrl;
+              } else {
+                audioUrl = baseUrl + '/' + audioUrl;
+              }
+            }
+
+            this.currentAudio.url = audioUrl;
+          }
           
           // 更新当前音频对象的歌词信息
           // 确保lyrics为null而不是空字符串

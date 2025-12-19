@@ -3,6 +3,8 @@ package com.childenglish.service;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.data.redis.core.RedisTemplate;
 import org.springframework.data.redis.core.script.DefaultRedisScript;
+import org.springframework.data.redis.serializer.GenericToStringSerializer;
+import org.springframework.data.redis.serializer.StringRedisSerializer;
 import org.springframework.stereotype.Service;
 
 import java.util.Collections;
@@ -362,10 +364,17 @@ public class RedisService {
         DefaultRedisScript<Long> script = new DefaultRedisScript<>();
         script.setScriptText(luaScript);
         script.setResultType(Long.class);
-        Long result = redisTemplate.execute(script, Collections.singletonList(key), 
-                                           String.valueOf(windowSize), 
-                                           String.valueOf(maxRequests), 
-                                           String.valueOf(now));
+        // IMPORTANT:
+        // This project configures RedisTemplate value serializer as JSON (GenericJackson2JsonRedisSerializer).
+        // If we use the default execute(script, keys, args...), String args like "60" will be serialized as "\"60\"",
+        // causing Lua tonumber(ARGV[i]) to fail and the script to throw, which then makes upload always be rate-limited.
+        StringRedisSerializer argsSerializer = new StringRedisSerializer();
+        GenericToStringSerializer<Long> resultSerializer = new GenericToStringSerializer<>(Long.class);
+        Long result = redisTemplate.execute(script, argsSerializer, resultSerializer,
+                Collections.singletonList(key),
+                String.valueOf(windowSize),
+                String.valueOf(maxRequests),
+                String.valueOf(now));
         return result != null && result > 0;
     }
 }

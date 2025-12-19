@@ -1498,19 +1498,19 @@ export default {
     // 预览音频库音频
     previewAudioLibrary(audio) {
       const previewStore = usePreviewStore();
-      const audioUrl = audio.audioUrl;
-      let fullUrl = audioUrl;
-      if (audioUrl && !audioUrl.startsWith('http')) {
+      // 构建完整的音频URL
+      let fullUrl = audio.audioUrl;
+      if (audio.audioUrl && !audio.audioUrl.startsWith('http')) {
         const baseUrl = window.location.origin.replace(':5173', ':8080').replace(':3000', ':8080');
-        if (audioUrl.startsWith('/')) {
-          fullUrl = baseUrl + audioUrl;
+        if (audio.audioUrl.startsWith('/')) {
+          fullUrl = baseUrl + audio.audioUrl;
         } else {
-          fullUrl = baseUrl + '/' + audioUrl;
+          fullUrl = baseUrl + '/' + audio.audioUrl;
         }
       }
-      previewStore.showPreview({
-        url: fullUrl,
+      previewStore.openPreview({
         fileName: audio.audioFileName || audio.title,
+        displayName: audio.title || audio.audioFileName || audio.title,
         fileType: 'audio'
       });
     },

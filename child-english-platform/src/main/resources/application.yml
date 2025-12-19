@@ -1,6 +1,10 @@
 server:
   port: 8080
   servlet:
+    encoding:
+      charset: UTF-8
+      enabled: true
+      force: true
     session:
       timeout: 1800
       cookie:
@@ -34,17 +38,18 @@ spring:
       max-lifetime: 1800000
 
   # 统计数据库（数据仓库，用于ETL同步）
-  statistics-datasource:
-    url: jdbc:mysql://localhost:3307/child_english_stat?useSSL=false&serverTimezone=Asia/Shanghai&characterEncoding=utf8&allowPublicKeyRetrieval=true
-    username: root
-    password: ENC(5sYMxbRdDpRLzq7TSzj2CA==)  # 加密后的密码
-    driver-class-name: com.mysql.cj.jdbc.Driver
-    hikari:
-      maximum-pool-size: 10
-      minimum-idle: 2
-      connection-timeout: 30000
-      idle-timeout: 600000
-      max-lifetime: 1800000
+  statistics:
+    datasource:
+      url: jdbc:mysql://localhost:3307/child_english_stat?useSSL=false&serverTimezone=Asia/Shanghai&characterEncoding=utf8&allowPublicKeyRetrieval=true
+      username: root
+      password: ENC(5sYMxbRdDpRLzq7TSzj2CA==)  # 加密后的密码
+      driver-class-name: com.mysql.cj.jdbc.Driver
+      hikari:
+        maximum-pool-size: 10
+        minimum-idle: 2
+        connection-timeout: 30000
+        idle-timeout: 600000
+        max-lifetime: 1800000
 
   # Redis 配置（会话共享）
   redis:

@@ -206,9 +206,8 @@
               <div 
                 class="recommendation-content" 
                 v-html="item.content"
-                @click="markAsRead(item.id)"
               ></div>
-              <div v-if="item.resources" class="recommendation-resources">
+              <div v-if="parseResources(item.resources).length > 0" class="recommendation-resources">
                 <div 
                   v-for="(resource, index) in parseResources(item.resources)" 
                   :key="index"
@@ -226,6 +225,13 @@
               <div class="recommendation-footer">
                 <span v-if="item.status === '0'" class="unread-badge">未读</span>
                 <span v-else class="read-badge">已读</span>
+                <button
+                  v-if="item.status === '0'"
+                  class="mark-read-btn"
+                  @click.stop="markAsRead(item.id)"
+                >
+                  确认已读
+                </button>
               </div>
             </div>
           </div>
@@ -790,9 +796,12 @@ export default {
     // 标记为已读
     async markAsRead(id) {
       try {
+        const item = this.teacherRecommendations.find(r => r.id === id);
+        if (item && item.status !== '0') {
+          return;
+        }
         await childEnglishApi.markRecommendationAsRead(id);
         // 更新本地状态
-        const item = this.teacherRecommendations.find(r => r.id === id);
         if (item) {
           item.status = '1';
           item.readTime = new Date().toISOString();
@@ -806,7 +815,19 @@ export default {
     parseResources(resourcesJson) {
       if (!resourcesJson) return [];
       try {
-        return JSON.parse(resourcesJson);
+        if (Array.isArray(resourcesJson)) {
+          return resourcesJson;
+        }
+        if (typeof resourcesJson === 'object') {
+          return [resourcesJson];
+        }
+        if (typeof resourcesJson === 'string') {
+          const trimmed = resourcesJson.trim();
+          if (!trimmed || trimmed === '[]') return [];
+          const parsed = JSON.parse(trimmed);
+          return Array.isArray(parsed) ? parsed : (parsed ? [parsed] : []);
+        }
+        return [];
       } catch (e) {
         console.error('解析资源失败:', e);
         return [];

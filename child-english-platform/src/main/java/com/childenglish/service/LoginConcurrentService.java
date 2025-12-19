@@ -42,6 +42,11 @@ public class LoginConcurrentService {
      */
     public boolean canAttemptLogin(String username, String ipAddress) {
         try {
+            String disable = System.getenv("DISABLE_LOGIN_RATE_LIMIT");
+            if (disable != null && ("1".equals(disable) || "true".equalsIgnoreCase(disable) || "yes".equalsIgnoreCase(disable))) {
+                return true;
+            }
+
             // 1. 检查用户名是否被锁定
             String userLockKey = LOGIN_LOCK_PREFIX + "user:" + username;
             if (redisService.hasKey(userLockKey)) {

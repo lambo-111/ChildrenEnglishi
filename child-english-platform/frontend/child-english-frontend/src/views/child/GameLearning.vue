@@ -621,59 +621,78 @@ export default {
         Object.keys(progress).forEach(levelKey => {
           if (levelKey.startsWith('level_')) {
             const levelData = progress[levelKey];
+            const levelNum = parseInt(levelKey.replace('level_', ''));
+
+            // 新数据：每次闯关追加到 attempts 中
+            if (Array.isArray(levelData.attempts) && levelData.attempts.length > 0) {
+              levelData.attempts.forEach((attempt, attemptIndex) => {
+                const attemptPassed = attempt && attempt.passed === true;
+                const attemptAccuracy = attempt && typeof attempt.accuracy === 'number' ? attempt.accuracy : 0;
+                const attemptStars = attempt && typeof attempt.stars === 'number' ? attempt.stars : 0;
+                const attemptTime = (attempt && (attempt.completeTime || attempt.time)) || levelData.completeTime;
+                records.push({
+                  id: `${difficulty}_${levelNum}_${(attempt && attempt.id) || attemptIndex}`,
+                  difficulty: difficulty,
+                  difficultyName: difficultyNames[difficulty],
+                  level: levelNum,
+                  levelName: this.getLevelName(difficulty, levelNum),
+                  passed: attemptPassed,
+                  accuracy: attemptAccuracy,
+                  stars: attemptStars,
+                  displayStars: (attempt && typeof attempt.displayStars === 'number' ? attempt.displayStars : (levelData.stars || 0)),
+                  completeTime: attemptTime,
+                  wrongWords: (attempt && Array.isArray(attempt.wrongWords) ? attempt.wrongWords : (levelData.wrongWords || []))
+                });
+              });
+              return;
+            }
+
+            // 旧数据：每关只有一条记录（completeTime）
             if (levelData.completeTime) {
-              const levelNum = parseInt(levelKey.replace('level_', ''));
-              
               // 兼容旧数据：如果没有passed字段，根据准确率推断
               let passed = levelData.passed;
               if (passed === undefined) {
-                // 旧数据：100%算通过，其他算未通过
                 const accuracy = levelData.accuracy || 0;
                 passed = (accuracy === 100);
-                // 更新旧数据，添加passed字段
                 levelData.passed = passed;
                 progress[levelKey] = levelData;
                 localStorage.setItem(key, JSON.stringify(progress));
               } else {
                 passed = (passed === true);
               }
-              
+
               // 兼容旧数据：获取本次获得的星星积分
               let earnedStars = levelData.earnedStarsThisTime;
               if (earnedStars === undefined) {
-                // 旧数据：根据准确率和是否通过推断本次获得的星星
                 const accuracy = levelData.accuracy || 0;
                 if (accuracy === 100) {
-                  // 100%可能是3个（一次性通过）或1个（分次通过）
-                  // 检查是否有bestAccuracy字段，如果没有说明可能是第一次
                   if (levelData.bestAccuracy === undefined && levelData.completed) {
-                    earnedStars = 3; // 假设是一次性通过
+                    earnedStars = 3;
                   } else if (levelData.bestAccuracy < 100) {
-                    earnedStars = 1; // 从非100%提升到100%，获得1个
+                    earnedStars = 1;
                   } else {
-                    earnedStars = 1; // 保守估计，给1个
+                    earnedStars = 1;
                   }
                 } else if (accuracy >= 75) {
-                  earnedStars = 1; // 75%获得1个
+                  earnedStars = 1;
                 } else {
                   earnedStars = 0;
                 }
-                // 更新旧数据，添加earnedStarsThisTime字段
                 levelData.earnedStarsThisTime = earnedStars;
                 progress[levelKey] = levelData;
                 localStorage.setItem(key, JSON.stringify(progress));
               }
-              
+
               records.push({
-                id: `${difficulty}_${levelNum}`,
+                id: `${difficulty}_${levelNum}_${levelData.completeTime}`,
                 difficulty: difficulty,
                 difficultyName: difficultyNames[difficulty],
                 level: levelNum,
                 levelName: this.getLevelName(difficulty, levelNum),
                 passed: passed,
                 accuracy: levelData.accuracy || 0,
-                stars: earnedStars, // 显示本次获得的星星积分
-                displayStars: levelData.stars || 0, // 显示星星数（用于地图）
+                stars: earnedStars,
+                displayStars: levelData.stars || 0,
                 completeTime: levelData.completeTime,
                 wrongWords: levelData.wrongWords || []
               });
@@ -695,10 +714,42 @@ export default {
       }
     },
     passedLevelsCount() {
-      return this.progressRecords.filter(r => r.passed).length;
+      // 统计“通过关卡”数量：按关卡汇总状态计算（避免因为多次尝试导致数量膨胀）
+      const difficulties = ['easy', 'medium', 'hard'];
+      let count = 0;
+      difficulties.forEach(difficulty => {
+        const key = `game_progress_${difficulty}`;
+        const progress = JSON.parse(localStorage.getItem(key) || '{}');
+        Object.keys(progress).forEach(levelKey => {
+          if (levelKey.startsWith('level_')) {
+            const levelData = progress[levelKey] || {};
+            if (levelData.passed === true || levelData.completed === true) {
+              count++;
+            }
+          }
+        });
+      });
+      return count;
     },
     failedLevelsCount() {
-      return this.progressRecords.filter(r => !r.passed).length;
+      // 统计“未通过关卡”数量：按关卡汇总状态计算（attempted 但未通过）
+      const difficulties = ['easy', 'medium', 'hard'];
+      let count = 0;
+      difficulties.forEach(difficulty => {
+        const key = `game_progress_${difficulty}`;
+        const progress = JSON.parse(localStorage.getItem(key) || '{}');
+        Object.keys(progress).forEach(levelKey => {
+          if (levelKey.startsWith('level_')) {
+            const levelData = progress[levelKey] || {};
+            const attempted = levelData.attempted === true || !!levelData.completeTime || (Array.isArray(levelData.attempts) && levelData.attempts.length > 0);
+            const passed = levelData.passed === true || levelData.completed === true;
+            if (attempted && !passed) {
+              count++;
+            }
+          }
+        });
+      });
+      return count;
     },
     isLetterQuestion() {
       // 判断是否是字母题目（简单模式的前6关）
@@ -1988,6 +2039,23 @@ export default {
       const progress = JSON.parse(localStorage.getItem(progressKey) || '{}');
       const levelKey = `level_${this.currentLevel.level}`;
       const previousRecord = progress[levelKey] || {};
+
+      // 任何一次闯关都要记录：初始化 attempts（兼容旧数据只存一条的情况）
+      if (!Array.isArray(previousRecord.attempts)) {
+        previousRecord.attempts = [];
+        // 旧格式迁移：如果之前只有一条 completeTime 记录，先塞进 attempts
+        if (previousRecord.completeTime) {
+          previousRecord.attempts.push({
+            id: previousRecord.completeTime,
+            completeTime: previousRecord.completeTime,
+            passed: previousRecord.passed === true || previousRecord.completed === true,
+            accuracy: previousRecord.accuracy || 0,
+            stars: previousRecord.earnedStarsThisTime || 0,
+            displayStars: previousRecord.stars || 0,
+            wrongWords: previousRecord.wrongWords || []
+          });
+        }
+      }
       
       // 判断是否通过：只有100%才算通过
       const passed = accuracy === 100;
@@ -2071,6 +2139,18 @@ export default {
       }
       
       // 保存进度到localStorage
+      const attemptId = Date.now();
+      const attemptTime = new Date().toISOString();
+      previousRecord.attempts.push({
+        id: attemptId,
+        completeTime: attemptTime,
+        passed: passed,
+        accuracy: accuracy,
+        stars: earnedStarsThisTime,
+        displayStars: displayStars,
+        wrongWords: this.wrongWords
+      });
+
       progress[levelKey] = {
         completed: passed,
         passed: passed,
@@ -2080,12 +2160,13 @@ export default {
         earnedStarsThisTime: earnedStarsThisTime, // 本次获得的星星
         accuracy: accuracy, // 本次准确率
         bestAccuracy: bestAccuracy, // 历史最高准确率
-        completeTime: new Date().toISOString(),
+        completeTime: attemptTime,
         wrongWords: this.wrongWords,
         levelName: this.currentLevel.name,
         difficulty: this.currentDifficulty,
         isFirstAttempt: isFirstAttempt,
-        oneTimePass: oneTimePass
+        oneTimePass: oneTimePass,
+        attempts: previousRecord.attempts
       };
       
       // 重新计算当前难度的完成数（只计算100%通过的）

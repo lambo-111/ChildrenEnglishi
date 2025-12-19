@@ -854,8 +854,8 @@ public class RegisterController {
                             parentInfo.put("id", parent.getId());
                             parentInfo.put("username", parent.getUsername());
                             parentInfo.put("nickname", parent.getNickname());
-                            parentInfo.put("email", parent.getEmail());
-                            parentInfo.put("phone", parent.getPhone());
+                            parentInfo.put("email", DataEncryptionUtils.decryptSensitiveField(parent.getEmail()));
+                            parentInfo.put("phone", DataEncryptionUtils.decryptSensitiveField(parent.getPhone()));
                             parentInfo.put("relationType", relation.getRelationType() != null ? relation.getRelationType() : "parent");
                             parents.add(parentInfo);
                         }
@@ -868,8 +868,8 @@ public class RegisterController {
             studentDetail.put("id", student.getId());
             studentDetail.put("username", student.getUsername());
             studentDetail.put("nickname", student.getNickname());
-            studentDetail.put("email", student.getEmail());
-            studentDetail.put("phone", student.getPhone());
+            studentDetail.put("email", DataEncryptionUtils.decryptSensitiveField(student.getEmail()));
+            studentDetail.put("phone", DataEncryptionUtils.decryptSensitiveField(student.getPhone()));
             studentDetail.put("age", age);
             studentDetail.put("className", className);
             studentDetail.put("classId", classId);

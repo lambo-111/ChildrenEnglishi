@@ -321,7 +321,7 @@
           </div>
           
           <!-- 单句跟读反馈区域 -->
-          <div v-if="followReadResult && !pageFollowReadResult" class="follow-read-result">
+          <div v-if="followReadResult" class="follow-read-result">
             <div class="result-clickable-area clickable" @click="showPronunciationDetails('sentence')">
               <div class="result-icon" :class="followReadResult.score >= 80 ? 'result-good' : 'result-need-improve'">
                 {{ followReadResult.score >= 80 ? '✅' : '📝' }}
@@ -1040,6 +1040,8 @@ export default {
       readingTimer: null, // 阅读计时器
       readingSessionStartTime: null, // 阅读会话开始时间
       hasGivenEntryStar: false, // 今天是否已经给过进入的1颗星
+      lastProgressSaveTime: 0,
+      beforeUnloadHandler: null,
       // 排行榜和进度视图
       currentView: 'main', // main, leaderboard, progress
       leaderboardTab: 'class', // class, all
@@ -1227,10 +1229,23 @@ export default {
     this.loadReadingRecords();
     // 开始阅读会话
     this.startReadingSession();
+
+    this.beforeUnloadHandler = () => {
+      try {
+        this.saveStarsAndProgress();
+      } catch (e) {
+        // ignore
+      }
+    };
+    window.addEventListener('beforeunload', this.beforeUnloadHandler);
   },
   beforeUnmount() {
     // 停止阅读计时
     this.stopReadingSession();
+    if (this.beforeUnloadHandler) {
+      window.removeEventListener('beforeunload', this.beforeUnloadHandler);
+      this.beforeUnloadHandler = null;
+    }
   },
   methods: {
     // 加载星星和进度数据
@@ -1357,6 +1372,14 @@ export default {
       
       localStorage.setItem(storageKey, JSON.stringify(data));
     },
+
+    maybeSaveStarsAndProgress() {
+      const now = Date.now();
+      if (!this.lastProgressSaveTime || now - this.lastProgressSaveTime >= 5000) {
+        this.lastProgressSaveTime = now;
+        this.saveStarsAndProgress();
+      }
+    },
     
     // 开始阅读会话
     startReadingSession() {
@@ -1400,9 +1423,10 @@ export default {
           // 更新进度百分比
           const targetMinutes = 30;
           this.progressPercentage = Math.min(100, Math.round((minutes / targetMinutes) * 100));
-          
-          // 保存数据
-          this.saveStarsAndProgress();
+
+          // 定期持久化学习时长，避免刷新后归零
+          this.maybeSaveStarsAndProgress();
+
         }
       }, 1000); // 每秒更新一次
     },
@@ -1414,14 +1438,40 @@ export default {
         this.readingTimer = null;
       }
       this.readingSessionStartTime = null;
+
+      try {
+        this.saveStarsAndProgress();
+      } catch (e) {
+        // ignore
+      }
     },
+
+    mergeBookWithDefaults(book) {
+      const defaultBook = this.defaultBooks.find(b => b.title === book.title);
+      if (!defaultBook) {
+        return book;
+      }
+
+      const pages = Array.isArray(book.pages) ? book.pages : [];
+      const hasSentences = pages.some(p => Array.isArray(p.sentences) && p.sentences.length > 0);
+      if (!hasSentences && Array.isArray(defaultBook.pages) && defaultBook.pages.length > 0) {
+        return {
+          ...book,
+          cover: defaultBook.cover || '',
+          pages: defaultBook.pages
+        };
+      }
+
+      return book;
+    },
+
     async loadBooks() {
       this.loading = true;
       try {
         const response = await childEnglishApi.getRecommendedBooks();
         if (response && response.data && response.data.books) {
           // 转换后端数据格式为前端需要的格式
-          this.books = response.data.books.map(book => ({
+          this.books = response.data.books.map(book => this.mergeBookWithDefaults({
             id: book.id,
             title: book.title,
             cover: book.cover || '',
@@ -1441,6 +1491,7 @@ export default {
         this.loading = false;
       }
     },
+
     async openBook(book) {
       try {
         // 如果绘本没有pages数据，尝试从API获取详情
@@ -1464,6 +1515,8 @@ export default {
         console.error('获取绘本详情失败:', error);
         this.currentBook = { ...book };
       }
+
+      this.currentBook = this.mergeBookWithDefaults(this.currentBook);
       
       this.currentPage = 0;
       this.currentSentenceIndex = -1;
@@ -1475,11 +1528,6 @@ export default {
       // 加载当前页面的录音记录
       this.loadPageRecordingResults();
     },
-    startReading(mode) {
-      this.readingMode = mode;
-      this.stopAutoPlay(); // 切换模式时停止自动播放
-    },
-    // 切换自动播放
     toggleAutoPlay() {
       if (this.isAutoPlaying) {
         this.stopAutoPlay();
@@ -1536,11 +1584,31 @@ export default {
         this.$router.push('/');
       }
     },
-    exitReader() {
+    async exitReader() {
       this.stopSpeaking(); // 停止当前播放
       this.stopAutoPlay(); // 退出阅读器时停止自动播放
       this.closeFollowReadModal(); // 关闭单句跟读模态框
       this.closePageFollowReadModal(); // 关闭整页跟读模态框
+
+      try {
+        if (this.currentBook && this.currentBook.pages && this.currentBook.pages.length > 0) {
+          const totalPages = this.currentBook.pages.length;
+          const currentPageToSave = Math.min(this.currentPage + 1, totalPages);
+          const progress = Math.round((currentPageToSave / totalPages) * 100);
+          const book = this.books.find(b => b.id === this.currentBook.id);
+          if (book) {
+            book.progress = Math.max(book.progress || 0, progress);
+          }
+          await childEnglishApi.updateReadingProgress({
+            bookId: this.currentBook.id,
+            currentPage: currentPageToSave,
+            totalPages
+          });
+        }
+      } catch (error) {
+        console.error('退出时更新阅读进度失败:', error);
+      }
+
       this.currentTab = 'bookshelf';
       this.currentBook = null;
       this.readingMode = null;
@@ -1742,9 +1810,32 @@ export default {
       this.currentSentenceIndex = index;
       this.currentFollowReadIndex = index;
       const sentence = this.currentBook.pages[this.currentPage].sentences[index];
+
+      // 加载该句子的历史记录（只加载当前句子，避免混入其他句子的记录）
+      try {
+        const key = `followRead_${this.currentBook.id}_${this.currentPage}_${index}`;
+        const saved = localStorage.getItem(key);
+        const results = saved ? JSON.parse(saved) : [];
+        if (Array.isArray(results) && results.length > 0) {
+          this.followReadResults = results;
+          this.currentFollowReadResultIndex = results.length - 1;
+          // 仅加载历史列表，不在弹窗打开时直接展示旧结果
+          this.followReadResult = null;
+        } else {
+          this.followReadResults = [];
+          this.currentFollowReadResultIndex = -1;
+          this.followReadResult = null;
+        }
+      } catch (error) {
+        console.warn('加载单句跟读历史记录失败:', error);
+        this.followReadResults = [];
+        this.currentFollowReadResultIndex = -1;
+        this.followReadResult = null;
+      }
       
       // 显示跟读模态框
       this.showFollowReadModal = true;
+      // 弹窗打开时不展示旧结果，等本次录音结束再显示
       this.followReadResult = null;
       this.countdown = 3;
       
@@ -2467,12 +2558,28 @@ export default {
       
       // 显示整页跟读模态框
       this.showPageFollowReadModal = true;
+
+      // 加载当前页整页跟读历史记录（只加载列表，不在弹窗打开时直接展示旧结果）
+      try {
+        const pageKey = `pageFollowRead_${this.currentBook.id}_${this.currentPage}`;
+        const savedPageResults = localStorage.getItem(pageKey);
+        const results = savedPageResults ? JSON.parse(savedPageResults) : [];
+        if (Array.isArray(results)) {
+          this.pageFollowReadResults = results;
+          this.currentPageFollowReadResultIndex = results.length > 0 ? results.length - 1 : -1;
+        } else {
+          this.pageFollowReadResults = [];
+          this.currentPageFollowReadResultIndex = -1;
+        }
+      } catch (error) {
+        console.warn('加载整页跟读历史记录失败:', error);
+        this.pageFollowReadResults = [];
+        this.currentPageFollowReadResultIndex = -1;
+      }
+
+      // 弹窗打开时不展示旧整页结果，等本次录音结束再显示
       this.pageFollowReadResult = null;
-      this.pageFollowReadResults = [];
-      this.currentPageFollowReadResultIndex = -1;
-      this.followReadResult = null; // 清除当前显示的单句跟读结果
-      this.followReadResults = []; // 清空所有单句跟读记录
-      this.currentFollowReadResultIndex = -1;
+
       this.pageCountdown = 3;
       
       // 清除之前的倒计时
@@ -2758,6 +2865,27 @@ export default {
       
       // 加载新页面的录音记录
       this.loadPageRecordingResults();
+
+      try {
+        if (this.currentBook && this.currentBook.pages && this.currentBook.pages.length > 0) {
+          const totalPages = this.currentBook.pages.length;
+          const currentPageToSave = Math.min(this.currentPage + 1, totalPages);
+          const progress = Math.round((currentPageToSave / totalPages) * 100);
+          const book = this.books.find(b => b.id === this.currentBook.id);
+          if (book && progress > (book.progress || 0)) {
+            book.progress = progress;
+            childEnglishApi.updateReadingProgress({
+              bookId: this.currentBook.id,
+              currentPage: currentPageToSave,
+              totalPages
+            }).catch(error => {
+              console.error('更新阅读进度失败:', error);
+            });
+          }
+        }
+      } catch (error) {
+        console.error('更新阅读进度失败:', error);
+      }
     },
     // 显示发音详情
     showPronunciationDetails(type) {
@@ -3033,7 +3161,26 @@ export default {
           r => r.sentenceIndex === this.currentFollowReadIndex
         );
         const key = `followRead_${this.currentBook.id}_${this.currentPage}_${this.currentFollowReadIndex}`;
-        localStorage.setItem(key, JSON.stringify(currentSentenceResults));
+
+        // 与已存储的历史做合并（追加+去重，避免覆盖导致“没记录”）
+        const saved = localStorage.getItem(key);
+        const existingResults = saved ? JSON.parse(saved) : [];
+        const merged = [];
+        const seen = new Set();
+        [...(Array.isArray(existingResults) ? existingResults : []), ...(Array.isArray(currentSentenceResults) ? currentSentenceResults : [])]
+          .forEach(r => {
+            const id = r && r.id;
+            if (!id || seen.has(id)) return;
+            seen.add(id);
+            merged.push(r);
+          });
+        merged.sort((a, b) => (a.id || 0) - (b.id || 0));
+        localStorage.setItem(key, JSON.stringify(merged));
+
+        // 保持内存中的列表与 storage 一致（仅当前句子）
+        this.followReadResults = merged;
+        this.currentFollowReadResultIndex = merged.length > 0 ? merged.length - 1 : -1;
+        this.followReadResult = merged.length > 0 ? JSON.parse(JSON.stringify(merged[this.currentFollowReadResultIndex])) : null;
         
         // 重新加载当前页面的所有记录以更新显示
         this.loadPageRecordingResults();

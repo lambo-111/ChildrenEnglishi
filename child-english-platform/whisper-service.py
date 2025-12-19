@@ -260,8 +260,9 @@ if __name__ == '__main__':
     print("健康检查: http://localhost:5000/health")
     print("=" * 50)
     
-    # 预加载模型
-    load_model()
+    preload = os.environ.get('PRELOAD_MODEL', 'false').strip().lower() in ('1', 'true', 'yes', 'y')
+    if preload:
+        load_model()
     
     print("\n服务已启动，等待请求...")
     app.run(host='0.0.0.0', port=5000, debug=False)

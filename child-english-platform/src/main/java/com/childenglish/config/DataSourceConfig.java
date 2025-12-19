@@ -1,8 +1,8 @@
 package com.childenglish.config;
 
 import org.springframework.beans.factory.annotation.Qualifier;
+import org.springframework.boot.autoconfigure.jdbc.DataSourceProperties;
 import org.springframework.boot.context.properties.ConfigurationProperties;
-import org.springframework.boot.jdbc.DataSourceBuilder;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.context.annotation.Primary;
@@ -20,20 +20,31 @@ public class DataSourceConfig {
     /**
      * 业务数据库（主数据源）
      */
-    @Bean(name = "businessDataSource")
+    @Bean(name = "businessDataSourceProperties")
     @Primary
     @ConfigurationProperties(prefix = "spring.datasource")
-    public DataSource businessDataSource() {
-        return DataSourceBuilder.create().build();
+    public DataSourceProperties businessDataSourceProperties() {
+        return new DataSourceProperties();
+    }
+
+    @Bean(name = "businessDataSource")
+    @Primary
+    public DataSource businessDataSource(@Qualifier("businessDataSourceProperties") DataSourceProperties properties) {
+        return properties.initializeDataSourceBuilder().build();
     }
 
     /**
      * 统计数据库（数据仓库）
      */
+    @Bean(name = "statisticsDataSourceProperties")
+    @ConfigurationProperties(prefix = "spring.statistics.datasource")
+    public DataSourceProperties statisticsDataSourceProperties() {
+        return new DataSourceProperties();
+    }
+
     @Bean(name = "statisticsDataSource")
-    @ConfigurationProperties(prefix = "spring.statistics-datasource")
-    public DataSource statisticsDataSource() {
-        return DataSourceBuilder.create().build();
+    public DataSource statisticsDataSource(@Qualifier("statisticsDataSourceProperties") DataSourceProperties properties) {
+        return properties.initializeDataSourceBuilder().build();
     }
 
     /**

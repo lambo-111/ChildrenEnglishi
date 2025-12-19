@@ -7,15 +7,13 @@ import com.childenglish.mapper.SysClassMapper;
 import com.childenglish.mapper.SysStudentClassMapper;
 import com.childenglish.mapper.SysUserMapper;
 import com.childenglish.service.PictureBookService;
+import com.childenglish.utils.JwtUtil;
 import com.childenglish.utils.R;
-import org.apache.shiro.SecurityUtils;
-import org.apache.shiro.authz.annotation.RequiresPermissions;
-import org.apache.shiro.subject.Subject;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.web.bind.annotation.*;
 
+import javax.servlet.http.HttpServletRequest;
 import java.util.*;
-import java.util.stream.Collectors;
 
 @RestController
 @RequestMapping("/learning")
@@ -33,9 +31,35 @@ public class LearningController {
     @Autowired
     private SysStudentClassMapper sysStudentClassMapper;
 
-    @RequiresPermissions("learning:listening:view")
+    @Autowired
+    private JwtUtil jwtUtil;
+
+    private SysUser getCurrentUser(HttpServletRequest request) {
+        try {
+            String authHeader = request.getHeader("Authorization");
+            if (authHeader == null || !authHeader.startsWith("Bearer ")) {
+                return null;
+            }
+            String token = authHeader.substring(7);
+            if (!jwtUtil.validateToken(token)) {
+                return null;
+            }
+            Long userId = jwtUtil.getUserIdFromToken(token);
+            if (userId == null) {
+                return null;
+            }
+            return sysUserMapper.findById(userId);
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
     @GetMapping("/listening")
-    public R getListeningMaterials() {
+    public R getListeningMaterials(HttpServletRequest request) {
+        SysUser currentUser = getCurrentUser(request);
+        if (currentUser == null) {
+            return R.error("用户未登录");
+        }
         Map<String, Object> data = new HashMap<>();
         data.put("materials", new String[]{
                 "儿童英语儿歌合集",
@@ -49,19 +73,12 @@ public class LearningController {
     /**
      * 获取推荐绘本列表（根据学生的基础和年龄段推荐）
      */
-    @RequiresPermissions("learning:reading:view")
     @GetMapping("/reading/books")
-    public R getRecommendedBooks() {
+    public R getRecommendedBooks(HttpServletRequest request) {
         try {
-            // 获取当前登录用户
-            Subject subject = SecurityUtils.getSubject();
-            if (!subject.isAuthenticated()) {
-                return R.error("用户未登录");
-            }
-
-            SysUser currentUser = (SysUser) subject.getPrincipal();
+            SysUser currentUser = getCurrentUser(request);
             if (currentUser == null) {
-                return R.error("无法获取用户信息");
+                return R.error("用户未登录");
             }
 
             // 获取推荐绘本
@@ -79,10 +96,13 @@ public class LearningController {
     /**
      * 获取绘本详情
      */
-    @RequiresPermissions("learning:reading:view")
     @GetMapping("/reading/books/{bookId}")
-    public R getBookDetail(@PathVariable Long bookId) {
+    public R getBookDetail(@PathVariable Long bookId, HttpServletRequest request) {
         try {
+            SysUser currentUser = getCurrentUser(request);
+            if (currentUser == null) {
+                return R.error("用户未登录");
+            }
             Map<String, Object> book = pictureBookService.getBookDetail(bookId);
             if (book == null) {
                 return R.error("绘本不存在");
@@ -100,19 +120,12 @@ public class LearningController {
     /**
      * 更新阅读进度
      */
-    @RequiresPermissions("learning:reading:view")
     @PostMapping("/reading/progress")
-    public R updateReadingProgress(@RequestBody Map<String, Object> request) {
+    public R updateReadingProgress(@RequestBody Map<String, Object> request, HttpServletRequest httpRequest) {
         try {
-            // 获取当前登录用户
-            Subject subject = SecurityUtils.getSubject();
-            if (!subject.isAuthenticated()) {
-                return R.error("用户未登录");
-            }
-
-            SysUser currentUser = (SysUser) subject.getPrincipal();
+            SysUser currentUser = getCurrentUser(httpRequest);
             if (currentUser == null) {
-                return R.error("无法获取用户信息");
+                return R.error("用户未登录");
             }
 
             Long bookId = Long.valueOf(request.get("bookId").toString());
@@ -128,13 +141,17 @@ public class LearningController {
         }
     }
 
-    @RequiresPermissions("learning:reading:view")
     @PostMapping("/reading/start")
-    public R startReading(@RequestBody Map<String, Object> request) {
+    public R startReading(@RequestBody Map<String, Object> request, HttpServletRequest httpRequest) {
+        SysUser currentUser = getCurrentUser(httpRequest);
+        if (currentUser == null) {
+            return R.error("用户未登录");
+        }
         String bookName = (String) request.get("bookName");
         Map<String, Object> data = new HashMap<>();
         data.put("sessionId", "READ_" + System.currentTimeMillis());
         data.put("book", bookName);
+
         data.put("status", "reading");
         data.put("progress", 0);
 
@@ -209,31 +226,18 @@ public class LearningController {
      * @return 排行榜数据
      */
     @GetMapping("/leaderboard")
-    public R getLeaderboard(@RequestParam(required = false) Long classId) {
+    public R getLeaderboard(@RequestParam(required = false) Long classId, HttpServletRequest request) {
         try {
             // 如果classId为null，尝试从当前登录用户获取班级ID
             if (classId == null) {
                 try {
-                    Subject subject = SecurityUtils.getSubject();
-                    System.out.println("排行榜接口 - Subject认证状态: " + subject.isAuthenticated());
-                    if (subject.isAuthenticated()) {
-                        SysUser currentUser = (SysUser) subject.getPrincipal();
-                        System.out.println("排行榜接口 - 当前用户: " + (currentUser != null ? currentUser.getUsername() : "null"));
-                        if (currentUser != null && "02".equals(currentUser.getUserType())) {
-                            // 当前用户是学生，获取其班级ID
-                            List<SysStudentClass> currentStudentClasses = sysStudentClassMapper.findByStudentId(currentUser.getId());
-                            if (currentStudentClasses != null && !currentStudentClasses.isEmpty()) {
-                                SysStudentClass currentStudentClass = currentStudentClasses.get(0);
-                                classId = currentStudentClass.getClassId();
-                                System.out.println("排行榜接口 - 自动获取班级ID: " + classId);
-                            } else {
-                                System.out.println("排行榜接口 - 学生未分配班级");
-                            }
-                        } else {
-                            System.out.println("排行榜接口 - 当前用户不是学生或用户为空");
+                    SysUser currentUser = getCurrentUser(request);
+                    if (currentUser != null && "02".equals(currentUser.getUserType())) {
+                        List<SysStudentClass> currentStudentClasses = sysStudentClassMapper.findByStudentId(currentUser.getId());
+                        if (currentStudentClasses != null && !currentStudentClasses.isEmpty()) {
+                            SysStudentClass currentStudentClass = currentStudentClasses.get(0);
+                            classId = currentStudentClass.getClassId();
                         }
-                    } else {
-                        System.out.println("排行榜接口 - 用户未登录");
                     }
                 } catch (Exception e) {
                     // 如果获取当前用户失败，继续使用null（返回全部排名）

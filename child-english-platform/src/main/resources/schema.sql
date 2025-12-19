@@ -6,6 +6,11 @@
 CREATE DATABASE IF NOT EXISTS child_english;
 USE child_english;
 
+SET NAMES utf8mb4;
+SET character_set_client = utf8mb4;
+SET character_set_connection = utf8mb4;
+SET character_set_results = utf8mb4;
+
 -- ============================================
 -- 第一部分：基础表结构
 -- ============================================
@@ -739,7 +744,6 @@ ON DUPLICATE KEY UPDATE title = VALUES(title), difficulty = VALUES(difficulty), 
 -- ============================================
 -- 第十部分：更新绘本封面图片
 -- ============================================
-
 -- ============================================
 -- 第十一部分：教师推荐和指导表
 -- ============================================
@@ -765,6 +769,151 @@ CREATE TABLE IF NOT EXISTS `teacher_recommendation` (
   KEY `idx_status` (`status`),
   KEY `idx_create_time` (`create_time`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='教师推荐和指导表';
+
+-- ============================================
+-- 第十二部分：ETL数据同步相关表结构（合并自 schema_sync.sql）
+-- ============================================
+
+-- 数据同步任务表（记录每次同步任务的状态）
+CREATE TABLE IF NOT EXISTS `data_sync_task` (
+  `task_id` bigint NOT NULL AUTO_INCREMENT COMMENT '任务ID',
+  `task_name` varchar(100) NOT NULL COMMENT '任务名称',
+  `source_table` varchar(100) NOT NULL COMMENT '源表名（业务库）',
+  `target_table` varchar(100) NOT NULL COMMENT '目标表名（统计库）',
+  `sync_type` varchar(20) NOT NULL COMMENT '同步类型：INCREMENTAL=增量, FULL=全量',
+  `sync_status` varchar(20) DEFAULT 'PENDING' COMMENT '同步状态：PENDING=待执行, RUNNING=执行中, SUCCESS=成功, FAILED=失败',
+  `start_time` datetime DEFAULT NULL COMMENT '开始时间',
+  `end_time` datetime DEFAULT NULL COMMENT '结束时间',
+  `sync_count` bigint DEFAULT 0 COMMENT '同步数据条数',
+  `error_message` text DEFAULT NULL COMMENT '错误信息',
+  `create_time` datetime DEFAULT CURRENT_TIMESTAMP COMMENT '创建时间',
+  `update_time` datetime DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP COMMENT '更新时间',
+  PRIMARY KEY (`task_id`),
+  KEY `idx_source_table` (`source_table`),
+  KEY `idx_sync_status` (`sync_status`),
+  KEY `idx_sync_type` (`sync_type`),
+  KEY `idx_start_time` (`start_time`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='数据同步任务表';
+
+-- 数据同步记录表（记录每条数据的同步状态）
+CREATE TABLE IF NOT EXISTS `data_sync_record` (
+  `record_id` bigint NOT NULL AUTO_INCREMENT COMMENT '记录ID',
+  `source_table` varchar(100) NOT NULL COMMENT '源表名',
+  `source_id` varchar(100) NOT NULL COMMENT '源数据ID（主键）',
+  `sync_type` varchar(20) NOT NULL COMMENT '同步类型：INCREMENTAL=增量, FULL=全量',
+  `sync_status` varchar(20) DEFAULT 'PENDING' COMMENT '同步状态：PENDING=待同步, SYNCED=已同步, FAILED=同步失败',
+  `sync_time` datetime DEFAULT NULL COMMENT '同步时间',
+  `task_id` bigint DEFAULT NULL COMMENT '关联的任务ID',
+  `error_message` text DEFAULT NULL COMMENT '错误信息',
+  `create_time` datetime DEFAULT CURRENT_TIMESTAMP COMMENT '创建时间',
+  `update_time` datetime DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP COMMENT '更新时间',
+  PRIMARY KEY (`record_id`),
+  UNIQUE KEY `uk_source_table_id` (`source_table`, `source_id`),
+  KEY `idx_sync_status` (`sync_status`),
+  KEY `idx_sync_type` (`sync_type`),
+  KEY `idx_sync_time` (`sync_time`),
+  KEY `idx_task_id` (`task_id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='数据同步记录表';
+
+-- 数据同步配置表（配置同步规则）
+CREATE TABLE IF NOT EXISTS `data_sync_config` (
+  `config_id` bigint NOT NULL AUTO_INCREMENT COMMENT '配置ID',
+  `config_name` varchar(100) NOT NULL COMMENT '配置名称',
+  `source_table` varchar(100) NOT NULL COMMENT '源表名（业务库）',
+  `target_table` varchar(100) NOT NULL COMMENT '目标表名（统计库）',
+  `sync_type` varchar(20) NOT NULL DEFAULT 'INCREMENTAL' COMMENT '默认同步类型：INCREMENTAL=增量, FULL=全量',
+  `sync_field` varchar(100) DEFAULT 'update_time' COMMENT '同步字段（用于增量同步的时间字段）',
+  `sync_condition` text DEFAULT NULL COMMENT '同步条件（SQL WHERE条件）',
+  `enabled` tinyint(1) DEFAULT 1 COMMENT '是否启用：0=禁用, 1=启用',
+  `cron_expression` varchar(100) DEFAULT NULL COMMENT '定时任务表达式（Cron）',
+  `batch_size` int DEFAULT 1000 COMMENT '批量同步大小',
+  `create_time` datetime DEFAULT CURRENT_TIMESTAMP COMMENT '创建时间',
+  `update_time` datetime DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP COMMENT '更新时间',
+  PRIMARY KEY (`config_id`),
+  UNIQUE KEY `uk_source_table` (`source_table`),
+  KEY `idx_enabled` (`enabled`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='数据同步配置表';
+
+-- 为 sys_user 添加同步标记字段（兼容可重复执行）
+SET @db := DATABASE();
+
+SELECT COUNT(*) INTO @has_sync_status
+FROM information_schema.COLUMNS
+WHERE TABLE_SCHEMA = @db AND TABLE_NAME = 'sys_user' AND COLUMN_NAME = 'sync_status';
+SET @sql := IF(@has_sync_status = 0,
+  'ALTER TABLE `sys_user` ADD COLUMN `sync_status` varchar(20) DEFAULT \'PENDING\' COMMENT \'同步状态：PENDING=待同步, SYNCED=已同步, FAILED=同步失败\' AFTER `update_time`',
+  'SELECT 1');
+PREPARE stmt FROM @sql; EXECUTE stmt; DEALLOCATE PREPARE stmt;
+
+SELECT COUNT(*) INTO @has_sync_time
+FROM information_schema.COLUMNS
+WHERE TABLE_SCHEMA = @db AND TABLE_NAME = 'sys_user' AND COLUMN_NAME = 'sync_time';
+SET @sql := IF(@has_sync_time = 0,
+  'ALTER TABLE `sys_user` ADD COLUMN `sync_time` datetime DEFAULT NULL COMMENT \'最后同步时间\' AFTER `sync_status`',
+  'SELECT 1');
+PREPARE stmt FROM @sql; EXECUTE stmt; DEALLOCATE PREPARE stmt;
+
+SELECT COUNT(*) INTO @has_sync_type
+FROM information_schema.COLUMNS
+WHERE TABLE_SCHEMA = @db AND TABLE_NAME = 'sys_user' AND COLUMN_NAME = 'sync_type';
+SET @sql := IF(@has_sync_type = 0,
+  'ALTER TABLE `sys_user` ADD COLUMN `sync_type` varchar(20) DEFAULT NULL COMMENT \'同步类型：INCREMENTAL=增量, FULL=全量\' AFTER `sync_time`',
+  'SELECT 1');
+PREPARE stmt FROM @sql; EXECUTE stmt; DEALLOCATE PREPARE stmt;
+
+-- 初始化同步配置数据（幂等）
+INSERT INTO `data_sync_config` (`config_name`, `source_table`, `target_table`, `sync_type`, `sync_field`, `enabled`, `cron_expression`, `batch_size`) VALUES
+('用户数据同步', 'sys_user', 'stat_user', 'INCREMENTAL', 'update_time', 1, '0 0 2 * * ?', 1000),
+('班级数据同步', 'sys_class', 'stat_class', 'INCREMENTAL', 'update_time', 1, '0 0 2 * * ?', 1000),
+('学习计划同步', 'study_plan', 'stat_study_plan', 'INCREMENTAL', 'update_time', 1, '0 0 3 * * ?', 1000),
+('消息数据同步', 'message', 'stat_message', 'INCREMENTAL', 'create_time', 1, '0 */30 * * * ?', 500)
+ON DUPLICATE KEY UPDATE
+  config_name = VALUES(config_name),
+  target_table = VALUES(target_table),
+  sync_type = VALUES(sync_type),
+  sync_field = VALUES(sync_field),
+  enabled = VALUES(enabled),
+  cron_expression = VALUES(cron_expression),
+  batch_size = VALUES(batch_size);
+
+-- ============================================
+-- 第十三部分：历史SQL补丁整合（学习计划字段、重复关系清理）
+-- ============================================
+
+-- 学习计划表字段兼容补丁（合并自 add_study_plan_completion_image.sql 等）
+SELECT COUNT(*) INTO @has_study_plan_module
+FROM information_schema.COLUMNS
+WHERE TABLE_SCHEMA = @db AND TABLE_NAME = 'study_plan' AND COLUMN_NAME = 'module';
+SET @sql := IF(@has_study_plan_module = 0,
+  'ALTER TABLE `study_plan` ADD COLUMN `module` varchar(50) DEFAULT \'other\' COMMENT \'所属模块\' AFTER `end_date`',
+  'SELECT 1');
+PREPARE stmt FROM @sql; EXECUTE stmt; DEALLOCATE PREPARE stmt;
+
+SELECT COUNT(*) INTO @has_study_plan_duration
+FROM information_schema.COLUMNS
+WHERE TABLE_SCHEMA = @db AND TABLE_NAME = 'study_plan' AND COLUMN_NAME = 'duration';
+SET @sql := IF(@has_study_plan_duration = 0,
+  'ALTER TABLE `study_plan` ADD COLUMN `duration` int DEFAULT 15 COMMENT \'预计时长（分钟）\' AFTER `module`',
+  'SELECT 1');
+PREPARE stmt FROM @sql; EXECUTE stmt; DEALLOCATE PREPARE stmt;
+
+SELECT COUNT(*) INTO @has_study_plan_completion_image
+FROM information_schema.COLUMNS
+WHERE TABLE_SCHEMA = @db AND TABLE_NAME = 'study_plan' AND COLUMN_NAME = 'completion_image';
+SET @sql := IF(@has_study_plan_completion_image = 0,
+  'ALTER TABLE `study_plan` ADD COLUMN `completion_image` varchar(500) DEFAULT NULL COMMENT \'完成证明图片URL\' AFTER `status`',
+  'SELECT 1');
+PREPARE stmt FROM @sql; EXECUTE stmt; DEALLOCATE PREPARE stmt;
+
+-- 清理重复的家长-孩子关联记录（合并自 cleanup_duplicate_parent_child_relations.sql）
+DELETE t1
+FROM parent_child_relation t1
+JOIN parent_child_relation t2
+  ON t1.parent_id = t2.parent_id
+ AND t1.child_id = t2.child_id
+ AND t1.id > t2.id
+WHERE t1.status = '0'
+  AND t2.status = '0';
 
 -- ============================================
 -- 初始化完成

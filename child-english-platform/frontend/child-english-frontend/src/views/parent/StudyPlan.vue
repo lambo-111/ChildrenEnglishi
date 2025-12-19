@@ -784,7 +784,8 @@ export default {
         this.creatingTask = true;
         const dates = this.expandTaskDates(this.newTask.date, this.newTask.repeatType, this.newTask.customDays);
 
-        for (const dateStr of dates) {
+        if (dates.length <= 1) {
+          const dateStr = dates[0] || this.newTask.date;
           await childEnglishApi.createStudyPlan({
             childId: this.selectedChildId,
             name: this.newTask.title,
@@ -794,6 +795,28 @@ export default {
             duration: this.newTask.duration,
             goals: ''
           });
+        } else if (typeof childEnglishApi.createStudyPlansBatch === 'function') {
+          await childEnglishApi.createStudyPlansBatch({
+            childId: this.selectedChildId,
+            name: this.newTask.title,
+            dates,
+            module: this.newTask.module,
+            duration: this.newTask.duration,
+            goals: ''
+          });
+        } else {
+          for (const dateStr of dates) {
+            await childEnglishApi.createStudyPlan({
+              childId: this.selectedChildId,
+              name: this.newTask.title,
+              startDate: dateStr,
+              endDate: dateStr,
+              module: this.newTask.module,
+              duration: this.newTask.duration,
+              goals: ''
+            });
+            await new Promise(resolve => setTimeout(resolve, 120));
+          }
         }
 
         this.showAddTask = false;
@@ -808,9 +831,13 @@ export default {
         await this.loadPlans();
       } catch (error) {
         console.error('创建任务失败:', error);
+        const status = error?.response?.status;
+        const code = error?.response?.data?.code;
+        const isRateLimited = status === 429 || code === 429;
+        const fallbackMsg = isRateLimited ? '请求过于频繁，请稍后再试（如为批量创建，请等待几秒后重试）' : (error.response?.data?.message || error.message || '网络错误');
         await showAlert({
           title: '操作失败',
-          message: '创建任务失败：' + (error.response?.data?.message || error.message || '网络错误'),
+          message: '创建任务失败：' + fallbackMsg,
           variant: 'error'
         });
       } finally {

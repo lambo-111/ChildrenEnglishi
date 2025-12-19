@@ -2,9 +2,7 @@ import axios from 'axios';
 
 // 支持多个后端地址的负载均衡
 const API_BASE_URLS = [
-  'http://localhost:8080',
-  'http://localhost:8081',
-  'http://localhost:8082'
+  import.meta.env.VITE_API_BASE_URL || 'http://localhost:8080'
 ];
 
 // 当前使用的 API 地址
@@ -1020,6 +1018,11 @@ export const childEnglishApi = {
   // 创建学习计划（家长）
   async createStudyPlan(data) {
     const response = await api.post('/parent/study-plan', data);
+    return response;
+  },
+
+  async createStudyPlansBatch(data) {
+    const response = await api.post('/parent/study-plans/batch', data);
     return response;
   },
 

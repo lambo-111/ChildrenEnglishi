@@ -123,7 +123,7 @@ public class ShiroConfig {
         filterMap.put("/favicon.ico", "anon");
 
         /* ===== 需要认证 ===== */
-        filterMap.put("/learning/**", "cors,authc"); // 添加cors过滤器，确保CORS预检请求能通过
+        filterMap.put("/learning/**", "cors,restAuthc"); // Switch to JWT-capable restAuthc
         filterMap.put("/parent/update-info", "cors,restAuthc"); // 家长更新信息接口，使用REST认证
         filterMap.put("/parent/children", "cors,restAuthc"); // 获取孩子列表接口，使用REST认证
         filterMap.put("/parent/study-plan", "cors,restAuthc"); // 创建学习计划接口，使用REST认证
@@ -166,6 +166,8 @@ public class ShiroConfig {
         config.addAllowedOrigin("http://127.0.0.1:5174"); // Vite 其他端口
         config.addAllowedOrigin("http://127.0.0.1:5175"); // Vite 其他端口
         config.addAllowedOrigin("http://127.0.0.1:8080");
+        config.addAllowedOrigin("http://localhost:8088");
+        config.addAllowedOrigin("http://127.0.0.1:8088");
         
         // 允许暴露自定义响应头（重要：用于CSRF Token）
         config.addExposedHeader("X-CSRF-TOKEN");
