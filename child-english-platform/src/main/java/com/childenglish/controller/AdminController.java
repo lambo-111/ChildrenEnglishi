@@ -15,8 +15,10 @@ import com.childenglish.mapper.SysRolePermissionMapper;
 import com.childenglish.entity.SysRolePermission;
 import org.apache.shiro.authz.annotation.RequiresPermissions;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.http.HttpStatus;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.bind.annotation.*;
+import org.springframework.web.server.ResponseStatusException;
 
 import javax.servlet.http.HttpServletRequest;
 import java.time.LocalDateTime;
@@ -207,7 +209,8 @@ public class AdminController {
             // 参数验证
             if (request.get("roleId") == null) {
                 System.err.println("错误: 角色ID为空");
-                return R.error("角色ID不能为空");
+                // 使用 400 状态码而不是 200 包装错误，便于前端和测试识别参数问题
+                throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "角色ID不能为空");
             }
 
             Long roleId;
@@ -216,7 +219,7 @@ public class AdminController {
                 System.out.println("角色ID: " + roleId);
             } catch (NumberFormatException e) {
                 System.err.println("错误: 角色ID格式错误 - " + request.get("roleId"));
-                return R.error("角色ID格式错误");
+                throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "角色ID格式错误");
             }
 
             // 安全地获取权限列表
@@ -253,6 +256,11 @@ public class AdminController {
 
             System.out.println("解析后的有效权限列表: " + permissions);
             System.out.println("有效权限数量: " + permissions.size());
+
+            // 如果没有任何有效权限码，说明前端或配置存在严重问题，直接返回 400
+            if (permissions.isEmpty()) {
+                throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "所有提交的权限码均无效，未更新任何权限");
+            }
 
             // 开始事务操作
             try {
@@ -321,7 +329,8 @@ public class AdminController {
             System.out.println("更新用户角色请求: " + request);
 
             if (request.get("userId") == null || request.get("roleId") == null) {
-                return R.error("用户ID和角色ID不能为空");
+                // 参数缺失，返回 400
+                throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "用户ID和角色ID不能为空");
             }
 
             Long userId = Long.valueOf(request.get("userId").toString());
@@ -468,6 +477,11 @@ public class AdminController {
                 }
             }
 
+            // 如果全部无效，认为是配置错误，返回 400
+            if (!permissionCodes.isEmpty() && validPermissions.isEmpty()) {
+                throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "提交的权限全部无效，可能是配置错误");
+            }
+
             Map<String, Object> result = new HashMap<>();
             result.put("validPermissions", validPermissions);
             result.put("invalidPermissions", invalidPermissions);
@@ -524,7 +538,7 @@ public class AdminController {
     public R updateUser(@RequestBody Map<String, Object> request, HttpServletRequest httpRequest) {
         try {
             if (request.get("id") == null) {
-                return R.error("用户ID不能为空");
+                throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "用户ID不能为空");
             }
 
             Long userId = Long.valueOf(request.get("id").toString());
@@ -591,7 +605,7 @@ public class AdminController {
     public R deleteUser(@RequestBody Map<String, Object> request, HttpServletRequest httpRequest) {
         try {
             if (request.get("userId") == null) {
-                return R.error("用户ID不能为空");
+                throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "用户ID不能为空");
             }
 
             Long userId = Long.valueOf(request.get("userId").toString());
@@ -630,13 +644,13 @@ public class AdminController {
         try {
             // 验证必填字段
             if (request.get("username") == null || request.get("username").toString().trim().isEmpty()) {
-                return R.error("用户名不能为空");
+                throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "用户名不能为空");
             }
             if (request.get("password") == null || request.get("password").toString().trim().isEmpty()) {
-                return R.error("密码不能为空");
+                throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "密码不能为空");
             }
             if (request.get("role") == null || request.get("role").toString().trim().isEmpty()) {
-                return R.error("角色不能为空");
+                throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "角色不能为空");
             }
 
             String username = request.get("username").toString().trim();
@@ -653,7 +667,7 @@ public class AdminController {
 
             // 验证密码强度
             if (!ValidationPatterns.PASSWORD_PATTERN.matcher(password).matches()) {
-                return R.error("密码必须为8-20位，且包含字母和数字");
+                throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "密码必须为8-20位，且包含字母和数字");
             }
 
             // 创建用户
@@ -1530,7 +1544,7 @@ public class AdminController {
             @RequestParam(defaultValue = "50") int limit) {
         try {
             if (keyword == null || keyword.trim().isEmpty()) {
-                return R.error("搜索关键词不能为空");
+                throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "搜索关键词不能为空");
             }
 
             logger.info("搜索日志: keyword={}, level={}, limit={}", keyword, level, limit);
