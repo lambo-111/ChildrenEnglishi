@@ -15,7 +15,9 @@ import com.childenglish.utils.UserDataHelper;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.*;
+import org.springframework.web.server.ResponseStatusException;
 
 import javax.servlet.http.HttpServletRequest;
 import java.time.LocalDate;
@@ -70,28 +72,28 @@ public class ParentController {
             // 从请求头中获取JWT Token
             String authHeader = httpRequest.getHeader("Authorization");
             if (authHeader == null || !authHeader.startsWith("Bearer ")) {
-                return R.error("用户未登录");
+                throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "用户未登录");
             }
             
             String token = authHeader.substring(7);
             if (!jwtUtil.validateToken(token)) {
-                return R.error("用户未登录");
+                throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "用户未登录");
             }
             
             Long parentId = jwtUtil.getUserIdFromToken(token);
             if (parentId == null) {
-                return R.error("用户未登录");
+                throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "用户未登录");
             }
             
             // 获取当前用户
             SysUser currentUser = sysUserMapper.findById(parentId);
             if (currentUser == null) {
-                return R.error("用户不存在");
+                throw new ResponseStatusException(HttpStatus.NOT_FOUND, "用户不存在");
             }
             
             // 验证是否为家长
             if (!"01".equals(currentUser.getUserType())) {
-                return R.error("只有家长可以查看孩子列表");
+                throw new ResponseStatusException(HttpStatus.FORBIDDEN, "只有家长可以查看孩子列表");
             }
             
             // 获取孩子ID列表
@@ -156,9 +158,11 @@ public class ParentController {
             
             logger.info("返回孩子列表，共 {} 个孩子", children.size());
             return R.ok("获取孩子列表成功").data(children);
+        } catch (ResponseStatusException e) {
+            throw e;
         } catch (Exception e) {
             logger.error("获取孩子列表失败: {}", e.getMessage(), e);
-            return R.error("获取孩子列表失败: " + e.getMessage());
+            throw new ResponseStatusException(HttpStatus.INTERNAL_SERVER_ERROR, "获取孩子列表失败: " + e.getMessage());
         }
     }
 
@@ -171,35 +175,45 @@ public class ParentController {
             // 从请求头中获取JWT Token
             String authHeader = httpRequest.getHeader("Authorization");
             if (authHeader == null || !authHeader.startsWith("Bearer ")) {
-                return R.error("用户未登录");
+                throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "用户未登录");
             }
             
             String token = authHeader.substring(7);
             if (!jwtUtil.validateToken(token)) {
-                return R.error("用户未登录");
+                throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "用户未登录");
             }
             
             Long parentId = jwtUtil.getUserIdFromToken(token);
             if (parentId == null) {
-                return R.error("用户未登录");
+                throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "用户未登录");
             }
             
             // 获取当前用户
             SysUser currentUser = sysUserMapper.findById(parentId);
             if (currentUser == null) {
-                return R.error("用户不存在");
+                throw new ResponseStatusException(HttpStatus.NOT_FOUND, "用户不存在");
             }
             
             // 验证是否为家长
             if (!"01".equals(currentUser.getUserType())) {
-                return R.error("只有家长可以创建学习计划");
+                throw new ResponseStatusException(HttpStatus.FORBIDDEN, "只有家长可以创建学习计划");
             }
             
             // 获取计划数据
+            if (planData.get("childId") == null) {
+                throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "childId不能为空");
+            }
+            
             Long childId = Long.parseLong(planData.get("childId").toString());
             String planName = planData.get("name").toString();
             LocalDate startDate = LocalDate.parse(planData.get("startDate").toString());
             LocalDate endDate = LocalDate.parse(planData.get("endDate").toString());
+            
+            // 验证日期范围
+            if (startDate.isAfter(endDate)) {
+                throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "开始日期不能晚于结束日期");
+            }
+            
             String module = planData.get("module") != null ? planData.get("module").toString() : "other";
             Integer duration = 15;
             if (planData.get("duration") != null) {
@@ -209,7 +223,7 @@ public class ParentController {
             
             // 验证家长和孩子的关系
             if (!parentService.hasChildPermission(parentId, childId)) {
-                return R.error("您没有权限为该学生创建学习计划");
+                throw new ResponseStatusException(HttpStatus.FORBIDDEN, "您没有权限为该学生创建学习计划");
             }
             
             // 创建学习计划
@@ -226,9 +240,13 @@ public class ParentController {
             result.put("goals", plan.getGoals());
             
             return R.ok("学习计划创建成功").data(result);
+        } catch (ResponseStatusException e) {
+            throw e;
+        } catch (NumberFormatException | java.time.format.DateTimeParseException e) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "参数格式错误: " + e.getMessage());
         } catch (Exception e) {
             logger.error("创建学习计划失败: {}", e.getMessage(), e);
-            return R.error("创建学习计划失败: " + e.getMessage());
+            throw new ResponseStatusException(HttpStatus.INTERNAL_SERVER_ERROR, "创建学习计划失败: " + e.getMessage());
         }
     }
 
@@ -237,25 +255,25 @@ public class ParentController {
         try {
             String authHeader = httpRequest.getHeader("Authorization");
             if (authHeader == null || !authHeader.startsWith("Bearer ")) {
-                return R.error("用户未登录");
+                throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "用户未登录");
             }
 
             String token = authHeader.substring(7);
             if (!jwtUtil.validateToken(token)) {
-                return R.error("用户未登录");
+                throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "用户未登录");
             }
 
             Long parentId = jwtUtil.getUserIdFromToken(token);
             if (parentId == null) {
-                return R.error("用户未登录");
+                throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "用户未登录");
             }
 
             SysUser currentUser = sysUserMapper.findById(parentId);
             if (currentUser == null) {
-                return R.error("用户不存在");
+                throw new ResponseStatusException(HttpStatus.NOT_FOUND, "用户不存在");
             }
             if (!"01".equals(currentUser.getUserType())) {
-                return R.error("只有家长可以创建学习计划");
+                throw new ResponseStatusException(HttpStatus.FORBIDDEN, "只有家长可以创建学习计划");
             }
 
             Long childId = Long.parseLong(planData.get("childId").toString());
@@ -268,12 +286,12 @@ public class ParentController {
             String goals = planData.get("goals") != null ? planData.get("goals").toString() : "";
 
             if (!parentService.hasChildPermission(parentId, childId)) {
-                return R.error("您没有权限为该学生创建学习计划");
+                throw new ResponseStatusException(HttpStatus.FORBIDDEN, "您没有权限为该学生创建学习计划");
             }
 
             Object datesObj = planData.get("dates");
             if (!(datesObj instanceof List)) {
-                return R.error("dates 参数不正确");
+                throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "dates 参数不正确");
             }
 
             List<?> dateStrings = (List<?>) datesObj;
@@ -291,9 +309,13 @@ public class ParentController {
             result.put("count", created.size());
             result.put("plans", created);
             return R.ok("学习计划批量创建成功").data(result);
+        } catch (ResponseStatusException e) {
+            throw e;
+        } catch (NumberFormatException | java.time.format.DateTimeParseException e) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "参数格式错误: " + e.getMessage());
         } catch (Exception e) {
             logger.error("批量创建学习计划失败: {}", e.getMessage(), e);
-            return R.error("批量创建学习计划失败: " + e.getMessage());
+            throw new ResponseStatusException(HttpStatus.INTERNAL_SERVER_ERROR, "批量创建学习计划失败: " + e.getMessage());
         }
     }
 
@@ -445,28 +467,28 @@ public class ParentController {
             // 从请求头中获取JWT Token
             String authHeader = httpRequest.getHeader("Authorization");
             if (authHeader == null || !authHeader.startsWith("Bearer ")) {
-                return R.error("用户未登录");
+                throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "用户未登录");
             }
             
             String token = authHeader.substring(7);
             if (!jwtUtil.validateToken(token)) {
-                return R.error("用户未登录");
+                throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "用户未登录");
             }
             
             Long userId = jwtUtil.getUserIdFromToken(token);
             if (userId == null) {
-                return R.error("用户未登录");
+                throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "用户未登录");
             }
             
             // 获取当前用户
             SysUser currentUser = sysUserMapper.findById(userId);
             if (currentUser == null) {
-                return R.error("用户不存在");
+                throw new ResponseStatusException(HttpStatus.NOT_FOUND, "用户不存在");
             }
             
             // 验证是否为家长
             if (!"01".equals(currentUser.getUserType())) {
-                return R.error("只有家长可以更新此信息");
+                throw new ResponseStatusException(HttpStatus.FORBIDDEN, "只有家长可以更新此信息");
             }
             
             // 获取要更新的字段
@@ -477,7 +499,7 @@ public class ParentController {
             // 验证在线时间格式（允许一位或两位数字，如 9:00 或 09:00）
             if (onlineTime != null && !onlineTime.isEmpty()) {
                 if (!onlineTime.matches("\\d{1,2}:\\d{2}-\\d{1,2}:\\d{2}")) {
-                    return R.error("在线时间格式不正确，应为：HH:mm-HH:mm（如：19:00-22:00 或 9:00-18:00）");
+                    throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "在线时间格式不正确，应为：HH:mm-HH:mm（如：19:00-22:00 或 9:00-18:00）");
                 }
             }
             
@@ -513,11 +535,13 @@ public class ParentController {
                         phone != null ? "已更新" : "未更新", onlineTime);
                 return R.ok("信息更新成功");
             } else {
-                return R.error("信息更新失败");
+                throw new ResponseStatusException(HttpStatus.INTERNAL_SERVER_ERROR, "信息更新失败");
             }
+        } catch (ResponseStatusException e) {
+            throw e;
         } catch (Exception e) {
             logger.error("更新家长信息失败: {}", e.getMessage(), e);
-            return R.error("更新信息失败: " + e.getMessage());
+            throw new ResponseStatusException(HttpStatus.INTERNAL_SERVER_ERROR, "更新信息失败: " + e.getMessage());
         }
     }
 }

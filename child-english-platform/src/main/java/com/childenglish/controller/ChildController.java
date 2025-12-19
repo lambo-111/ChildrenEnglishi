@@ -9,7 +9,9 @@ import com.childenglish.utils.R;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.*;
+import org.springframework.web.server.ResponseStatusException;
 
 import javax.servlet.http.HttpServletRequest;
 import java.util.List;
@@ -41,37 +43,39 @@ public class ChildController {
             // 从请求头中获取JWT Token
             String authHeader = httpRequest.getHeader("Authorization");
             if (authHeader == null || !authHeader.startsWith("Bearer ")) {
-                return R.error("用户未登录");
+                throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "用户未登录");
             }
             
             String token = authHeader.substring(7);
             if (!jwtUtil.validateToken(token)) {
-                return R.error("用户未登录");
+                throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "用户未登录");
             }
             
             Long childId = jwtUtil.getUserIdFromToken(token);
             if (childId == null) {
-                return R.error("用户未登录");
+                throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "用户未登录");
             }
             
             // 获取当前用户
             SysUser currentUser = sysUserMapper.findById(childId);
             if (currentUser == null) {
-                return R.error("用户不存在");
+                throw new ResponseStatusException(HttpStatus.NOT_FOUND, "用户不存在");
             }
             
             // 验证是否为学生
             if (!"02".equals(currentUser.getUserType())) {
-                return R.error("只有学生可以查看学习计划");
+                throw new ResponseStatusException(HttpStatus.FORBIDDEN, "只有学生可以查看学习计划");
             }
             
             // 获取学习计划列表
             List<StudyPlan> plans = studyPlanService.getPlansByChildId(childId);
             
             return R.ok("获取学习计划列表成功").data(plans);
+        } catch (ResponseStatusException e) {
+            throw e;
         } catch (Exception e) {
             logger.error("获取学习计划列表失败: {}", e.getMessage(), e);
-            return R.error("获取学习计划列表失败: " + e.getMessage());
+            throw new ResponseStatusException(HttpStatus.INTERNAL_SERVER_ERROR, "获取学习计划列表失败: " + e.getMessage());
         }
     }
     
@@ -86,28 +90,28 @@ public class ChildController {
             // 从请求头中获取JWT Token
             String authHeader = httpRequest.getHeader("Authorization");
             if (authHeader == null || !authHeader.startsWith("Bearer ")) {
-                return R.error("用户未登录");
+                throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "用户未登录");
             }
             
             String token = authHeader.substring(7);
             if (!jwtUtil.validateToken(token)) {
-                return R.error("用户未登录");
+                throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "用户未登录");
             }
             
             Long childId = jwtUtil.getUserIdFromToken(token);
             if (childId == null) {
-                return R.error("用户未登录");
+                throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "用户未登录");
             }
             
             // 获取当前用户
             SysUser currentUser = sysUserMapper.findById(childId);
             if (currentUser == null) {
-                return R.error("用户不存在");
+                throw new ResponseStatusException(HttpStatus.NOT_FOUND, "用户不存在");
             }
             
             // 验证是否为学生
             if (!"02".equals(currentUser.getUserType())) {
-                return R.error("只有学生可以完成学习计划");
+                throw new ResponseStatusException(HttpStatus.FORBIDDEN, "只有学生可以完成学习计划");
             }
             
             // 处理图片上传（如果有）
@@ -117,21 +121,23 @@ public class ChildController {
                     // 验证文件类型
                     String contentType = imageFile.getContentType();
                     if (contentType == null || !contentType.startsWith("image/")) {
-                        return R.error("只能上传图片文件");
+                        throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "只能上传图片文件");
                     }
                     
                     // 验证文件大小（限制为5MB）
                     if (imageFile.getSize() > 5 * 1024 * 1024) {
-                        return R.error("图片大小不能超过5MB");
+                        throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "图片大小不能超过5MB");
                     }
                     
                     // 使用文件上传服务上传图片
                     String fileName = fileStorageService.storeFile(imageFile, "study_plan_completion");
                     completionImage = "/file/download/" + fileName;
                     logger.info("完成证明图片上传成功: planId={}, imageUrl={}", planId, completionImage);
+                } catch (ResponseStatusException e) {
+                    throw e;
                 } catch (Exception e) {
                     logger.error("上传完成证明图片失败: {}", e.getMessage(), e);
-                    return R.error("上传完成证明图片失败: " + e.getMessage());
+                    throw new ResponseStatusException(HttpStatus.INTERNAL_SERVER_ERROR, "上传完成证明图片失败: " + e.getMessage());
                 }
             }
             
@@ -139,9 +145,11 @@ public class ChildController {
             studyPlanService.completePlan(planId, childId, completionImage);
             
             return R.ok("学习计划已完成");
+        } catch (ResponseStatusException e) {
+            throw e;
         } catch (Exception e) {
             logger.error("完成学习计划失败: {}", e.getMessage(), e);
-            return R.error("完成学习计划失败: " + e.getMessage());
+            throw new ResponseStatusException(HttpStatus.INTERNAL_SERVER_ERROR, "完成学习计划失败: " + e.getMessage());
         }
     }
 }

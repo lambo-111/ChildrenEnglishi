@@ -310,13 +310,15 @@ public class AdminController {
             } catch (Exception e) {
                 System.err.println("数据库操作失败: " + e.getMessage());
                 e.printStackTrace();
-                return R.error("数据库操作失败: " + e.getMessage());
+                throw new ResponseStatusException(HttpStatus.INTERNAL_SERVER_ERROR, "权限更新失败: " + e.getMessage());
             }
 
+        } catch (ResponseStatusException e) {
+            throw e;
         } catch (Exception e) {
             System.err.println("权限更新失败: " + e.getMessage());
             e.printStackTrace();
-            return R.error("权限更新失败: " + e.getMessage());
+            throw new ResponseStatusException(HttpStatus.INTERNAL_SERVER_ERROR, "权限更新失败: " + e.getMessage());
         }
     }
 
@@ -477,6 +479,11 @@ public class AdminController {
                 }
             }
 
+            // 如果包含无效权限，返回 400
+            if (!invalidPermissions.isEmpty()) {
+                throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "包含无效权限: " + String.join(", ", invalidPermissions));
+            }
+
             // 如果全部无效，认为是配置错误，返回 400
             if (!permissionCodes.isEmpty() && validPermissions.isEmpty()) {
                 throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "提交的权限全部无效，可能是配置错误");
@@ -489,9 +496,11 @@ public class AdminController {
             result.put("invalidCount", invalidPermissions.size());
 
             return R.ok("权限验证完成").data(result);
+        } catch (ResponseStatusException e) {
+            throw e;
         } catch (Exception e) {
             System.err.println("权限验证失败: " + e.getMessage());
-            return R.error("权限验证失败: " + e.getMessage());
+            throw new ResponseStatusException(HttpStatus.INTERNAL_SERVER_ERROR, "权限验证失败: " + e.getMessage());
         }
     }
 
@@ -526,7 +535,7 @@ public class AdminController {
             return R.ok("获取用户列表成功").data(result);
         } catch (Exception e) {
             e.printStackTrace();
-            return R.error("获取用户列表失败: " + e.getMessage());
+            throw new ResponseStatusException(HttpStatus.INTERNAL_SERVER_ERROR, "获取用户列表失败: " + e.getMessage());
         }
     }
 
@@ -544,7 +553,7 @@ public class AdminController {
             Long userId = Long.valueOf(request.get("id").toString());
             SysUser existingUser = sysUserMapper.findById(userId);
             if (existingUser == null) {
-                return R.error("用户不存在");
+                throw new ResponseStatusException(HttpStatus.NOT_FOUND, "用户不存在");
             }
 
             // 更新用户信息
@@ -591,9 +600,11 @@ public class AdminController {
                 SecurityAuditLogger.getUserAgent(httpRequest));
 
             return R.ok("用户更新成功");
+        } catch (ResponseStatusException e) {
+            throw e;
         } catch (Exception e) {
             e.printStackTrace();
-            return R.error("更新用户失败: " + e.getMessage());
+            throw new ResponseStatusException(HttpStatus.INTERNAL_SERVER_ERROR, "更新用户失败: " + e.getMessage());
         }
     }
 
@@ -611,7 +622,7 @@ public class AdminController {
             Long userId = Long.valueOf(request.get("userId").toString());
             SysUser user = sysUserMapper.findById(userId);
             if (user == null) {
-                return R.error("用户不存在");
+                throw new ResponseStatusException(HttpStatus.NOT_FOUND, "用户不存在");
             }
 
             // 先删除用户角色关联
@@ -627,11 +638,13 @@ public class AdminController {
 
                 return R.ok("用户删除成功");
             } else {
-                return R.error("用户删除失败");
+                throw new ResponseStatusException(HttpStatus.INTERNAL_SERVER_ERROR, "用户删除失败");
             }
+        } catch (ResponseStatusException e) {
+            throw e;
         } catch (Exception e) {
             e.printStackTrace();
-            return R.error("删除用户失败: " + e.getMessage());
+            throw new ResponseStatusException(HttpStatus.INTERNAL_SERVER_ERROR, "删除用户失败: " + e.getMessage());
         }
     }
 
@@ -659,7 +672,7 @@ public class AdminController {
 
             // 检查用户名是否已存在
             if (sysUserMapper.countByUsername(username) > 0) {
-                return R.error("用户名已存在");
+                throw new ResponseStatusException(HttpStatus.CONFLICT, "用户名已存在");
             }
 
             // 解密前端加密的密码
@@ -702,11 +715,13 @@ public class AdminController {
 
                 return R.ok("用户添加成功");
             } else {
-                return R.error("用户添加失败");
+                throw new ResponseStatusException(HttpStatus.INTERNAL_SERVER_ERROR, "用户添加失败");
             }
+        } catch (ResponseStatusException e) {
+            throw e;
         } catch (Exception e) {
             e.printStackTrace();
-            return R.error("添加用户失败: " + e.getMessage());
+            throw new ResponseStatusException(HttpStatus.INTERNAL_SERVER_ERROR, "添加用户失败: " + e.getMessage());
         }
     }
 
@@ -849,7 +864,7 @@ public class AdminController {
         } catch (Exception e) {
             System.err.println("获取待审核内容失败: " + e.getMessage());
             e.printStackTrace();
-            return R.error("获取待审核内容失败: " + e.getMessage());
+            throw new ResponseStatusException(HttpStatus.INTERNAL_SERVER_ERROR, "获取待审核内容失败: " + e.getMessage());
         }
     }
 
@@ -1017,7 +1032,7 @@ public class AdminController {
             String type = (String) request.get("type");
             
             if (fileName == null || fileName.isEmpty()) {
-                return R.error("文件名不能为空");
+                throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "文件名不能为空");
             }
             
             // 获取当前登录的管理员用户名
@@ -1035,7 +1050,7 @@ public class AdminController {
             System.out.println("更新记录数: " + updateCount);
             
             if (updateCount == 0) {
-                return R.error("文件不存在或更新失败");
+                throw new ResponseStatusException(HttpStatus.NOT_FOUND, "文件不存在或更新失败");
             }
             
             // 验证更新是否成功
@@ -1074,10 +1089,12 @@ public class AdminController {
             data.put("reviewTime", reviewTime);
             
             return R.ok("审核通过成功").data(data);
+        } catch (ResponseStatusException e) {
+            throw e;
         } catch (Exception e) {
             System.err.println("审核失败: " + e.getMessage());
             e.printStackTrace();
-            return R.error("审核失败: " + e.getMessage());
+            throw new ResponseStatusException(HttpStatus.INTERNAL_SERVER_ERROR, "审核失败: " + e.getMessage());
         }
     }
 

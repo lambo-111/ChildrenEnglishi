@@ -20,6 +20,8 @@ import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.context.request.ServletWebRequest;
 import org.springframework.web.context.request.WebRequest;
+import org.springframework.web.server.ResponseStatusException;
+import org.springframework.http.ResponseEntity;
 
 import javax.servlet.http.HttpServletRequest;
 import javax.servlet.http.HttpServletResponse;
@@ -71,7 +73,7 @@ public class GlobalExceptionHandler {
      * 处理HTTP方法不支持异常
      */
     @ExceptionHandler(HttpRequestMethodNotSupportedException.class)
-    public R<Object> handleHttpRequestMethodNotSupportedException(
+    public ResponseEntity<R<Object>> handleHttpRequestMethodNotSupportedException(
             HttpRequestMethodNotSupportedException e, 
             HttpServletRequest request) {
         String method = e.getMethod();
@@ -89,10 +91,13 @@ public class GlobalExceptionHandler {
             ? String.join(", ", supportedMethods) 
             : "无";
         
-        return R.error(String.format(
+        String errorMessage = String.format(
             "请求方法 '%s' 不支持。端点 '%s' 仅支持以下方法: %s", 
             method, requestURI, supportedMethodsStr
-        ));
+        );
+        
+        return ResponseEntity.status(HttpStatus.METHOD_NOT_ALLOWED)
+                .body(R.error(errorMessage));
     }
 
     /**
@@ -133,6 +138,22 @@ public class GlobalExceptionHandler {
         errorMessage = sanitizeErrorMessage(errorMessage);
         
         return R.error("参数验证失败: " + errorMessage);
+    }
+
+    /**
+     * 处理 ResponseStatusException - 必须放在 Exception.class 之前
+     * 这样 Spring 会优先匹配这个处理器，并返回正确的 HTTP 状态码
+     */
+    @ExceptionHandler(ResponseStatusException.class)
+    public ResponseEntity<R<Object>> handleResponseStatusException(ResponseStatusException e) {
+        HttpStatus status = e.getStatus();
+        String reason = e.getReason();
+        if (reason == null) {
+            reason = e.getMessage();
+        }
+        // 转义错误消息，防止XSS
+        reason = sanitizeErrorMessage(reason);
+        return ResponseEntity.status(status).body(R.error(reason));
     }
 
     /**
