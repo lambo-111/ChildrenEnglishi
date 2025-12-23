@@ -1065,6 +1065,67 @@ export const childEnglishApi = {
   async getParentChildren() {
     const response = await api.get('/parent/children');
     return response;
+  },
+
+  // 获取学生的学习记录（按时间范围，详细记录）
+  async getStudentLearningRecords(studentId, startDate, endDate) {
+    // 使用本地日期，避免时区转换问题
+    const formatLocalDate = (date) => {
+      const year = date.getFullYear();
+      const month = String(date.getMonth() + 1).padStart(2, '0');
+      const day = String(date.getDate()).padStart(2, '0');
+      return `${year}-${month}-${day}`;
+    };
+    
+    const params = {
+      startDate: formatLocalDate(startDate),
+      endDate: formatLocalDate(endDate)
+    };
+    const response = await api.get(`/teacher/student/${studentId}/learning-records`, { params });
+    return response;
+  },
+
+  // 获取学生的学习统计（按时间范围）
+  async getStudentLearningStats(studentId, startDate, endDate) {
+    // 使用本地日期，避免时区转换问题
+    const formatLocalDate = (date) => {
+      const year = date.getFullYear();
+      const month = String(date.getMonth() + 1).padStart(2, '0');
+      const day = String(date.getDate()).padStart(2, '0');
+      return `${year}-${month}-${day}`;
+    };
+    
+    const params = {
+      startDate: formatLocalDate(startDate),
+      endDate: formatLocalDate(endDate)
+    };
+    const response = await api.get(`/teacher/student/${studentId}/learning-stats`, { params });
+    return response;
+  },
+
+  // 批量获取学生的学习统计
+  async getStudentsLearningStats(studentIds, startDate, endDate) {
+    // 使用本地日期，避免时区转换问题
+    const formatLocalDate = (date) => {
+      const year = date.getFullYear();
+      const month = String(date.getMonth() + 1).padStart(2, '0');
+      const day = String(date.getDate()).padStart(2, '0');
+      return `${year}-${month}-${day}`;
+    };
+    
+    const data = {
+      studentIds,
+      startDate: formatLocalDate(startDate),
+      endDate: formatLocalDate(endDate)
+    };
+    const response = await api.post('/teacher/students/learning-stats', data);
+    return response;
+  },
+
+  // 同步学习记录到服务器（学生端使用）
+  async syncLearningRecords(records) {
+    const response = await api.post('/child/learning-records/sync', { records });
+    return response;
   }
 };
 

@@ -1,213 +1,138 @@
 <template>
-  <div class="module-detail">
-    <!-- 页面头部 -->
-    <div class="page-header">
-      <button class="back-btn" @click="goBack">
-        ← 返回
-      </button>
-      <h1>{{ moduleTitle }}</h1>
-      <!-- 孩子选择器 -->
-      <div class="child-selector">
-        <label>选择孩子：</label>
-        <select v-model="selectedChildId" @change="loadModuleData" class="child-select">
-          <option v-for="child in children" :key="child.id" :value="child.id">
-            {{ child.name }} ({{ child.age }}岁)
-          </option>
-        </select>
-      </div>
-    </div>
-
-    <!-- 主要内容 -->
-    <div class="content-container">
-      <!-- 模块统计信息 -->
-      <div class="module-stats">
-        <div class="stat-item" @click="showStatDetail('days')">
-          <div class="stat-label">学习天数</div>
-          <div class="stat-value">{{ moduleData.totalDays }} 天</div>
-          <div class="stat-arrow">→</div>
-        </div>
-        <div class="stat-item" @click="showStatDetail('time')">
-          <div class="stat-label">总学习时长</div>
-          <div class="stat-value">{{ formatTime(moduleData.totalTime) }}</div>
-          <div class="stat-arrow">→</div>
-        </div>
-        <div class="stat-item" @click="showStatDetail('completed')">
-          <div class="stat-label">完成内容</div>
-          <div class="stat-value">{{ moduleData.completedCount }} 项</div>
-          <div class="stat-arrow">→</div>
-        </div>
-        <div class="stat-item" @click="showStatDetail('progress')">
-          <div class="stat-label">平均进度</div>
-          <div class="stat-value">{{ moduleData.avgProgress }}%</div>
-          <div class="stat-arrow">→</div>
-        </div>
+  <div class="module-detail-overlay">
+    <div class="module-detail modal-dialog">
+      <!-- 页面头部 -->
+      <div class="page-header">
+        <button class="back-btn" @click="goBack">
+          × 关闭
+        </button>
+        <h1>{{ moduleTitle }}</h1>
       </div>
 
-      <!-- 学习记录列表 -->
-      <div class="learning-records">
-        <h2>学习记录</h2>
-        <div v-if="groupedRecords.length > 0" class="records-by-date">
-          <div 
-            v-for="(group, index) in groupedRecords" 
-            :key="group.date"
-            class="date-group"
-          >
-            <div class="date-header">
-              <div class="date-label">{{ formatDateLabel(group.date) }}</div>
-              <div class="date-count">{{ group.records.length }} 条记录</div>
-            </div>
-            <div class="records-list">
-              <div 
-                v-for="record in group.records" 
-                :key="record.id"
-                class="record-card"
-              >
-                <div class="record-header">
-                  <div class="record-title">{{ record.title }}</div>
-                </div>
-                <div class="record-details">
-                  <div class="detail-row">
-                    <span class="detail-label">学习时间：</span>
-                    <span class="detail-value">{{ record.time }}</span>
-                  </div>
-                  <div class="detail-row">
-                    <span class="detail-label">学习时长：</span>
-                    <span class="detail-value">{{ formatTime(record.duration) }}</span>
-                  </div>
-                  <div class="detail-row">
-                    <span class="detail-label">完成进度：</span>
-                    <span class="detail-value">
-                      <div class="progress-bar-inline">
-                        <div class="progress-fill-inline" :style="{ width: `${record.progress}%` }"></div>
-                      </div>
-                      <span class="progress-text">{{ record.progress }}%</span>
-                    </span>
-                  </div>
-                  <div v-if="record.score !== undefined" class="detail-row">
-                    <span class="detail-label">得分：</span>
-                    <span class="detail-value">{{ record.score }} 分</span>
-                  </div>
-                  <div v-if="record.stars !== undefined" class="detail-row">
-                    <span class="detail-label">获得星星：</span>
-                    <span class="detail-value">{{ record.stars }} ⭐</span>
-                  </div>
-                  <div v-if="record.effect" class="detail-row">
-                    <span class="detail-label">学习效果：</span>
-                    <span class="detail-value effect-badge" :class="getEffectClass(record.effect)">{{ record.effect }}</span>
-                  </div>
-                </div>
-              </div>
-            </div>
+      <!-- 主要内容：仅保留四项统计 -->
+      <div class="content-container">
+        <div class="module-stats">
+          <div class="stat-item">
+            <div class="stat-label">学习天数</div>
+            <div class="stat-value">{{ moduleData.totalDays }} 天</div>
+          </div>
+          <div class="stat-item">
+            <div class="stat-label">总学习时长</div>
+            <div class="stat-value">{{ formatTime(moduleData.totalTime) }}</div>
+          </div>
+          <div class="stat-item">
+            <div class="stat-label">完成内容</div>
+            <div class="stat-value">{{ moduleData.completedCount }} 项</div>
+          </div>
+          <div class="stat-item">
+            <div class="stat-label">平均进度</div>
+            <div class="stat-value">{{ moduleData.avgProgress }}%</div>
           </div>
         </div>
-        <div v-else class="empty-records">
-          <div class="empty-icon">📭</div>
-          <div class="empty-text">暂无学习记录</div>
-        </div>
       </div>
-    </div>
 
-    <!-- 统计详情模态框 -->
-    <div v-if="showDetailModal" class="modal-overlay" @click="closeStatDetail">
-      <div class="modal-content" @click.stop>
-        <div class="modal-header">
-          <h2>{{ statDetailTitle }}</h2>
-          <button class="modal-close" @click="closeStatDetail">×</button>
-        </div>
-        <div class="modal-body">
-          <div class="stat-detail-content">
-            <div v-if="selectedStatType === 'days'" class="detail-info">
-              <div class="detail-summary">
-                <div class="summary-item">
-                  <div class="summary-label">总学习天数</div>
-                  <div class="summary-value">{{ moduleData.totalDays }} 天</div>
-                </div>
-                <div class="summary-item">
-                  <div class="summary-label">有学习记录的日期</div>
-                  <div class="summary-value">{{ uniqueLearningDates.length }} 天</div>
-                </div>
-              </div>
-              <div class="detail-list">
-                <h3>学习日期列表</h3>
-                <div class="date-list">
-                  <div v-for="date in uniqueLearningDates" :key="date" class="date-item">
-                    {{ formatDateLabel(date) }}
+      <!-- 统计详情模态框 -->
+      <div v-if="showDetailModal" class="modal-overlay" @click="closeStatDetail">
+        <div class="modal-content" @click.stop>
+          <div class="modal-header">
+            <h2>{{ statDetailTitle }}</h2>
+            <button class="modal-close" @click="closeStatDetail">×</button>
+          </div>
+          <div class="modal-body">
+            <div class="stat-detail-content">
+              <div v-if="selectedStatType === 'days'" class="detail-info">
+                <div class="detail-summary">
+                  <div class="summary-item">
+                    <div class="summary-label">总学习天数</div>
+                    <div class="summary-value">{{ moduleData.totalDays }} 天</div>
+                  </div>
+                  <div class="summary-item">
+                    <div class="summary-label">有学习记录的日期</div>
+                    <div class="summary-value">{{ uniqueLearningDates.length }} 天</div>
                   </div>
                 </div>
-              </div>
-            </div>
-            <div v-else-if="selectedStatType === 'time'" class="detail-info">
-              <div class="detail-summary">
-                <div class="summary-item">
-                  <div class="summary-label">总学习时长</div>
-                  <div class="summary-value">{{ formatTime(moduleData.totalTime) }}</div>
-                </div>
-                <div class="summary-item">
-                  <div class="summary-label">平均每次学习时长</div>
-                  <div class="summary-value">{{ formatTime(avgDuration) }}</div>
-                </div>
-                <div class="summary-item">
-                  <div class="summary-label">最长学习时长</div>
-                  <div class="summary-value">{{ formatTime(maxDuration) }}</div>
-                </div>
-                <div class="summary-item">
-                  <div class="summary-label">最短学习时长</div>
-                  <div class="summary-value">{{ formatTime(minDuration) }}</div>
-                </div>
-              </div>
-            </div>
-            <div v-else-if="selectedStatType === 'completed'" class="detail-info">
-              <div class="detail-summary">
-                <div class="summary-item">
-                  <div class="summary-label">完成内容总数</div>
-                  <div class="summary-value">{{ moduleData.completedCount }} 项</div>
-                </div>
-                <div class="summary-item">
-                  <div class="summary-label">已完成</div>
-                  <div class="summary-value">{{ completedCount }} 项</div>
-                </div>
-                <div class="summary-item">
-                  <div class="summary-label">进行中</div>
-                  <div class="summary-value">{{ inProgressCount }} 项</div>
-                </div>
-              </div>
-              <div class="detail-list">
-                <h3>完成内容列表</h3>
-                <div class="content-list">
-                  <div v-for="record in moduleData.records" :key="record.id" class="content-item">
-                    <div class="content-title">{{ record.title }}</div>
-                    <div class="content-meta">
-                      <span>{{ formatDateLabel(record.date) }}</span>
-                      <span>{{ record.time }}</span>
-                      <span class="progress-badge" :class="getProgressClass(record.progress)">{{ record.progress }}%</span>
+                <div class="detail-list">
+                  <h3>学习日期列表</h3>
+                  <div class="date-list">
+                    <div v-for="date in uniqueLearningDates" :key="date" class="date-item">
+                      {{ formatDateLabel(date) }}
                     </div>
                   </div>
                 </div>
               </div>
-            </div>
-            <div v-else-if="selectedStatType === 'progress'" class="detail-info">
-              <div class="detail-summary">
-                <div class="summary-item">
-                  <div class="summary-label">平均进度</div>
-                  <div class="summary-value">{{ moduleData.avgProgress }}%</div>
-                </div>
-                <div class="summary-item">
-                  <div class="summary-label">已完成 (100%)</div>
-                  <div class="summary-value">{{ completedCount }} 项</div>
-                </div>
-                <div class="summary-item">
-                  <div class="summary-label">进行中 (0-99%)</div>
-                  <div class="summary-value">{{ inProgressCount }} 项</div>
+              <div v-else-if="selectedStatType === 'time'" class="detail-info">
+                <div class="detail-summary">
+                  <div class="summary-item">
+                    <div class="summary-label">总学习时长</div>
+                    <div class="summary-value">{{ formatTime(moduleData.totalTime) }}</div>
+                  </div>
+                  <div class="summary-item">
+                    <div class="summary-label">平均每次学习时长</div>
+                    <div class="summary-value">{{ formatTime(avgDuration) }}</div>
+                  </div>
+                  <div class="summary-item">
+                    <div class="summary-label">最长学习时长</div>
+                    <div class="summary-value">{{ formatTime(maxDuration) }}</div>
+                  </div>
+                  <div class="summary-item">
+                    <div class="summary-label">最短学习时长</div>
+                    <div class="summary-value">{{ formatTime(minDuration) }}</div>
+                  </div>
                 </div>
               </div>
-              <div class="progress-chart">
-                <h3>进度分布</h3>
-                <div class="progress-bars">
-                  <div v-for="record in moduleData.records" :key="record.id" class="progress-bar-item">
-                    <div class="progress-bar-label">{{ record.title }}</div>
-                    <div class="progress-bar-container">
-                      <div class="progress-bar-fill" :style="{ width: record.progress + '%' }"></div>
-                      <span class="progress-bar-text">{{ record.progress }}%</span>
+              <div v-else-if="selectedStatType === 'completed'" class="detail-info">
+                <div class="detail-summary">
+                  <div class="summary-item">
+                    <div class="summary-label">完成内容总数</div>
+                    <div class="summary-value">{{ moduleData.completedCount }} 项</div>
+                  </div>
+                  <div class="summary-item">
+                    <div class="summary-label">已完成</div>
+                    <div class="summary-value">{{ completedCount }} 项</div>
+                  </div>
+                  <div class="summary-item">
+                    <div class="summary-label">进行中</div>
+                    <div class="summary-value">{{ inProgressCount }} 项</div>
+                  </div>
+                </div>
+                <div class="detail-list">
+                  <h3>完成内容列表</h3>
+                  <div class="content-list">
+                    <div v-for="record in moduleData.records" :key="record.id" class="content-item">
+                      <div class="content-title">{{ record.title }}</div>
+                      <div class="content-meta">
+                        <span>{{ formatDateLabel(record.date) }}</span>
+                        <span>{{ record.time }}</span>
+                        <span class="progress-badge" :class="getProgressClass(record.progress)">{{ record.progress }}%</span>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              </div>
+              <div v-else-if="selectedStatType === 'progress'" class="detail-info">
+                <div class="detail-summary">
+                  <div class="summary-item">
+                    <div class="summary-label">平均进度</div>
+                    <div class="summary-value">{{ moduleData.avgProgress }}%</div>
+                  </div>
+                  <div class="summary-item">
+                    <div class="summary-label">已完成 (100%)</div>
+                    <div class="summary-value">{{ completedCount }} 项</div>
+                  </div>
+                  <div class="summary-item">
+                    <div class="summary-label">进行中 (0-99%)</div>
+                    <div class="summary-value">{{ inProgressCount }} 项</div>
+                  </div>
+                </div>
+                <div class="progress-chart">
+                  <h3>进度分布</h3>
+                  <div class="progress-bars">
+                    <div v-for="record in moduleData.records" :key="record.id" class="progress-bar-item">
+                      <div class="progress-bar-label">{{ record.title }}</div>
+                      <div class="progress-bar-container">
+                        <div class="progress-bar-fill" :style="{ width: record.progress + '%' }"></div>
+                        <span class="progress-bar-text">{{ record.progress }}%</span>
+                      </div>
                     </div>
                   </div>
                 </div>
@@ -225,14 +150,18 @@ import { childEnglishApi } from '@/api/childEnglishApi';
 
 export default {
   name: 'ModuleDetail',
+  props: {
+    moduleTypeProp: { type: String, default: '' },
+    childIdProp: { type: Number, default: null },
+    yearProp: { type: Number, default: null },
+    monthProp: { type: Number, default: null },
+    inlineMode: { type: Boolean, default: false }
+  },
   data() {
     return {
       moduleType: '', // listening, reading, game
-      selectedChildId: 1,
-      children: [
-        { id: 1, name: '小明', age: 6 },
-        { id: 2, name: '小红', age: 5 }
-      ],
+      selectedChildId: null,
+      children: [],
       currentDate: new Date(),
       moduleData: {
         totalDays: 0,
@@ -307,16 +236,67 @@ export default {
     }
   },
   async mounted() {
-    this.moduleType = this.$route.params.module || 'listening';
-    this.selectedChildId = parseInt(this.$route.query.childId) || 1;
-    // 从路由参数获取月份信息，如果没有则使用当前月份
-    const year = parseInt(this.$route.query.year) || new Date().getFullYear();
-    const month = parseInt(this.$route.query.month) || new Date().getMonth() + 1;
+    // 支持外部传入（弹窗模式）或路由参数
+    this.moduleType = this.moduleTypeProp || this.$route.params.module || 'listening';
+    const year = this.yearProp || parseInt(this.$route.query.year) || new Date().getFullYear();
+    const month = this.monthProp || parseInt(this.$route.query.month) || new Date().getMonth() + 1;
     this.currentDate = new Date(year, month - 1, 1);
-    await this.loadModuleData();
+    
+    // 先加载孩子列表
+    await this.loadChildren();
+    
+    // 从路由参数获取孩子ID，如果没有则使用第一个孩子
+    const routeChildId = this.childIdProp || parseInt(this.$route.query.childId);
+    if (routeChildId && this.children.some(c => c.id === routeChildId)) {
+      this.selectedChildId = routeChildId;
+    } else if (this.children.length > 0) {
+      this.selectedChildId = this.children[0].id;
+    }
+    
+    // 加载模块数据
+    if (this.selectedChildId) {
+      await this.loadModuleData();
+    }
   },
   methods: {
+    // 加载孩子列表
+    async loadChildren() {
+      try {
+        console.log('[ModuleDetail] 开始加载孩子列表...');
+        const response = await childEnglishApi.getParentChildren();
+        console.log('[ModuleDetail] 获取孩子列表响应:', response);
+        
+        if (response && response.code === 200) {
+          if (response.data && Array.isArray(response.data)) {
+            // 确保数据格式正确，包含id、name、age字段
+            this.children = response.data.map(child => ({
+              id: child.id || child.userId,
+              name: child.name || child.nickname || '',
+              age: child.age || 0,
+              username: child.username || '',
+              nickname: child.nickname || child.name || ''
+            }));
+            console.log('[ModuleDetail] 孩子列表加载成功，共', this.children.length, '个孩子:', this.children);
+          } else {
+            console.warn('[ModuleDetail] 响应数据格式不正确:', response.data);
+            this.children = [];
+          }
+        } else {
+          console.error('[ModuleDetail] 获取孩子列表失败:', response?.message || '未知错误');
+          this.children = [];
+        }
+      } catch (error) {
+        console.error('[ModuleDetail] 获取孩子列表异常:', error);
+        this.children = [];
+      }
+    },
+    
     async loadModuleData() {
+      if (!this.selectedChildId) {
+        console.warn('[ModuleDetail] 未选择孩子，无法加载数据');
+        return;
+      }
+      
       try {
         switch (this.moduleType) {
           case 'listening':
@@ -335,149 +315,524 @@ export default {
     },
 
     async loadListeningModuleData() {
-      // 根据当前月份加载数据
-      await this.loadModuleDataByMonth();
+      // 从API获取真实的学习记录数据
+      await this.loadModuleDataFromAPI('listening');
     },
     
-    async loadModuleDataByMonth() {
-      // 根据当前月份筛选记录
-      const year = this.currentDate.getFullYear();
-      const month = this.currentDate.getMonth() + 1;
-      const monthStr = String(month).padStart(2, '0');
-      const yearMonth = `${year}-${monthStr}`;
+    async loadModuleDataFromAPI(moduleType) {
+      if (!this.selectedChildId) {
+        console.warn('[ModuleDetail] 未选择孩子，无法加载数据');
+        return;
+      }
       
-      // 获取所有记录
-      const allRecords = this.getAllRecordsForModule();
-      
-      // 筛选出当前月份的记录
-      const monthRecords = allRecords.filter(record => record.date.startsWith(yearMonth));
-      
-      // 计算统计数据
-      const uniqueDays = new Set(monthRecords.map(r => r.date));
-      let totalTime = 0;
-      let totalProgress = 0;
-      
-      monthRecords.forEach(record => {
-        totalTime += record.duration;
-        totalProgress += record.progress;
-      });
-      
-      const avgProgress = monthRecords.length > 0 ? Math.round(totalProgress / monthRecords.length) : 0;
-      
-      this.moduleData = {
-        totalDays: uniqueDays.size,
-        totalTime: totalTime,
-        completedCount: monthRecords.length,
-        avgProgress: avgProgress,
-        records: monthRecords
-      };
+      try {
+        // 获取当前月份的开始和结束日期
+        const year = this.currentDate.getFullYear();
+        const month = this.currentDate.getMonth();
+        const startDate = new Date(year, month, 1);
+        const endDate = new Date(year, month + 1, 0, 23, 59, 59, 999);
+        
+        // 格式化日期为 YYYY-MM-DD 格式（避免时区问题）
+        const formatLocalDate = (date) => {
+          const y = date.getFullYear();
+          const m = String(date.getMonth() + 1).padStart(2, '0');
+          const d = String(date.getDate()).padStart(2, '0');
+          return `${y}-${m}-${d}`;
+        };
+        
+        const startDateStr = formatLocalDate(startDate);
+        const endDateStr = formatLocalDate(endDate);
+        
+        console.log('[ModuleDetail] 开始加载学习记录:', {
+          studentId: this.selectedChildId,
+          moduleType: moduleType,
+          year,
+          month: month + 1,
+          startDate: startDateStr,
+          endDate: endDateStr,
+          startDateObj: startDate,
+          endDateObj: endDate
+        });
+        
+        // 从API获取学习记录
+        const response = await childEnglishApi.getStudentLearningRecords(
+          this.selectedChildId,
+          startDate,
+          endDate
+        );
+        
+        if (response && response.code === 200 && response.data && Array.isArray(response.data)) {
+          console.log('[ModuleDetail] API返回的原始数据:', {
+            totalRecords: response.data.length,
+            sampleRecords: response.data.slice(0, 5).map(r => ({
+              id: r.id,
+              studentId: r.studentId,
+              studyDate: r.studyDate,
+              moduleType: r.moduleType,
+              module_type: r.module_type,
+              studyTimeMinutes: r.studyTimeMinutes,
+              completedCount: r.completedCount,
+              starsEarned: r.starsEarned
+            }))
+          });
+          
+          // 筛选出当前模块的记录
+          const moduleTypeMap = {
+            'listening': ['listening', 'Listening', '磨耳朵听力'],
+            'reading': ['reading', 'Reading', '绘本阅读'],
+            'game': ['game', 'Game', 'games', 'Games', '单词游戏']
+          };
+          
+          const moduleTypes = moduleTypeMap[moduleType] || [];
+          
+          // 更宽松的匹配逻辑：检查所有可能的字段名和值
+          const moduleRecords = response.data.filter(record => {
+            // 尝试多种字段名（API返回的是moduleType）
+            const recordModuleTypeRaw = record.moduleType || record.module_type || '';
+            const recordModuleType = recordModuleTypeRaw.toString().toLowerCase().trim();
+            
+            // 如果模块类型为空，根据当前模块类型决定是否包含（用于调试）
+            if (!recordModuleType && moduleType === 'listening') {
+              console.warn('[ModuleDetail] 发现模块类型为空的记录:', record);
+            }
+            
+            // 检查是否匹配（使用更宽松的匹配逻辑）
+            let matched = false;
+            for (const type of moduleTypes) {
+              const typeLower = type.toLowerCase().trim();
+              if (recordModuleType === typeLower || 
+                  recordModuleType.includes(typeLower) ||
+                  typeLower.includes(recordModuleType)) {
+                matched = true;
+                break;
+              }
+            }
+            
+            // 调试日志：输出所有记录的匹配情况（只输出前5个）
+            const recordIndex = response.data.indexOf(record);
+            if (recordIndex < 5) {
+              console.log(`[ModuleDetail] 记录 ${recordIndex} 的匹配检查:`, {
+                recordModuleTypeRaw,
+                recordModuleType,
+                moduleTypes,
+                matched,
+                record: {
+                  id: record.id,
+                  studentId: record.studentId,
+                  moduleType: record.moduleType,
+                  module_type: record.module_type,
+                  studyDate: record.studyDate,
+                  studyTimeMinutes: record.studyTimeMinutes,
+                  completedCount: record.completedCount,
+                  starsEarned: record.starsEarned
+                }
+              });
+            }
+            
+            return matched;
+          });
+          
+          // 如果筛选后没有记录，但原始数据有记录，输出警告
+          if (moduleRecords.length === 0 && response.data.length > 0) {
+            console.warn('[ModuleDetail] 筛选后没有记录，但原始数据有记录:', {
+              moduleType,
+              moduleTypes,
+              allModuleTypes: [...new Set(response.data.map(r => r.moduleType || r.module_type))],
+              totalRecords: response.data.length,
+              sampleRecords: response.data.slice(0, 3).map(r => ({
+                moduleType: r.moduleType,
+                module_type: r.module_type,
+                studyDate: r.studyDate
+              }))
+            });
+          }
+          
+          console.log('[ModuleDetail] 筛选后的学习记录:', {
+            totalRecords: response.data.length,
+            moduleRecords: moduleRecords.length,
+            moduleType: moduleType,
+            moduleRecordsSample: moduleRecords.slice(0, 3).map(r => ({
+              id: r.id,
+              studyDate: r.studyDate,
+              moduleType: r.moduleType || r.module_type,
+              studyTimeMinutes: r.studyTimeMinutes,
+              completedCount: r.completedCount
+            }))
+          });
+          
+          // 转换为页面需要的格式
+          const formattedRecords = moduleRecords.map((record, index) => {
+            const studyDate = record.studyDate || record.study_date;
+            const studyTimeMinutes = record.studyTimeMinutes || record.study_time_minutes || 0;
+            const completedCount = record.completedCount || record.completed_count || 0;
+            const starsEarned = record.starsEarned || record.stars_earned || 0;
+            const recordProgress = record.progressPercent ?? record.progress_percent ?? Math.min(Math.round((studyTimeMinutes / 30) * 100), 100);
+            
+            // 生成时间范围（根据记录索引生成不同的时间，避免所有记录时间相同）
+            // 使用记录ID或索引来生成一个合理的时间
+            const hourOffset = (record.id || index) % 8; // 8点到16点之间
+            const minuteOffset = ((record.id || index) * 7) % 60; // 0-59分钟
+            const startHour = 8 + hourOffset;
+            const startMinute = minuteOffset;
+            const startTime = `${String(startHour).padStart(2, '0')}:${String(startMinute).padStart(2, '0')}`;
+            const endTime = this.calculateEndTime(startTime, studyTimeMinutes);
+            const timeRange = `${startTime} - ${endTime}`;
+            
+            // 计算分数（基于星星数，每颗星20分）
+            const score = starsEarned > 0 ? starsEarned * 20 : null;
+            
+            // 计算学习效果
+            let effect = '良好';
+            if (score !== null) {
+              effect = score >= 90 ? '优秀' : score >= 80 ? '良好' : '一般';
+            } else if (starsEarned >= 3) {
+              effect = '优秀';
+            } else if (starsEarned >= 2) {
+              effect = '良好';
+            }
+            
+            // 生成标题（根据模块类型和完成内容数生成）
+            let title = '';
+            if (moduleType === 'listening') {
+              const titles = ['儿童英语儿歌合集', '基础单词发音练习', '日常对话听力训练', '英文故事 - 小红帽', '英文儿歌 - ABC Song'];
+              title = titles[completedCount % titles.length] || '磨耳朵听力练习';
+            } else if (moduleType === 'reading') {
+              const titles = ['绘本 - 小王子', '绘本 - 三只小猪', '绘本 - 白雪公主', '绘本 - 灰姑娘', '绘本 - 小红帽'];
+              title = titles[completedCount % titles.length] || '绘本阅读';
+            } else if (moduleType === 'game') {
+              title = `单词游戏 - 第${completedCount || 1}关`;
+            }
+            
+            return {
+              id: record.id || `${studyDate}-${index}`,
+              title: title,
+              date: studyDate,
+              time: timeRange,
+              duration: studyTimeMinutes,
+              progress: recordProgress,
+              score: score,
+              stars: starsEarned,
+              effect: effect
+            };
+          });
+          
+          // 计算统计数据
+          const uniqueDays = new Set(formattedRecords.map(r => r.date));
+          let totalTime = 0;
+          let totalProgress = 0;
+          
+          formattedRecords.forEach(record => {
+            totalTime += record.duration;
+            totalProgress += record.progress;
+          });
+          
+          const avgProgress = formattedRecords.length > 0 ? Math.round(totalProgress / formattedRecords.length) : 0;
+          
+          this.moduleData = {
+            totalDays: uniqueDays.size,
+            totalTime: totalTime,
+            completedCount: formattedRecords.length,
+            avgProgress: avgProgress,
+            records: formattedRecords
+          };
+          
+          console.log('[ModuleDetail] 数据加载完成:', {
+            totalDays: this.moduleData.totalDays,
+            totalTime: this.moduleData.totalTime,
+            completedCount: this.moduleData.completedCount,
+            avgProgress: this.moduleData.avgProgress,
+            recordsCount: this.moduleData.records.length
+          });
+        } else {
+          console.warn('[ModuleDetail] API返回数据格式异常:', response);
+          // 初始化空数据
+          this.moduleData = {
+            totalDays: 0,
+            totalTime: 0,
+            completedCount: 0,
+            avgProgress: 0,
+            records: []
+          };
+        }
+      } catch (error) {
+        console.error('[ModuleDetail] 加载学习记录失败:', error);
+        // 初始化空数据
+        this.moduleData = {
+          totalDays: 0,
+          totalTime: 0,
+          completedCount: 0,
+          avgProgress: 0,
+          records: []
+        };
+      }
     },
     
     getAllRecordsForModule() {
-      // 使用与 ChildProgress.vue 相同的数据源，确保数据一致性
-      // TODO: 对接真实API获取所有记录
-      const baseRecords = this.getAllBaseRecords();
+      // 读取与学生端一致的本地记录，确保与外层日历一致
+      const baseRecords = this.getAllRecordsFromLocal();
       
       // 根据模块类型筛选记录
       let moduleRecords = [];
       if (this.moduleType === 'listening') {
-        moduleRecords = baseRecords.filter(r => 
-          !r.module || r.module === 'listening' || 
-          r.title.includes('听力') || r.title.includes('儿歌') || r.title.includes('故事')
-        );
+        moduleRecords = baseRecords.filter(r => r.module === 'listening');
       } else if (this.moduleType === 'reading') {
-        moduleRecords = baseRecords.filter(r => 
-          r.module === 'reading' || 
-          r.title.includes('绘本') || r.title.includes('小王子') || r.title.includes('三只小猪') ||
-          r.title.includes('白雪公主') || r.title.includes('灰姑娘') || r.title.includes('小红帽')
-        );
+        moduleRecords = baseRecords.filter(r => r.module === 'reading');
       } else if (this.moduleType === 'game') {
-        moduleRecords = baseRecords.filter(r => 
-          r.module === 'game' || 
-          r.title.includes('单词游戏') || r.title.includes('第')
-        );
+        moduleRecords = baseRecords.filter(r => r.module === 'game');
       }
       
       // 转换为 ModuleDetail 需要的格式（添加 progress, score, effect 等字段）
       return moduleRecords.map(record => {
-        // 生成时间范围
-        const time = record.time || '10:00';
-        const startTime = time.split(' - ')[0] || time;
-        const endTime = this.calculateEndTime(startTime, record.duration);
-        const timeRange = `${startTime} - ${endTime}`;
+        const startTime = record.time || this.formatClockTimeFromDate(record.timestamp);
+        const endTime = this.calculateEndTime(startTime || '10:00', record.duration || 10);
+        const timeRange = `${startTime || '10:00'} - ${endTime}`;
         
-        // 根据分数/星星数计算效果
-        let effect = '良好';
-        if (this.moduleType === 'listening' || this.moduleType === 'game') {
-          const score = record.score || (record.stars ? record.stars * 20 : 85);
-          effect = score >= 90 ? '优秀' : score >= 80 ? '良好' : '一般';
-        } else if (this.moduleType === 'reading') {
-          effect = record.stars >= 3 ? '优秀' : record.stars >= 2 ? '良好' : '一般';
-        }
+        // 进度
+        const progress = record.progress !== undefined
+          ? record.progress
+          : (record.module === 'game'
+              ? (record.passed ? 100 : (typeof record.accuracy === 'number' ? Math.round(record.accuracy) : 0))
+              : 100);
         
-        // 计算进度（假设已完成的学习都是100%）
-        const progress = 100;
-        
-        // 计算分数（基于星星数或默认值）
+        // 分数与效果
         let score = null;
-        if (this.moduleType === 'listening' || this.moduleType === 'game') {
+        let effect = '良好';
+        if (record.module === 'listening' || record.module === 'game') {
           score = record.score || (record.stars ? record.stars * 20 : 85);
-        }
-        
-        // 格式化标题
-        let title = record.title;
-        if (this.moduleType === 'reading' && !title.includes('绘本')) {
-          title = title.replace('绘本 - ', '');
+          effect = score >= 90 ? '优秀' : score >= 80 ? '良好' : '一般';
+        } else if (record.module === 'reading') {
+          effect = record.stars >= 3 ? '优秀' : record.stars >= 2 ? '良好' : '一般';
         }
         
         return {
           id: record.id,
-          title: title,
+          title: record.title,
           date: record.date,
           time: timeRange,
           duration: record.duration || 0,
-          progress: progress,
-          score: score,
+          progress,
+          score,
           stars: record.stars || 0,
-          effect: effect
+          effect
         };
       });
     },
-    
-    getAllBaseRecords() {
-      // 与 ChildProgress.vue 保持一致的基础数据源
-      const listeningRecords = [
-        { id: 1, title: '儿童英语儿歌合集', date: '2025-11-01', duration: 45, stars: 2, module: 'listening', time: '14:30' },
-        { id: 2, title: '基础单词发音练习', date: '2025-11-04', duration: 30, stars: 2, module: 'listening', time: '16:00' },
-        { id: 3, title: '日常对话听力训练', date: '2025-11-06', duration: 40, stars: 2, module: 'listening', time: '10:20' },
-        { id: 4, title: '英文故事 - 小红帽', date: '2025-11-09', duration: 50, stars: 3, module: 'listening', time: '15:30' },
-        { id: 5, title: '英文儿歌 - ABC Song', date: '2025-11-12', duration: 25, stars: 2, module: 'listening', time: '09:00' },
-        { id: 6, title: '儿童英语儿歌合集', date: '2025-12-01', duration: 45, stars: 2, module: 'listening', time: '14:30' },
-        { id: 7, title: '基础单词发音练习', date: '2025-12-04', duration: 30, stars: 2, module: 'listening', time: '16:00' },
-        { id: 8, title: '日常对话听力训练', date: '2025-12-06', duration: 40, stars: 2, module: 'listening', time: '10:20' },
-        { id: 9, title: '英文故事 - 小红帽', date: '2025-12-09', duration: 50, stars: 3, module: 'listening', time: '15:30' }
+
+    getAllRecordsFromLocal() {
+      const records = [];
+
+      // 阅读记录
+      const readingRecords = JSON.parse(localStorage.getItem('reading_records') || '[]');
+      if (Array.isArray(readingRecords)) {
+        readingRecords.forEach(record => {
+          if (record && record.details && record.details.length > 0 && record.readDate) {
+            const date = new Date(record.readDate);
+            if (!isNaN(date.getTime())) {
+              records.push({
+                id: `reading_${date.getTime()}`,
+                title: '绘本阅读',
+                date: this.formatDateForInput(date),
+                time: '',
+                duration: 10,
+                stars: 1,
+                module: 'reading',
+                timestamp: date.getTime()
+              });
+            }
+          }
+        });
+      }
+
+      // 阅读进度 history
+      const readingProgress = JSON.parse(localStorage.getItem('reading_stars_progress') || '{}');
+      if (readingProgress.history && Array.isArray(readingProgress.history)) {
+        readingProgress.history.forEach(historyRecord => {
+          if (historyRecord && historyRecord.date) {
+            const date = new Date(historyRecord.date);
+            if (!isNaN(date.getTime())) {
+              records.push({
+                id: `reading_history_${date.getTime()}`,
+                title: '绘本阅读',
+                date: this.formatDateForInput(date),
+                time: '',
+                duration: historyRecord.readingTime || 0,
+                stars: historyRecord.stars || 0,
+                module: 'reading',
+                timestamp: date.getTime()
+              });
+            }
+          }
+        });
+      }
+
+      // 听力 history
+      const listeningProgress = JSON.parse(localStorage.getItem('listening_stars_progress') || '{}');
+      if (listeningProgress.history && Array.isArray(listeningProgress.history)) {
+        listeningProgress.history.forEach(historyRecord => {
+          if (historyRecord && historyRecord.date) {
+            const date = new Date(historyRecord.date);
+            if (!isNaN(date.getTime())) {
+              records.push({
+                id: `listening_${date.getTime()}`,
+                title: '磨耳朵听力',
+                date: this.formatDateForInput(date),
+                time: '',
+                duration: historyRecord.listeningTime || 0,
+                stars: historyRecord.stars || 0,
+                module: 'listening',
+                timestamp: date.getTime()
+              });
+            }
+          }
+        });
+      }
+
+      // 单词游戏记录
+      const gameRecords = this.buildGameRecordsFromStorage();
+      gameRecords.forEach(gr => {
+        records.push({
+          id: gr.id,
+          title: gr.title,
+          date: this.formatDateForInput(new Date(gr.date)),
+          time: gr.time || '',
+          duration: gr.duration || 10,
+          stars: gr.stars || 0,
+          module: 'game',
+          progress: gr.accuracy !== undefined ? Math.round(gr.accuracy) : (gr.passed ? 100 : 0),
+          timestamp: gr.timestamp
+        });
+      });
+
+      // 按时间倒序
+      records.sort((a, b) => (b.timestamp || new Date(b.date).getTime()) - (a.timestamp || new Date(a.date).getTime()));
+      return records;
+    },
+
+    buildGameRecordsFromStorage() {
+      const records = [];
+      const difficulties = ['easy', 'medium', 'hard'];
+      const difficultyNames = { easy: '简单', medium: '中等', hard: '困难' };
+
+      difficulties.forEach(difficulty => {
+        const key = `game_progress_${difficulty}`;
+        const progress = JSON.parse(localStorage.getItem(key) || '{}');
+
+        Object.keys(progress).forEach(levelKey => {
+          if (!levelKey.startsWith('level_')) return;
+          const levelData = progress[levelKey];
+          if (!levelData) return;
+          const levelNum = parseInt(levelKey.replace('level_', ''));
+          const levelTitle = this.getGameLevelName(difficulty, levelNum);
+
+          const pushRecord = (attempt) => {
+            const timeStr = attempt?.completeTime || attempt?.time || levelData.completeTime;
+            if (!timeStr) return;
+            const recordDate = new Date(timeStr);
+            if (isNaN(recordDate.getTime())) return;
+
+            const stars = typeof attempt?.stars === 'number'
+              ? attempt.stars
+              : (typeof attempt?.displayStars === 'number' ? attempt.displayStars : (levelData.stars || 0));
+
+            records.push({
+              id: `${difficulty}_${levelNum}_${recordDate.getTime()}`,
+              title: levelTitle,
+              date: recordDate.toDateString(),
+              time: this.formatClockTime(recordDate),
+              duration: levelData.duration || attempt?.duration || 10,
+              stars,
+              module: 'game',
+              timestamp: recordDate.getTime(),
+              level: levelNum,
+              difficulty: difficultyNames[difficulty] || difficulty,
+              accuracy: typeof attempt?.accuracy === 'number' ? attempt.accuracy : (levelData.accuracy || 0),
+              passed: attempt?.passed === true || levelData.passed === true || levelData.completed === true
+            });
+          };
+
+          if (Array.isArray(levelData.attempts) && levelData.attempts.length > 0) {
+            levelData.attempts.forEach(attempt => pushRecord(attempt));
+          } else {
+            pushRecord(levelData);
+          }
+        });
+      });
+
+      return records.sort((a, b) => b.timestamp - a.timestamp);
+    },
+
+    // 与学生端一致的关卡名称
+    getGameLevelName(difficulty, level) {
+      const levelConfigs = this.getLevelConfigsByDifficultyStatic(difficulty);
+      if (levelConfigs && levelConfigs[level - 1]) {
+        return `单词游戏 - ${levelConfigs[level - 1].name}`;
+      }
+      return `单词游戏 - 第${level}关`;
+    },
+
+    // 关卡配置
+    getLevelConfigsByDifficultyStatic(difficulty) {
+      if (difficulty === 'easy') {
+        const levels = [];
+        const letterGroups = [
+          { name: '字母A-D' }, { name: '字母E-H' }, { name: '字母I-L' },
+          { name: '字母M-P' }, { name: '字母Q-T' }, { name: '字母U-X' }
+        ];
+        letterGroups.forEach(group => levels.push(group));
+        const commonObjects = [
+          { name: '水果乐园' }, { name: '日常用品' }, { name: '动物朋友' },
+          { name: '交通工具' }, { name: '身体部位' }, { name: '颜色世界' },
+          { name: '数字王国' }, { name: '食物天地' }, { name: '学校用品' },
+          { name: '家庭成员' }, { name: '自然景观' }, { name: '天气变化' },
+          { name: '动作词汇' }, { name: '综合练习' }
+        ];
+        commonObjects.forEach(obj => levels.push(obj));
+        return levels;
+      } else if (difficulty === 'medium') {
+        return [
+          { name: '基础单词1' }, { name: '基础单词2' }, { name: '基础单词3' },
+          { name: '动物世界' }, { name: '动物朋友' }, { name: '颜色认知' },
+          { name: '多彩世界' }, { name: '数字学习' }, { name: '数字应用' },
+          { name: '身体部位' }, { name: '身体认知' }, { name: '家庭成员' },
+          { name: '家庭关系' }, { name: '学校用品' }, { name: '校园生活' },
+          { name: '食物单词' }, { name: '美味食物' }, { name: '动作单词' },
+          { name: '日常动作' }, { name: '时间表达' }, { name: '星期月份' },
+          { name: '天气词汇' }, { name: '季节变化' }, { name: '形状认知' },
+          { name: '综合测试' }
+        ];
+      }
+      return [
+        { name: '初中基础1' }, { name: '初中基础2' }, { name: '初中基础3' },
+        { name: '学科词汇' }, { name: '数学词汇' }, { name: '科学词汇' },
+        { name: '情感表达' }, { name: '情绪词汇' }, { name: '时间表达' },
+        { name: '时间管理' }, { name: '天气词汇' }, { name: '气候环境' },
+        { name: '运动项目' }, { name: '体育运动' }, { name: '交通工具' },
+        { name: '出行方式' }, { name: '职业词汇' }, { name: '工作职业' },
+        { name: '形容词1' }, { name: '形容词2' }, { name: '动词短语1' },
+        { name: '动词短语2' }, { name: '名词词汇' }, { name: '副词应用' },
+        { name: '介词用法' }, { name: '连词连接' }, { name: '日常对话' },
+        { name: '情景交际' }, { name: '阅读理解' }, { name: '综合测试' }
       ];
-      const readingRecords = [
-        { id: 1, title: '绘本 - 小王子', date: '2025-11-02', time: '10:20', duration: 30, stars: 3, module: 'reading' },
-        { id: 2, title: '绘本 - 三只小猪', date: '2025-11-05', time: '14:00', duration: 35, stars: 3, module: 'reading' },
-        { id: 3, title: '绘本 - 白雪公主', date: '2025-11-07', time: '16:00', duration: 45, stars: 2, module: 'reading' },
-        { id: 4, title: '绘本 - 灰姑娘', date: '2025-11-10', time: '11:00', duration: 40, stars: 3, module: 'reading' },
-        { id: 5, title: '绘本 - 小王子', date: '2025-12-02', time: '10:20', duration: 30, stars: 3, module: 'reading' },
-        { id: 6, title: '绘本 - 三只小猪', date: '2025-12-05', time: '14:00', duration: 35, stars: 3, module: 'reading' },
-        { id: 7, title: '绘本 - 白雪公主', date: '2025-12-07', time: '16:00', duration: 45, stars: 2, module: 'reading' },
-        { id: 8, title: '绘本 - 灰姑娘', date: '2025-12-10', time: '11:00', duration: 40, stars: 3, module: 'reading' }
-      ];
-      const gameRecords = [
-        { id: 1, title: '单词游戏 - 第1关', date: '2025-11-03', time: '09:30', duration: 20, stars: 5, module: 'game' },
-        { id: 2, title: '单词游戏 - 第2关', date: '2025-11-08', time: '10:00', duration: 25, stars: 5, module: 'game' },
-        { id: 3, title: '单词游戏 - 第3关', date: '2025-11-11', time: '14:30', duration: 30, stars: 5, module: 'game' },
-        { id: 4, title: '单词游戏 - 第4关', date: '2025-11-13', time: '15:00', duration: 20, stars: 5, module: 'game' },
-        { id: 5, title: '单词游戏 - 第1关', date: '2025-12-03', time: '09:30', duration: 20, stars: 5, module: 'game' },
-        { id: 6, title: '单词游戏 - 第2关', date: '2025-12-08', time: '10:00', duration: 25, stars: 5, module: 'game' },
-        { id: 7, title: '单词游戏 - 第3关', date: '2025-12-11', time: '14:30', duration: 30, stars: 5, module: 'game' },
-        { id: 8, title: '单词游戏 - 第4关', date: '2025-12-13', time: '15:00', duration: 20, stars: 5, module: 'game' }
-      ];
-      return [...listeningRecords, ...readingRecords, ...gameRecords];
+    },
+
+    formatClockTime(dateObj) {
+      const hours = String(dateObj.getHours()).padStart(2, '0');
+      const mins = String(dateObj.getMinutes()).padStart(2, '0');
+      return `${hours}:${mins}`;
+    },
+
+    formatClockTimeFromDate(timestamp) {
+      if (!timestamp) return '';
+      const date = new Date(timestamp);
+      if (isNaN(date.getTime())) return '';
+      return this.formatClockTime(date);
+    },
+
+    formatDateForInput(date) {
+      const year = date.getFullYear();
+      const month = String(date.getMonth() + 1).padStart(2, '0');
+      const day = String(date.getDate()).padStart(2, '0');
+      return `${year}-${month}-${day}`;
     },
     
     calculateEndTime(startTime, duration) {
@@ -492,13 +847,13 @@ export default {
     
 
     async loadReadingModuleData() {
-      // 根据当前月份加载数据
-      await this.loadModuleDataByMonth();
+      // 从API获取真实的学习记录数据
+      await this.loadModuleDataFromAPI('reading');
     },
 
     async loadGameModuleData() {
-      // 根据当前月份加载数据
-      await this.loadModuleDataByMonth();
+      // 从API获取真实的学习记录数据
+      await this.loadModuleDataFromAPI('game');
     },
     
     showStatDetail(type) {
@@ -561,6 +916,10 @@ export default {
     },
 
     goBack() {
+      if (this.inlineMode) {
+        this.$emit('close');
+        return;
+      }
       // 返回时，通过路由参数传递月份信息，以便ProgressDetail恢复月份
       const year = this.currentDate.getFullYear();
       const month = this.currentDate.getMonth() + 1;
@@ -579,29 +938,40 @@ export default {
 </script>
 
 <style scoped>
+.module-detail-overlay {
+  position: fixed;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(0, 0, 0, 0.35);
+  z-index: 9999;
+}
+
 .module-detail {
-  min-height: 100vh;
-  background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+  background: #ffffff;
   padding: 20px;
+  border-radius: 14px;
+  width: 90%;
+  max-width: 1200px;
+  max-height: 90vh;
+  overflow: auto;
+  box-shadow: 0 10px 40px rgba(0, 0, 0, 0.15);
 }
 
 .page-header {
   display: flex;
   align-items: center;
   gap: 20px;
-  margin-bottom: 30px;
-  max-width: 1400px;
-  margin-left: auto;
-  margin-right: auto;
+  margin-bottom: 20px;
 }
 
 .back-btn {
   padding: 10px 20px;
-  background: rgba(255, 255, 255, 0.2);
-  backdrop-filter: blur(10px);
-  border: 2px solid rgba(255, 255, 255, 0.3);
+  background: #eef2ff;
+  border: 1px solid #d7ddff;
   border-radius: 10px;
-  color: white;
+  color: #4c51bf;
   font-size: 16px;
   cursor: pointer;
   transition: all 0.3s ease;
@@ -609,13 +979,12 @@ export default {
 }
 
 .back-btn:hover {
-  background: rgba(255, 255, 255, 0.3);
-  transform: translateX(-5px);
+  background: #e0e7ff;
 }
 
 .page-header h1 {
   margin: 0;
-  color: white;
+  color: #2d2f55;
   font-size: 28px;
   font-weight: 600;
   flex: 1;

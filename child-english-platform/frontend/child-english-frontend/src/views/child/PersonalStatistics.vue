@@ -475,6 +475,8 @@
 </template>
 
 <script>
+import { autoSyncLearningRecords } from '@/utils/learningRecordSync';
+
 export default {
   name: 'PersonalStatistics',
   data() {
@@ -543,7 +545,9 @@ export default {
         total: 0
       },
       // 当前悬停的扇形
-      hoveredSegment: null
+      hoveredSegment: null,
+      // 是否已经同步过（防止重复同步）
+      hasSynced: false
     };
   },
   async mounted() {
@@ -572,6 +576,22 @@ export default {
     
     goToAchievements() {
       this.$router.push('/child/achievements');
+    },
+    
+    // 同步学习记录到服务器
+    async syncLearningRecordsToServer() {
+      try {
+        const result = await autoSyncLearningRecords();
+        // 如果是因为正在同步或过于频繁而跳过，不输出警告（这是正常情况）
+        if (result.success) {
+          console.log('学习记录同步成功，共', result.count, '条记录');
+        } else if (!result.skipped) {
+          // 只有真正的错误才输出警告
+          console.warn('学习记录同步失败:', result.message);
+        }
+      } catch (error) {
+        console.error('同步学习记录异常:', error);
+      }
     },
     
     async loadStatistics() {
@@ -690,6 +710,12 @@ export default {
       this.calculateModuleProgress();
       
       // 加载最近成就
+      
+      // 自动同步学习记录到服务器（只在首次加载时同步，避免重复）
+      if (!this.hasSynced) {
+        this.syncLearningRecordsToServer();
+        this.hasSynced = true;
+      }
     },
     
     // 计算今日统计数据
@@ -702,13 +728,92 @@ export default {
       const readingProgress = JSON.parse(localStorage.getItem('reading_stars_progress') || '{}');
       
       let todayTime = 0;
+      // 听力模块
       if (listeningProgress.date === todayDateString) {
         todayTime += Math.floor((listeningProgress.todayListeningTime || 0) / 60);
       }
+      // 阅读模块
       if (readingProgress.date === todayDateString) {
         todayTime += Math.floor((readingProgress.todayReadingTime || 0) / 60);
       }
+      // 游戏模块（单词游戏）
+      const difficulties = ['easy', 'medium', 'hard'];
+      difficulties.forEach(difficulty => {
+        const key = `game_progress_${difficulty}`;
+        const gameProgress = JSON.parse(localStorage.getItem(key) || '{}');
+        
+        // 遍历所有关卡记录
+        Object.keys(gameProgress).forEach(levelKey => {
+          if (levelKey.startsWith('level_')) {
+            const levelData = gameProgress[levelKey];
+            
+            // 新数据格式：有 attempts 数组
+            if (Array.isArray(levelData.attempts) && levelData.attempts.length > 0) {
+              levelData.attempts.forEach(attempt => {
+                if (attempt && (attempt.completeTime || attempt.time)) {
+                  try {
+                    const attemptTime = attempt.completeTime || attempt.time;
+                    const completeDate = new Date(attemptTime);
+                    const attemptDateStr = completeDate.toISOString().split('T')[0];
+                    
+                    // 如果是今天的记录，累加时长
+                    if (attemptDateStr === today) {
+                      const durationSeconds = attempt.duration || 0;
+                      if (durationSeconds > 0) {
+                        todayTime += Math.max(1, Math.floor(durationSeconds / 60)); // 至少1分钟
+                      } else {
+                        // 如果没有记录时长，根据难度估算
+                        let estimatedMinutes = 5;
+                        if (difficulty === 'easy') estimatedMinutes = 4;
+                        else if (difficulty === 'medium') estimatedMinutes = 5;
+                        else if (difficulty === 'hard') estimatedMinutes = 6;
+                        todayTime += estimatedMinutes;
+                      }
+                    }
+                  } catch (e) {
+                    // 忽略解析错误
+                  }
+                }
+              });
+            }
+            // 旧数据格式：只有 completeTime
+            else if (levelData && levelData.completeTime) {
+              try {
+                const completeDate = new Date(levelData.completeTime);
+                const completeDateStr = completeDate.toISOString().split('T')[0];
+                
+                // 如果是今天的记录，累加时长
+                if (completeDateStr === today) {
+                  // 根据难度估算时长
+                  let estimatedMinutes = 5;
+                  if (difficulty === 'easy') estimatedMinutes = 4;
+                  else if (difficulty === 'medium') estimatedMinutes = 5;
+                  else if (difficulty === 'hard') estimatedMinutes = 6;
+                  todayTime += estimatedMinutes;
+                }
+              } catch (e) {
+                // 忽略解析错误
+              }
+            }
+          }
+        });
+      });
+      
       this.statistics.todayTime = todayTime;
+      
+      // 调试日志：输出今日学习时长明细
+      const listeningTime = listeningProgress.date === todayDateString ? Math.floor((listeningProgress.todayListeningTime || 0) / 60) : 0;
+      const readingTime = readingProgress.date === todayDateString ? Math.floor((readingProgress.todayReadingTime || 0) / 60) : 0;
+      const gameTime = todayTime - listeningTime - readingTime;
+      
+      console.log('[今日统计] 今日学习时长明细:', {
+        听力: listeningTime,
+        阅读: readingTime,
+        游戏: gameTime,
+        总计: todayTime,
+        听力原始数据: listeningProgress.date === todayDateString ? listeningProgress.todayListeningTime : '今天无数据',
+        阅读原始数据: readingProgress.date === todayDateString ? readingProgress.todayReadingTime : '今天无数据'
+      });
       
       // 今日完成内容
       const readingRecords = JSON.parse(localStorage.getItem('reading_records') || '[]');
@@ -723,6 +828,53 @@ export default {
       if (readingProgress.date === todayDateString) {
         todayStars += readingProgress.dailyStars || 0;
       }
+      // 游戏模块的星星（从今天的游戏记录中统计）
+      difficulties.forEach(difficulty => {
+        const key = `game_progress_${difficulty}`;
+        const gameProgress = JSON.parse(localStorage.getItem(key) || '{}');
+        Object.keys(gameProgress).forEach(levelKey => {
+          if (levelKey.startsWith('level_')) {
+            const levelData = gameProgress[levelKey];
+            
+            // 新数据格式
+            if (Array.isArray(levelData.attempts) && levelData.attempts.length > 0) {
+              levelData.attempts.forEach(attempt => {
+                if (attempt && (attempt.completeTime || attempt.time)) {
+                  try {
+                    const attemptTime = attempt.completeTime || attempt.time;
+                    const completeDate = new Date(attemptTime);
+                    const attemptDateStr = completeDate.toISOString().split('T')[0];
+                    
+                    if (attemptDateStr === today) {
+                      todayStars += attempt.stars || 0;
+                    }
+                  } catch (e) {
+                    // 忽略解析错误
+                  }
+                }
+              });
+            }
+            // 旧数据格式
+            else if (levelData && levelData.completeTime) {
+              try {
+                const completeDate = new Date(levelData.completeTime);
+                const completeDateStr = completeDate.toISOString().split('T')[0];
+                
+                if (completeDateStr === today) {
+                  if (levelData.totalStars !== undefined) {
+                    todayStars += levelData.totalStars;
+                  } else if (levelData.stars !== undefined) {
+                    todayStars += levelData.stars;
+                  }
+                }
+              } catch (e) {
+                // 忽略解析错误
+              }
+            }
+          }
+        });
+      });
+      
       this.statistics.todayStars = todayStars;
     },
     

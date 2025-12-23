@@ -1371,6 +1371,20 @@ export default {
       });
       
       localStorage.setItem(storageKey, JSON.stringify(data));
+      
+      // 触发数据同步到服务器
+      this.syncLearningRecords();
+    },
+    
+    // 同步学习记录到服务器
+    async syncLearningRecords() {
+      try {
+        const { autoSyncLearningRecords } = await import('@/utils/learningRecordSync');
+        await autoSyncLearningRecords();
+      } catch (error) {
+        // 静默失败，不影响用户体验
+        console.debug('同步学习记录失败:', error);
+      }
     },
 
     maybeSaveStarsAndProgress() {

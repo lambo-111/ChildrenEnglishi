@@ -18,9 +18,9 @@ public class RateLimitFilter implements Filter {
 
     private static final Logger logger = LoggerFactory.getLogger(RateLimitFilter.class);
 
-    // 每个IP的最大请求数
-    private static final int MAX_REQUESTS_PER_MINUTE = 60;
-    private static final int MAX_REQUESTS_PER_SECOND = 10;
+    // 每个IP的最大请求数（开发环境放宽限制）
+    private static final int MAX_REQUESTS_PER_MINUTE = 200; // 增加到200请求/分钟
+    private static final int MAX_REQUESTS_PER_SECOND = 30; // 增加到30请求/秒
 
     // 时间窗口（毫秒）
     private static final long TIME_WINDOW_MINUTE = 60 * 1000;
@@ -33,7 +33,9 @@ public class RateLimitFilter implements Filter {
     private static final String[] EXCLUDED_PATHS = {
         "/health",
         "/file/health",
-        "/file/"
+        "/file/",
+        "/api/students/learning-stats", // 批量获取学生学习统计（避免限流）
+        "/teacher/students/learning-stats" // 批量获取学生学习统计（避免限流）
     };
 
     @Override
@@ -59,19 +61,25 @@ public class RateLimitFilter implements Filter {
         // 检查秒级限流
         if (record.getSecondCount() >= MAX_REQUESTS_PER_SECOND) {
             logger.warn("IP {} 触发秒级限流: {} 请求/秒", clientIp, record.getSecondCount());
-            httpResponse.setStatus(429); // SC_TOO_MANY_REQUESTS = 429
-            httpResponse.setContentType("application/json;charset=UTF-8");
-            httpResponse.getWriter().write("{\"code\":429,\"message\":\"请求过于频繁，请稍后再试\"}");
-            return;
+            // 允许OPTIONS请求通过（CORS预检请求）
+            if (!"OPTIONS".equalsIgnoreCase(httpRequest.getMethod())) {
+                httpResponse.setStatus(429); // SC_TOO_MANY_REQUESTS = 429
+                httpResponse.setContentType("application/json;charset=UTF-8");
+                httpResponse.getWriter().write("{\"code\":429,\"message\":\"请求过于频繁，请稍后再试\"}");
+                return;
+            }
         }
 
         // 检查分钟级限流
         if (record.getMinuteCount() >= MAX_REQUESTS_PER_MINUTE) {
             logger.warn("IP {} 触发分钟级限流: {} 请求/分钟", clientIp, record.getMinuteCount());
-            httpResponse.setStatus(429); // SC_TOO_MANY_REQUESTS = 429
-            httpResponse.setContentType("application/json;charset=UTF-8");
-            httpResponse.getWriter().write("{\"code\":429,\"message\":\"请求过于频繁，请稍后再试\"}");
-            return;
+            // 允许OPTIONS请求通过（CORS预检请求）
+            if (!"OPTIONS".equalsIgnoreCase(httpRequest.getMethod())) {
+                httpResponse.setStatus(429); // SC_TOO_MANY_REQUESTS = 429
+                httpResponse.setContentType("application/json;charset=UTF-8");
+                httpResponse.getWriter().write("{\"code\":429,\"message\":\"请求过于频繁，请稍后再试\"}");
+                return;
+            }
         }
 
         // 记录请求

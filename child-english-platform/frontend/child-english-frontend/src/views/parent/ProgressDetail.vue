@@ -410,22 +410,33 @@
       </div>
     </div>
 
+    <!-- 模块详情弹窗 -->
+    <ModuleDetail
+      v-if="showModuleModal"
+      :module-type-prop="modalModuleType"
+      :child-id-prop="selectedChildId"
+      :year-prop="modalYear"
+      :month-prop="modalMonth"
+      :inline-mode="true"
+      @close="showModuleModal = false"
+    />
+
   </div>
 </template>
 
 <script>
 import { childEnglishApi } from '@/api/childEnglishApi';
+import ModuleDetail from './ModuleDetail.vue';
 
 export default {
   name: 'ProgressDetail',
+  components: { ModuleDetail },
   data() {
     return {
       detailType: '', // learningDays, completedCourses, learningTime, starsEarned, allRecords
-      selectedChildId: 1,
-      children: [
-        { id: 1, name: '小明', age: 6 },
-        { id: 2, name: '小红', age: 5 }
-      ],
+      selectedChildId: null,
+      children: [],
+      learningRecords: [],
       detailData: {},
       calendarDays: [],
       recentCourses: [],
@@ -440,7 +451,12 @@ export default {
       selectedChartDate: '', // 选择的日期，用于显示该日期所在周的数据
       selectedTimeModule: null, // listening, reading, game (for learning time detail)
       moduleTimeRecords: [],
-      allRecordsList: [] // 所有学习记录列表
+      allRecordsList: [], // 所有学习记录列表
+      learningRecordsCache: {}, // 缓存学习记录数据 { date: [{ moduleType, studyTimeMinutes, ... }] }
+      showModuleModal: false,
+      modalModuleType: 'listening',
+      modalYear: new Date().getFullYear(),
+      modalMonth: new Date().getMonth() + 1
     };
   },
   computed: {
@@ -463,7 +479,7 @@ export default {
   async mounted() {
     // 从路由参数获取详情类型和孩子ID
     this.detailType = this.$route.params.type || 'learningDays';
-    this.selectedChildId = parseInt(this.$route.query.childId) || 1;
+    this.selectedChildId = this.$route.query.childId ? parseInt(this.$route.query.childId) : null;
     
     // 从路由参数或sessionStorage恢复月份信息
     if (this.$route.query.year && this.$route.query.month) {
@@ -475,9 +491,75 @@ export default {
       this.currentDate = new Date(savedMonth.year, savedMonth.month - 1, 1);
     }
     
+    await this.loadChildren();
+    await this.loadLearningRecords();
     await this.loadDetailData();
   },
   methods: {
+    async loadChildren() {
+      try {
+        const response = await childEnglishApi.getParentChildren();
+        if (response && response.code === 200 && Array.isArray(response.data)) {
+          this.children = response.data.map(child => ({
+            id: child.id,
+            name: child.name || child.nickname || '',
+            age: child.age || 0,
+            username: child.username || '',
+            nickname: child.nickname || child.name || ''
+          }));
+
+          if (!this.selectedChildId && this.children.length > 0) {
+            this.selectedChildId = this.children[0].id;
+          }
+        } else {
+          this.children = [];
+          this.selectedChildId = null;
+        }
+      } catch (error) {
+        console.error('获取孩子列表异常:', error);
+        this.children = [];
+        this.selectedChildId = null;
+      }
+    },
+
+    async loadLearningRecords() {
+      if (!this.selectedChildId) {
+        this.learningRecords = [];
+        this.learningRecordsCache = {};
+        return;
+      }
+
+      try {
+        const startDate = new Date(2000, 0, 1);
+        const endDate = new Date();
+        const response = await childEnglishApi.getStudentLearningRecords(
+          this.selectedChildId,
+          startDate,
+          endDate
+        );
+
+        if (response && response.code === 200 && Array.isArray(response.data)) {
+          this.learningRecords = response.data;
+        } else {
+          this.learningRecords = [];
+        }
+
+        this.learningRecordsCache = {};
+        this.learningRecords.forEach(r => {
+          const dateStr = r && r.studyDate;
+          if (!dateStr) return;
+          if (!this.learningRecordsCache[dateStr]) {
+            this.learningRecordsCache[dateStr] = [];
+          }
+          this.learningRecordsCache[dateStr].push(r);
+        });
+      } catch (error) {
+        console.error('加载学习记录失败:', error);
+        this.learningRecords = [];
+        this.learningRecordsCache = {};
+      }
+    },
+
     async loadDetailData() {
       try {
         // 根据不同类型加载不同的数据
@@ -504,6 +586,13 @@ export default {
     },
 
     async loadLearningDaysData() {
+      if (!this.selectedChildId) {
+        this.learningRecordsCache = {};
+      }
+      if (!this.learningRecordsCache) {
+        this.learningRecordsCache = {};
+      }
+      
       // 生成日历数据
       this.generateCalendarData();
       // 根据当前月份计算各模块学习天数
@@ -511,12 +600,8 @@ export default {
     },
     
     updateModuleLearningDays() {
-      // 根据当前月份计算各模块的学习天数
-      const year = this.currentDate.getFullYear();
-      const month = this.currentDate.getMonth();
-      
-      // 获取当前月份的所有学习日期
-      const learningDates = this.getLearningDatesForMonth(year, month);
+      // 使用全部记录计算各模块学习天数（不再按月份截断，展示实际累计天数）
+      const learningDates = Object.keys(this.learningRecordsCache || {});
       
       // 统计各模块的学习天数
       let listeningDays = 0;
@@ -547,10 +632,35 @@ export default {
           uniqueDays.add(dateStr);
         }
       });
+
+      // 计算本周学习天数（周一到周日）
+      const today = new Date();
+      const dayOfWeek = today.getDay();
+      const daysToMonday = dayOfWeek === 0 ? 6 : dayOfWeek - 1;
+      const weekStart = new Date(today);
+      weekStart.setDate(today.getDate() - daysToMonday);
+      weekStart.setHours(0, 0, 0, 0);
+      const weekEnd = new Date(weekStart);
+      weekEnd.setDate(weekStart.getDate() + 6);
+      weekEnd.setHours(23, 59, 59, 999);
+      const weekDays = new Set();
+      learningDates.forEach(dateStr => {
+        try {
+          const d = new Date(`${dateStr}T00:00:00`);
+          if (!isNaN(d.getTime()) && d >= weekStart && d <= weekEnd) {
+            const moduleRecords = this.getModuleRecordsForDate(dateStr);
+            if (moduleRecords.length > 0) {
+              weekDays.add(dateStr);
+            }
+          }
+        } catch (e) {
+          // ignore
+        }
+      });
       
       this.detailData = {
         totalDays: uniqueDays.size,
-        daysThisWeek: 5, // TODO: 计算本周天数
+        daysThisWeek: weekDays.size,
         listeningDays: this.countUniqueDays(learningDates, '磨耳朵听力'),
         readingDays: this.countUniqueDays(learningDates, '绘本阅读'),
         gameDays: this.countUniqueDays(learningDates, '单词游戏')
@@ -569,172 +679,123 @@ export default {
     },
     
     getLearningDatesForMonth(year, month) {
-      // 获取指定月份的所有学习日期
-      // TODO: 对接真实API
-      const allLearningDates = [
-        '2024-11-01', '2024-11-02', '2024-11-03', '2024-11-04', '2024-11-05',
-        '2024-11-06', '2024-11-07', '2024-11-08', '2024-11-09', '2024-11-10',
-        '2024-11-11', '2024-11-12', '2024-11-13', '2024-11-14', '2024-11-15',
-        '2024-11-16', '2024-11-17', '2024-11-18', '2024-11-19', '2024-11-20',
-        '2024-11-21', '2024-11-22', '2024-11-23', '2024-11-24',
-        '2024-12-01', '2024-12-02', '2024-12-03', '2024-12-04', '2024-12-05',
-        '2024-12-06', '2024-12-07', '2024-12-08', '2024-12-09', '2024-12-10',
-        '2024-12-11', '2024-12-12', '2024-12-13', '2024-12-14', '2024-12-15',
-        '2024-12-16', '2024-12-17', '2024-12-18', '2024-12-19', '2024-12-20',
-        '2025-11-01', '2025-11-02', '2025-11-03', '2025-11-04', '2025-11-05',
-        '2025-11-06', '2025-11-07', '2025-11-08', '2025-11-09', '2025-11-10',
-        '2025-12-01', '2025-12-02', '2025-12-03', '2025-12-04', '2025-12-05',
-        '2025-12-06', '2025-12-07', '2025-12-08', '2025-12-09', '2025-12-10',
-        '2025-12-11', '2025-12-12', '2025-12-13', '2025-12-14', '2025-12-15',
-        '2025-12-16', '2025-12-17', '2025-12-18', '2025-12-19', '2025-12-20'
-      ];
-      
-      // 筛选出当前月份的日期
-      // month是0-11，需要+1
+      // 从缓存的学习记录中获取指定月份的所有学习日期
       const monthStr = String(month + 1).padStart(2, '0');
       const yearMonth = `${year}-${monthStr}`;
-      return allLearningDates.filter(date => date.startsWith(yearMonth));
+      
+      // 从缓存中筛选出当前月份的日期
+      const learningDates = Object.keys(this.learningRecordsCache || {}).filter(date => {
+        return date.startsWith(yearMonth);
+      });
+      
+      return learningDates.sort();
     },
     
     getModuleRecordsForDate(dateStr) {
-      // 根据日期获取该日期的所有模块学习记录
-      // TODO: 对接真实API
-      const recordsMap = {
-        // 2024年11月
-        '2024-11-01': [{ module: '磨耳朵听力' }],
-        '2024-11-02': [{ module: '绘本阅读' }],
-        '2024-11-03': [{ module: '单词游戏' }],
-        '2024-11-04': [{ module: '磨耳朵听力' }, { module: '绘本阅读' }],
-        '2024-11-05': [{ module: '单词游戏' }],
-        '2024-11-06': [{ module: '磨耳朵听力' }],
-        '2024-11-07': [{ module: '绘本阅读' }, { module: '单词游戏' }],
-        '2024-11-08': [{ module: '磨耳朵听力' }],
-        '2024-11-09': [{ module: '绘本阅读' }],
-        '2024-11-10': [{ module: '单词游戏' }],
-        '2024-11-11': [{ module: '磨耳朵听力' }, { module: '绘本阅读' }],
-        '2024-11-12': [{ module: '单词游戏' }],
-        '2024-11-13': [{ module: '磨耳朵听力' }],
-        '2024-11-14': [{ module: '绘本阅读' }],
-        '2024-11-15': [{ module: '单词游戏' }],
-        '2024-11-16': [{ module: '磨耳朵听力' }, { module: '绘本阅读' }],
-        '2024-11-17': [{ module: '单词游戏' }],
-        '2024-11-18': [{ module: '磨耳朵听力' }, { module: '绘本阅读' }, { module: '单词游戏' }],
-        '2024-11-19': [{ module: '磨耳朵听力' }, { module: '绘本阅读' }],
-        '2024-11-20': [{ module: '磨耳朵听力' }],
-        '2024-11-21': [{ module: '绘本阅读' }, { module: '单词游戏' }],
-        '2024-11-22': [{ module: '单词游戏' }],
-        '2024-11-23': [{ module: '磨耳朵听力' }, { module: '绘本阅读' }],
-        '2024-11-24': [{ module: '磨耳朵听力' }],
-        // 2024年12月
-        '2024-12-01': [{ module: '磨耳朵听力' }],
-        '2024-12-02': [{ module: '绘本阅读' }],
-        '2024-12-03': [{ module: '单词游戏' }],
-        '2024-12-04': [{ module: '磨耳朵听力' }, { module: '绘本阅读' }],
-        '2024-12-05': [{ module: '单词游戏' }],
-        '2024-12-06': [{ module: '磨耳朵听力' }],
-        '2024-12-07': [{ module: '磨耳朵听力' }, { module: '绘本阅读' }, { module: '单词游戏' }],
-        '2024-12-08': [{ module: '绘本阅读' }],
-        '2024-12-09': [{ module: '单词游戏' }],
-        '2024-12-10': [{ module: '磨耳朵听力' }, { module: '绘本阅读' }],
-        '2024-12-11': [{ module: '单词游戏' }],
-        '2024-12-12': [{ module: '磨耳朵听力' }],
-        '2024-12-13': [{ module: '绘本阅读' }],
-        '2024-12-14': [{ module: '单词游戏' }],
-        '2024-12-15': [{ module: '磨耳朵听力' }, { module: '绘本阅读' }],
-        '2024-12-16': [{ module: '单词游戏' }],
-        '2024-12-17': [{ module: '磨耳朵听力' }],
-        '2024-12-18': [{ module: '绘本阅读' }],
-        '2024-12-19': [{ module: '单词游戏' }],
-        '2024-12-20': [{ module: '磨耳朵听力' }, { module: '绘本阅读' }],
-        // 2025年11月
-        '2025-11-01': [{ module: '磨耳朵听力' }],
-        '2025-11-02': [{ module: '绘本阅读' }],
-        '2025-11-03': [{ module: '单词游戏' }],
-        '2025-11-04': [{ module: '磨耳朵听力' }, { module: '绘本阅读' }],
-        '2025-11-05': [{ module: '单词游戏' }],
-        '2025-11-06': [{ module: '磨耳朵听力' }],
-        '2025-11-07': [{ module: '绘本阅读' }],
-        '2025-11-08': [{ module: '单词游戏' }],
-        '2025-11-09': [{ module: '磨耳朵听力' }, { module: '绘本阅读' }],
-        '2025-11-10': [{ module: '单词游戏' }],
-        // 2025年12月
-        '2025-12-01': [{ module: '磨耳朵听力' }],
-        '2025-12-02': [{ module: '绘本阅读' }],
-        '2025-12-03': [{ module: '单词游戏' }],
-        '2025-12-04': [{ module: '磨耳朵听力' }, { module: '绘本阅读' }],
-        '2025-12-05': [{ module: '单词游戏' }],
-        '2025-12-06': [{ module: '磨耳朵听力' }],
-        '2025-12-07': [{ module: '磨耳朵听力' }, { module: '绘本阅读' }],
-        '2025-12-08': [{ module: '单词游戏' }],
-        '2025-12-09': [{ module: '磨耳朵听力' }, { module: '绘本阅读' }],
-        '2025-12-10': [{ module: '单词游戏' }],
-        '2025-12-11': [{ module: '磨耳朵听力' }],
-        '2025-12-12': [{ module: '绘本阅读' }],
-        '2025-12-13': [{ module: '单词游戏' }],
-        '2025-12-14': [{ module: '磨耳朵听力' }, { module: '绘本阅读' }],
-        '2025-12-15': [{ module: '单词游戏' }],
-        '2025-12-16': [{ module: '磨耳朵听力' }],
-        '2025-12-17': [{ module: '绘本阅读' }],
-        '2025-12-18': [{ module: '单词游戏' }],
-        '2025-12-19': [{ module: '磨耳朵听力' }, { module: '绘本阅读' }],
-        '2025-12-20': [{ module: '单词游戏' }]
+      const records = this.learningRecordsCache[dateStr] || [];
+      const moduleNameMap = {
+        'listening': '磨耳朵听力',
+        'Listening': '磨耳朵听力',
+        'reading': '绘本阅读',
+        'Reading': '绘本阅读',
+        'game': '单词游戏',
+        'Game': '单词游戏',
+        'games': '单词游戏',
+        'Games': '单词游戏'
       };
       
-      return recordsMap[dateStr] || [];
+      return records.map(record => {
+        const moduleTypeRaw = record && record.moduleType ? record.moduleType : '';
+        const moduleType = moduleTypeRaw.toString().toLowerCase();
+        const moduleName = moduleNameMap[moduleType] || moduleNameMap[moduleTypeRaw] || moduleTypeRaw || '';
+        return {
+          module: moduleName,
+          moduleType: moduleTypeRaw,
+          studyTimeMinutes: typeof record.studyTimeMinutes === 'number' ? record.studyTimeMinutes : 0,
+          completedCount: typeof record.completedCount === 'number' ? record.completedCount : 0,
+          starsEarned: typeof record.starsEarned === 'number' ? record.starsEarned : 0,
+          progressPercent: typeof record.progressPercent === 'number' ? record.progressPercent : undefined,
+          progressDetail: record.progressDetail
+        };
+      });
     },
 
     async loadCompletedCoursesData() {
-      // 从各模块获取完成课程数据
-      // TODO: 对接真实API
+      const records = this.getAllRecords();
+      const thisWeekRecords = this.getThisWeekRecords(records);
+
+      const listeningCourses = records.filter(r => r.module === 'listening').length;
+      const readingCourses = records.filter(r => r.module === 'reading').length;
+      const gameLevels = records.filter(r => r.module === 'game').length;
+      const totalCourses = records.length;
+
+      const coursesThisWeek = thisWeekRecords.length;
+
+      const listeningProgress = listeningCourses > 0 ? 100 : 0;
+      const readingProgress = readingCourses > 0 ? 100 : 0;
+      const gameProgress = gameLevels > 0 ? 100 : 0;
+
       this.detailData = {
-        totalCourses: 28,
-        coursesThisWeek: 3,
-        listeningCourses: 12,
-        readingCourses: 8,
-        gameLevels: 8,
-        listeningProgress: 60,
-        readingProgress: 53,
-        gameProgress: 50
+        totalCourses,
+        coursesThisWeek,
+        listeningCourses,
+        readingCourses,
+        gameLevels,
+        listeningProgress,
+        readingProgress,
+        gameProgress
       };
 
-      // 最近完成的课程
-      this.recentCourses = [
-        { id: 1, icon: '👂', name: '儿童英语儿歌合集', module: '磨耳朵听力', date: '今天 14:30' },
-        { id: 2, icon: '📚', name: '小王子', module: '绘本阅读', date: '今天 10:20' },
-        { id: 3, icon: '🎮', name: '单词游戏 - 第3关', module: '单词游戏', date: '昨天 16:45' },
-        { id: 4, icon: '👂', name: '基础单词发音练习', module: '磨耳朵听力', date: '昨天 15:00' },
-        { id: 5, icon: '📚', name: '三只小猪', module: '绘本阅读', date: '11-18' },
-        { id: 6, icon: '🎮', name: '单词游戏 - 第4关', module: '单词游戏', date: '11-17' }
-      ];
+      this.recentCourses = records.slice(0, 6).map((r, idx) => {
+        const moduleMap = { listening: '磨耳朵听力', reading: '绘本阅读', game: '单词游戏' };
+        const iconMap = { listening: '👂', reading: '📚', game: '🎮' };
+        return {
+          id: r.id || idx,
+          icon: iconMap[r.module] || '📚',
+          name: r.title,
+          module: moduleMap[r.module] || '',
+          date: r.date
+        };
+      });
     },
 
     async loadLearningTimeData() {
-      // 从各模块获取学习时长数据
-      // TODO: 对接真实API
-      const totalTime = 3600; // 总分钟数
-      const listeningTime = 1500;
-      const readingTime = 1200;
-      const gameTime = 900;
+      const records = this.getAllRecords();
+      const thisWeekRecords = this.getThisWeekRecords(records);
 
-      this.detailData = {
-        totalTime: totalTime,
-        timeThisWeek: 180,
-        listeningTime: listeningTime,
-        readingTime: readingTime,
-        gameTime: gameTime,
-        listeningDays: 19, // 学习天数
-        readingDays: 15,
-        gameDays: 12,
-        listeningPercentage: Math.round((listeningTime / totalTime) * 100),
-        readingPercentage: Math.round((readingTime / totalTime) * 100),
-        gamePercentage: Math.round((gameTime / totalTime) * 100)
+      const sumByModule = (module) => records
+        .filter(r => r.module === module)
+        .reduce((sum, r) => sum + (r.duration || 0), 0);
+
+      const totalTime = records.reduce((sum, r) => sum + (r.duration || 0), 0);
+      const listeningTime = sumByModule('listening');
+      const readingTime = sumByModule('reading');
+      const gameTime = sumByModule('game');
+
+      const timeThisWeek = thisWeekRecords.reduce((sum, r) => sum + (r.duration || 0), 0);
+
+      const uniqueDays = (module) => {
+        const days = new Set(records.filter(r => r.module === module).map(r => r.date));
+        days.delete(undefined);
+        return days.size;
       };
 
-      // 初始化日期（默认今天，显示本周数据）
+      this.detailData = {
+        totalTime,
+        timeThisWeek,
+        listeningTime,
+        readingTime,
+        gameTime,
+        listeningDays: uniqueDays('listening'),
+        readingDays: uniqueDays('reading'),
+        gameDays: uniqueDays('game'),
+        listeningPercentage: totalTime > 0 ? Math.round((listeningTime / totalTime) * 100) : 0,
+        readingPercentage: totalTime > 0 ? Math.round((readingTime / totalTime) * 100) : 0,
+        gamePercentage: totalTime > 0 ? Math.round((gameTime / totalTime) * 100) : 0
+      };
+
       const today = new Date();
       this.selectedChartDate = this.formatDateForInput(today);
-
-      // 根据选择的日期生成图表数据
       this.updateTimeChartData();
     },
     
@@ -743,6 +804,66 @@ export default {
       const month = String(date.getMonth() + 1).padStart(2, '0');
       const day = String(date.getDate()).padStart(2, '0');
       return `${year}-${month}-${day}`;
+    },
+
+    // 从localStorage读取星星数据（与学生端一致）
+    getStarsFromLocalStorage() {
+      // 听力星星
+      const listeningData = JSON.parse(localStorage.getItem('listening_stars_progress') || '{}');
+      const listeningStars = listeningData.totalStars || 0;
+      
+      // 阅读星星
+      const readingData = JSON.parse(localStorage.getItem('reading_stars_progress') || '{}');
+      const readingStars = readingData.totalStars || 0;
+      
+      // 游戏星星：从三个难度的进度中累加
+      let gameStars = 0;
+      const difficulties = ['easy', 'medium', 'hard'];
+      difficulties.forEach(difficulty => {
+        const key = `game_progress_${difficulty}`;
+        const progress = JSON.parse(localStorage.getItem(key) || '{}');
+        Object.keys(progress).forEach(levelKey => {
+          if (levelKey.startsWith('level_')) {
+            const levelData = progress[levelKey];
+            if (typeof levelData.totalStars === 'number') {
+              gameStars += levelData.totalStars;
+            }
+          }
+        });
+      });
+      
+      return {
+        listening: listeningStars,
+        reading: readingStars,
+        game: gameStars,
+        total: listeningStars + readingStars + gameStars
+      };
+    },
+
+    getThisWeekRecords(records) {
+      if (!Array.isArray(records) || records.length === 0) return [];
+
+      const today = new Date();
+      const dayOfWeek = today.getDay();
+      const daysToMonday = dayOfWeek === 0 ? 6 : dayOfWeek - 1;
+      const startOfWeek = new Date(today);
+      startOfWeek.setDate(today.getDate() - daysToMonday);
+      startOfWeek.setHours(0, 0, 0, 0);
+
+      const endOfWeek = new Date(startOfWeek);
+      endOfWeek.setDate(startOfWeek.getDate() + 6);
+      endOfWeek.setHours(23, 59, 59, 999);
+
+      return records.filter(record => {
+        if (!record || !record.date) return false;
+        try {
+          const recordDate = new Date(`${record.date}T00:00:00`);
+          if (isNaN(recordDate.getTime())) return false;
+          return recordDate >= startOfWeek && recordDate <= endOfWeek;
+        } catch (e) {
+          return false;
+        }
+      });
     },
     
     // 获取指定日期开始的一周（7天）的开始日期和结束日期
@@ -780,29 +901,31 @@ export default {
     generateWeeklyData(startDate, endDate) {
       // 生成从开始日期到结束日期的7天数据
       const weekdays = ['周日', '周一', '周二', '周三', '周四', '周五', '周六'];
+      const records = this.getAllRecords();
+      const dayTotals = [];
+
+      for (let i = 0; i < 7; i++) {
+        const date = new Date(startDate);
+        date.setDate(startDate.getDate() + i);
+        const dateStr = this.formatDateForInput(date);
+        const total = records
+          .filter(r => r.date === dateStr)
+          .reduce((sum, r) => sum + (r.duration || 0), 0);
+        dayTotals.push(total);
+      }
+
+      const maxValue = Math.max(0, ...dayTotals);
       const data = [];
-      
+
       for (let i = 0; i < 7; i++) {
         const date = new Date(startDate);
         date.setDate(startDate.getDate() + i);
         const dayOfWeek = weekdays[date.getDay()];
-        
-        // TODO: 对接真实API，根据日期获取实际学习时长数据
-        // 这里使用模拟数据，但为了显示不同日期有不同数据，使用日期作为随机种子
-        const dateStr = `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
-        // 使用日期字符串的哈希值来生成相对稳定的随机数，这样同一日期总是显示相同的数据
-        let hash = 0;
-        for (let j = 0; j < dateStr.length; j++) {
-          hash = ((hash << 5) - hash) + dateStr.charCodeAt(j);
-          hash = hash & hash; // Convert to 32bit integer
-        }
-        const seed = Math.abs(hash) % 100;
-        const dayValue = 30 + (seed * 0.6); // 30-90分钟范围
-        
+        const value = dayTotals[i];
         data.push({
           date: `${date.getMonth() + 1}/${date.getDate()} ${dayOfWeek}`,
-          value: Math.round(dayValue),
-          percentage: Math.round((dayValue / 90) * 100)
+          value,
+          percentage: maxValue > 0 ? Math.round((value / maxValue) * 100) : 0
         });
       }
       return data;
@@ -810,26 +933,35 @@ export default {
     
 
     async loadStarsEarnedData() {
-      // 从各模块获取星星数据
-      // TODO: 对接真实API
+      const records = this.getAllRecords();
+      const thisWeekRecords = this.getThisWeekRecords(records);
+
+      // 从localStorage读取星星（与学生端一致）
+      const starsData = this.getStarsFromLocalStorage();
+
+      const starsThisWeek = thisWeekRecords.reduce((sum, r) => sum + (r.stars || 0), 0);
+
       this.detailData = {
-        totalStars: 156,
-        starsThisWeek: 12,
-        listeningStars: 45,
-        readingStars: 38,
-        gameStars: 73
+        totalStars: starsData.total,
+        starsThisWeek,
+        listeningStars: starsData.listening,
+        readingStars: starsData.reading,
+        gameStars: starsData.game
       };
 
-      // 星星获得记录（只显示最近的5条）
-      const allHistory = [
-        { id: 1, icon: '🎮', action: '完成单词游戏第3关', module: '单词游戏', date: '今天 14:30', count: 5 },
-        { id: 2, icon: '📚', action: '完成绘本《小王子》', module: '绘本阅读', date: '今天 10:20', count: 3 },
-        { id: 3, icon: '👂', action: '完成听力练习', module: '磨耳朵听力', date: '昨天 16:45', count: 2 },
-        { id: 4, icon: '🎮', action: '完成单词游戏第4关', module: '单词游戏', date: '昨天 15:00', count: 5 },
-        { id: 5, icon: '📚', action: '完成绘本《三只小猪》', module: '绘本阅读', date: '11-18', count: 3 },
-        { id: 6, icon: '👂', action: '完成听力练习', module: '磨耳朵听力', date: '11-17', count: 2 }
-      ];
-      this.starsHistory = allHistory.slice(0, 5); // 只显示最近的5条
+      const iconMap = { listening: '👂', reading: '📚', game: '🎮' };
+      const moduleMap = { listening: '磨耳朵听力', reading: '绘本阅读', game: '单词游戏' };
+      this.starsHistory = records
+        .filter(r => (r.stars || 0) > 0)
+        .slice(0, 5)
+        .map((r, idx) => ({
+          id: r.id || idx,
+          icon: iconMap[r.module] || '⭐',
+          action: r.title,
+          module: moduleMap[r.module] || '',
+          date: r.date,
+          count: r.stars || 0
+        }));
     },
 
     generateCalendarData() {
@@ -907,7 +1039,7 @@ export default {
       return `${year}-${month}-${day}`;
     },
     
-    previousMonth() {
+    async previousMonth() {
       const newDate = new Date(this.currentDate);
       newDate.setMonth(newDate.getMonth() - 1);
       this.currentDate = newDate;
@@ -915,14 +1047,16 @@ export default {
       const year = this.currentDate.getFullYear();
       const month = this.currentDate.getMonth() + 1;
       sessionStorage.setItem('progressDetailMonth', JSON.stringify({ year, month }));
-      this.generateCalendarData();
-      // 更新模块学习天数
+      
+      // 如果是学习天数详情，重新加载数据
       if (this.detailType === 'learningDays') {
-        this.updateModuleLearningDays();
+        await this.loadLearningDaysData();
+      } else {
+        this.generateCalendarData();
       }
     },
     
-    nextMonth() {
+    async nextMonth() {
       const newDate = new Date(this.currentDate);
       newDate.setMonth(newDate.getMonth() + 1);
       this.currentDate = newDate;
@@ -930,10 +1064,12 @@ export default {
       const year = this.currentDate.getFullYear();
       const month = this.currentDate.getMonth() + 1;
       sessionStorage.setItem('progressDetailMonth', JSON.stringify({ year, month }));
-      this.generateCalendarData();
-      // 更新模块学习天数
+      
+      // 如果是学习天数详情，重新加载数据
       if (this.detailType === 'learningDays') {
-        this.updateModuleLearningDays();
+        await this.loadLearningDaysData();
+      } else {
+        this.generateCalendarData();
       }
     },
     
@@ -941,10 +1077,16 @@ export default {
       if (day.isOtherMonth) {
         // 如果点击的是其他月份的日期，切换到那个月份
         this.currentDate = new Date(day.date);
-        this.generateCalendarData();
-        // 更新模块学习天数
+        // 保存月份信息
+        const year = this.currentDate.getFullYear();
+        const month = this.currentDate.getMonth() + 1;
+        sessionStorage.setItem('progressDetailMonth', JSON.stringify({ year, month }));
+        
+        // 如果是学习天数详情，重新加载数据
         if (this.detailType === 'learningDays') {
-          this.updateModuleLearningDays();
+          await this.loadLearningDaysData();
+        } else {
+          this.generateCalendarData();
         }
         // 切换月份后，如果该日期有学习记录，自动显示
         if (day.hasLearning) {
@@ -990,83 +1132,29 @@ export default {
     },
     
     getDayLearningRecords(dateStr) {
-      // 模拟不同日期的学习记录
-      const recordsMap = {
-        '2024-11-19': [
-          {
-            id: 1,
-            module: '磨耳朵听力',
-            title: '儿童英语儿歌合集',
-            time: '14:30 - 15:15',
-            duration: 45,
-            progress: 100,
-            score: 95,
-            effect: '优秀'
-          },
-          {
-            id: 2,
-            module: '绘本阅读',
-            title: '小王子',
-            time: '10:20 - 10:50',
-            duration: 30,
-            progress: 100,
-            stars: 3,
-            effect: '优秀'
-          }
-        ],
-        '2024-11-18': [
-          {
-            id: 1,
-            module: '磨耳朵听力',
-            title: '基础单词发音练习',
-            time: '16:00 - 16:30',
-            duration: 30,
-            progress: 100,
-            score: 88,
-            effect: '良好'
-          },
-          {
-            id: 2,
-            module: '绘本阅读',
-            title: '三只小猪',
-            time: '14:00 - 14:35',
-            duration: 35,
-            progress: 100,
-            stars: 3,
-            effect: '优秀'
-          },
-          {
-            id: 3,
-            module: '单词游戏',
-            title: '单词游戏 - 第4关',
-            time: '15:00 - 15:20',
-            duration: 20,
-            progress: 100,
-            score: 88,
-            stars: 4,
-            effect: '良好'
-          }
-        ]
+      const records = this.learningRecordsCache[dateStr] || [];
+      const moduleNameMap = {
+        listening: '磨耳朵听力',
+        reading: '绘本阅读',
+        game: '单词游戏'
       };
       
-      // 如果没有特定日期的记录，生成通用记录
-      if (recordsMap[dateStr]) {
-        return recordsMap[dateStr];
-      }
-      
-      // 默认返回一些通用记录
-      return [
-        {
-          id: 1,
-          module: '磨耳朵听力',
-          title: '日常对话听力训练',
-          time: '10:00 - 10:40',
-          duration: 40,
-          progress: 80,
-          score: 85,
-          effect: '良好'
-        }
-      ];
+      return records.map((record, idx) => {
+        const moduleType = (record && record.moduleType ? record.moduleType : '').toString().toLowerCase();
+        const module = moduleNameMap[moduleType] || '学习';
+        const progress = typeof record.progressPercent === 'number' ? record.progressPercent : 0;
+        return {
+          id: record.id || `${moduleType}_${idx}`,
+          module,
+          title: record.progressDetail || '学习记录',
+          time: '',
+          duration: typeof record.studyTimeMinutes === 'number' ? record.studyTimeMinutes : 0,
+          progress,
+          score: undefined,
+          stars: typeof record.starsEarned === 'number' ? record.starsEarned : 0,
+          effect: progress >= 90 ? '优秀' : progress >= 75 ? '良好' : '一般'
+        };
+      });
     },
 
     formatTime(minutes) {
@@ -1086,21 +1174,13 @@ export default {
     },
 
     goToModuleDetail(module) {
-      // 保存当前月份信息到sessionStorage
+      // 弹窗展示模块详情，不跳转路由
       const year = this.currentDate.getFullYear();
       const month = this.currentDate.getMonth() + 1;
-      sessionStorage.setItem('progressDetailMonth', JSON.stringify({ year, month }));
-      
-      // 跳转到模块详情页面，传递当前月份信息
-      this.$router.push({
-        name: 'ModuleDetail',
-        params: { module: module },
-        query: { 
-          childId: this.selectedChildId,
-          year: year,
-          month: month
-        }
-      });
+      this.modalModuleType = module;
+      this.modalYear = year;
+      this.modalMonth = month;
+      this.showModuleModal = true;
     },
     
     goToModuleTimeDetail(module) {
@@ -1141,44 +1221,32 @@ export default {
     loadModuleCourses(module) {
       // 根据模块类型加载完成课程数据
       // TODO: 对接真实API
-      const allCourses = {
-        listening: [
-          { id: 1, name: '儿童英语儿歌合集', date: '今天 14:30', time: '14:30', progress: 100 },
-          { id: 2, name: '基础单词发音练习', date: '昨天 15:00', time: '15:00', progress: 100 },
-          { id: 3, name: '日常对话听力训练', date: '11-18', time: '10:20', progress: 100 },
-          { id: 4, name: '英文故事 - 小红帽', date: '11-17', time: '15:30', progress: 100 },
-          { id: 5, name: '英文儿歌 - ABC Song', date: '11-16', time: '09:00', progress: 100 },
-          { id: 6, name: '基础单词发音练习', date: '11-15', time: '16:00', progress: 100 },
-          { id: 7, name: '日常对话听力训练', date: '11-14', time: '10:20', progress: 100 },
-          { id: 8, name: '英文故事 - 灰姑娘', date: '11-13', time: '15:30', progress: 100 },
-          { id: 9, name: '英文儿歌 - Twinkle Twinkle', date: '11-12', time: '09:00', progress: 100 },
-          { id: 10, name: '基础单词发音练习', date: '11-11', time: '16:00', progress: 100 },
-          { id: 11, name: '日常对话听力训练', date: '11-10', time: '10:20', progress: 100 },
-          { id: 12, name: '英文故事 - 三只小猪', date: '11-09', time: '15:30', progress: 100 }
-        ],
-        reading: [
-          { id: 1, name: '小王子', date: '今天 10:20', time: '10:20', progress: 100 },
-          { id: 2, name: '三只小猪', date: '11-18', time: '14:00', progress: 100 },
-          { id: 3, name: '白雪公主', date: '11-17', time: '16:00', progress: 100 },
-          { id: 4, name: '灰姑娘', date: '11-16', time: '11:00', progress: 100 },
-          { id: 5, name: '小红帽', date: '11-15', time: '15:00', progress: 100 },
-          { id: 6, name: '小王子', date: '11-14', time: '10:20', progress: 100 },
-          { id: 7, name: '三只小猪', date: '11-13', time: '14:00', progress: 100 },
-          { id: 8, name: '白雪公主', date: '11-12', time: '16:00', progress: 100 }
-        ],
-        game: [
-          { id: 1, name: '单词游戏 - 第3关', date: '昨天 16:45', time: '16:45', progress: 100 },
-          { id: 2, name: '单词游戏 - 第4关', date: '11-17', time: '15:00', progress: 100 },
-          { id: 3, name: '单词游戏 - 第5关', date: '11-16', time: '16:45', progress: 100 },
-          { id: 4, name: '单词游戏 - 第2关', date: '11-15', time: '10:00', progress: 100 },
-          { id: 5, name: '单词游戏 - 第1关', date: '11-14', time: '09:30', progress: 100 },
-          { id: 6, name: '单词游戏 - 第3关', date: '11-13', time: '14:30', progress: 100 },
-          { id: 7, name: '单词游戏 - 第4关', date: '11-12', time: '15:00', progress: 100 },
-          { id: 8, name: '单词游戏 - 第5关', date: '11-11', time: '16:45', progress: 100 }
-        ]
+
+      const records = this.getAllRecords().filter(r => r.module === module);
+      const today = new Date();
+      today.setHours(0, 0, 0, 0);
+      const yesterday = new Date(today);
+      yesterday.setDate(today.getDate() - 1);
+
+      const formatRelative = (dateStr) => {
+        try {
+          const d = new Date(`${dateStr}T00:00:00`);
+          if (isNaN(d.getTime())) return dateStr;
+          if (d >= today) return '今天';
+          if (d >= yesterday) return '昨天';
+          return `${d.getMonth() + 1}-${d.getDate()}`;
+        } catch (e) {
+          return dateStr;
+        }
       };
-      
-      this.moduleCourses = allCourses[module] || [];
+
+      this.moduleCourses = records.map((r, idx) => ({
+        id: r.id || idx,
+        name: r.title,
+        date: formatRelative(r.date),
+        time: r.time || '',
+        progress: typeof r.progress === 'number' ? r.progress : 0
+      }));
     },
     
     getModuleTitle(module) {
@@ -1208,29 +1276,32 @@ export default {
     loadModuleTimeRecords(module) {
       // 根据模块类型加载学习时长记录
       // TODO: 对接真实API
-      const allRecords = {
-        listening: [
-          { id: 1, title: '儿童英语儿歌合集', date: '今天 14:30', time: '14:30 - 15:15', duration: 45 },
-          { id: 2, title: '基础单词发音练习', date: '昨天 15:00', time: '16:00 - 16:30', duration: 30 },
-          { id: 3, title: '日常对话听力训练', date: '11-18', time: '10:20 - 11:00', duration: 40 },
-          { id: 4, title: '英文故事 - 小红帽', date: '11-17', time: '15:30 - 16:20', duration: 50 },
-          { id: 5, title: '英文儿歌 - ABC Song', date: '11-16', time: '09:00 - 09:25', duration: 25 }
-        ],
-        reading: [
-          { id: 1, title: '小王子', date: '今天 10:20', time: '10:20 - 10:50', duration: 30 },
-          { id: 2, title: '三只小猪', date: '11-18', time: '14:00 - 14:35', duration: 35 },
-          { id: 3, title: '白雪公主', date: '11-17', time: '16:00 - 16:45', duration: 45 },
-          { id: 4, title: '灰姑娘', date: '11-16', time: '11:00 - 11:40', duration: 40 }
-        ],
-        game: [
-          { id: 1, title: '单词游戏 - 第3关', date: '昨天 16:45', time: '14:30 - 14:45', duration: 15 },
-          { id: 2, title: '单词游戏 - 第4关', date: '11-17', time: '15:00 - 15:20', duration: 20 },
-          { id: 3, title: '单词游戏 - 第5关', date: '11-16', time: '16:45 - 17:10', duration: 25 },
-          { id: 4, title: '单词游戏 - 第2关', date: '11-15', time: '10:00 - 10:15', duration: 15 }
-        ]
+
+      const records = this.getAllRecords().filter(r => r.module === module);
+      const today = new Date();
+      today.setHours(0, 0, 0, 0);
+      const yesterday = new Date(today);
+      yesterday.setDate(today.getDate() - 1);
+
+      const formatRelative = (dateStr) => {
+        try {
+          const d = new Date(`${dateStr}T00:00:00`);
+          if (isNaN(d.getTime())) return dateStr;
+          if (d >= today) return '今天';
+          if (d >= yesterday) return '昨天';
+          return `${d.getMonth() + 1}-${d.getDate()}`;
+        } catch (e) {
+          return dateStr;
+        }
       };
-      
-      this.moduleTimeRecords = allRecords[module] || [];
+
+      this.moduleTimeRecords = records.map((r, idx) => ({
+        id: r.id || idx,
+        title: r.title,
+        date: formatRelative(r.date),
+        time: r.time || '',
+        duration: r.duration || 0
+      }));
     },
     
     async loadAllRecordsData() {
@@ -1260,7 +1331,7 @@ export default {
           }
           
           // 格式化日期显示
-          const recordDate = new Date(record.date);
+          const recordDate = new Date(`${record.date}T00:00:00`);
           const today = new Date();
           today.setHours(0, 0, 0, 0);
           const yesterday = new Date(today);
@@ -1288,39 +1359,112 @@ export default {
     },
     
     getAllRecords() {
-      // 获取所有学习记录，与 ChildProgress.vue 保持一致
-      const listeningRecords = [
-        { id: 1, title: '儿童英语儿歌合集', date: '2025-11-01', duration: 45, stars: 2, module: 'listening', time: '14:30' },
-        { id: 2, title: '基础单词发音练习', date: '2025-11-04', duration: 30, stars: 2, module: 'listening', time: '16:00' },
-        { id: 3, title: '日常对话听力训练', date: '2025-11-06', duration: 40, stars: 2, module: 'listening', time: '10:20' },
-        { id: 4, title: '英文故事 - 小红帽', date: '2025-11-09', duration: 50, stars: 3, module: 'listening', time: '15:30' },
-        { id: 5, title: '英文儿歌 - ABC Song', date: '2025-11-12', duration: 25, stars: 2, module: 'listening', time: '09:00' },
-        { id: 6, title: '儿童英语儿歌合集', date: '2025-12-01', duration: 45, stars: 2, module: 'listening', time: '14:30' },
-        { id: 7, title: '基础单词发音练习', date: '2025-12-04', duration: 30, stars: 2, module: 'listening', time: '16:00' },
-        { id: 8, title: '日常对话听力训练', date: '2025-12-06', duration: 40, stars: 2, module: 'listening', time: '10:20' },
-        { id: 9, title: '英文故事 - 小红帽', date: '2025-12-09', duration: 50, stars: 3, module: 'listening', time: '15:30' }
+      if (!this.selectedChildId || !Array.isArray(this.learningRecords)) {
+        return [];
+      }
+
+      const moduleNameMap = {
+        listening: '磨耳朵听力',
+        reading: '绘本阅读',
+        game: '单词游戏'
+      };
+
+      const normalizeModule = (moduleType) => {
+        const t = (moduleType || '').toString().toLowerCase();
+        if (t.includes('listen')) return 'listening';
+        if (t.includes('read')) return 'reading';
+        if (t.includes('game')) return 'game';
+        return t === 'listening' || t === 'reading' || t === 'game' ? t : 'listening';
+      };
+
+      const records = this.learningRecords
+        .filter(r => r && typeof r.studyDate === 'string')
+        .map((r, index) => {
+          const module = normalizeModule(r.moduleType);
+          const dateStr = r.studyDate;
+          const ts = new Date(`${dateStr}T00:00:00`).getTime();
+          return {
+            id: r.id || `${module}_${index}`,
+            title: r.progressDetail || moduleNameMap[module] || '学习记录',
+            date: dateStr,
+            time: '',
+            duration: typeof r.studyTimeMinutes === 'number' ? r.studyTimeMinutes : 0,
+            stars: typeof r.starsEarned === 'number' ? r.starsEarned : 0,
+            module,
+            progress: typeof r.progressPercent === 'number' ? r.progressPercent : 0,
+            timestamp: isNaN(ts) ? 0 : ts
+          };
+        });
+
+      records.sort((a, b) => (b.timestamp || 0) - (a.timestamp || 0));
+      return records;
+    },
+
+    // 读取本地游戏记录（与学生端一致）
+    buildGameRecordsFromStorage() {
+      return [];
+    },
+
+    // 获取单词游戏关卡名称（与学生端保持一致）
+    getGameLevelName(difficulty, level) {
+      const levelConfigs = this.getLevelConfigsByDifficultyStatic(difficulty);
+      if (levelConfigs && levelConfigs[level - 1]) {
+        return `单词游戏 - ${levelConfigs[level - 1].name}`;
+      }
+      return `单词游戏 - 第${level}关`;
+    },
+
+    // 关卡配置静态表（从学生端复用）
+    getLevelConfigsByDifficultyStatic(difficulty) {
+      if (difficulty === 'easy') {
+        const levels = [];
+        const letterGroups = [
+          { name: '字母A-D' }, { name: '字母E-H' }, { name: '字母I-L' },
+          { name: '字母M-P' }, { name: '字母Q-T' }, { name: '字母U-X' }
+        ];
+        letterGroups.forEach(group => levels.push(group));
+        const commonObjects = [
+          { name: '水果乐园' }, { name: '日常用品' }, { name: '动物朋友' },
+          { name: '交通工具' }, { name: '身体部位' }, { name: '颜色世界' },
+          { name: '数字王国' }, { name: '食物天地' }, { name: '学校用品' },
+          { name: '家庭成员' }, { name: '自然景观' }, { name: '天气变化' },
+          { name: '动作词汇' }, { name: '综合练习' }
+        ];
+        commonObjects.forEach(obj => levels.push(obj));
+        return levels;
+      } else if (difficulty === 'medium') {
+        return [
+          { name: '基础单词1' }, { name: '基础单词2' }, { name: '基础单词3' },
+          { name: '动物世界' }, { name: '动物朋友' }, { name: '颜色认知' },
+          { name: '多彩世界' }, { name: '数字学习' }, { name: '数字应用' },
+          { name: '身体部位' }, { name: '身体认知' }, { name: '家庭成员' },
+          { name: '家庭关系' }, { name: '学校用品' }, { name: '校园生活' },
+          { name: '食物单词' }, { name: '美味食物' }, { name: '动作单词' },
+          { name: '日常动作' }, { name: '时间表达' }, { name: '星期月份' },
+          { name: '天气词汇' }, { name: '季节变化' }, { name: '形状认知' },
+          { name: '综合测试' }
+        ];
+      }
+
+      return [
+        { name: '初中基础1' }, { name: '初中基础2' }, { name: '初中基础3' },
+        { name: '学科词汇' }, { name: '数学词汇' }, { name: '科学词汇' },
+        { name: '情感表达' }, { name: '情绪词汇' }, { name: '时间表达' },
+        { name: '时间管理' }, { name: '天气词汇' }, { name: '气候环境' },
+        { name: '运动项目' }, { name: '体育运动' }, { name: '交通工具' },
+        { name: '出行方式' }, { name: '职业词汇' }, { name: '工作职业' },
+        { name: '形容词1' }, { name: '形容词2' }, { name: '动词短语1' },
+        { name: '动词短语2' }, { name: '名词词汇' }, { name: '副词应用' },
+        { name: '介词用法' }, { name: '连词连接' }, { name: '日常对话' },
+        { name: '情景交际' }, { name: '阅读理解' }, { name: '综合测试' }
       ];
-      const readingRecords = [
-        { id: 1, title: '绘本 - 小王子', date: '2025-11-02', time: '10:20', duration: 30, stars: 3, module: 'reading' },
-        { id: 2, title: '绘本 - 三只小猪', date: '2025-11-05', time: '14:00', duration: 35, stars: 3, module: 'reading' },
-        { id: 3, title: '绘本 - 白雪公主', date: '2025-11-07', time: '16:00', duration: 45, stars: 2, module: 'reading' },
-        { id: 4, title: '绘本 - 灰姑娘', date: '2025-11-10', time: '11:00', duration: 40, stars: 3, module: 'reading' },
-        { id: 5, title: '绘本 - 小王子', date: '2025-12-02', time: '10:20', duration: 30, stars: 3, module: 'reading' },
-        { id: 6, title: '绘本 - 三只小猪', date: '2025-12-05', time: '14:00', duration: 35, stars: 3, module: 'reading' },
-        { id: 7, title: '绘本 - 白雪公主', date: '2025-12-07', time: '16:00', duration: 45, stars: 2, module: 'reading' },
-        { id: 8, title: '绘本 - 灰姑娘', date: '2025-12-10', time: '11:00', duration: 40, stars: 3, module: 'reading' }
-      ];
-      const gameRecords = [
-        { id: 1, title: '单词游戏 - 第1关', date: '2025-11-03', time: '09:30', duration: 20, stars: 5, module: 'game' },
-        { id: 2, title: '单词游戏 - 第2关', date: '2025-11-08', time: '10:00', duration: 25, stars: 5, module: 'game' },
-        { id: 3, title: '单词游戏 - 第3关', date: '2025-11-11', time: '14:30', duration: 30, stars: 5, module: 'game' },
-        { id: 4, title: '单词游戏 - 第4关', date: '2025-11-13', time: '15:00', duration: 20, stars: 5, module: 'game' },
-        { id: 5, title: '单词游戏 - 第1关', date: '2025-12-03', time: '09:30', duration: 20, stars: 5, module: 'game' },
-        { id: 6, title: '单词游戏 - 第2关', date: '2025-12-08', time: '10:00', duration: 25, stars: 5, module: 'game' },
-        { id: 7, title: '单词游戏 - 第3关', date: '2025-12-11', time: '14:30', duration: 30, stars: 5, module: 'game' },
-        { id: 8, title: '单词游戏 - 第4关', date: '2025-12-13', time: '15:00', duration: 20, stars: 5, module: 'game' }
-      ];
-      return [...listeningRecords, ...readingRecords, ...gameRecords];
+    },
+
+    // HH:mm
+    formatClockTime(dateObj) {
+      const hours = String(dateObj.getHours()).padStart(2, '0');
+      const mins = String(dateObj.getMinutes()).padStart(2, '0');
+      return `${hours}:${mins}`;
     }
   }
 };

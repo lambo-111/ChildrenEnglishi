@@ -318,6 +318,27 @@ CREATE TABLE IF NOT EXISTS `student_reading_progress` (
   KEY `idx_last_read_time` (`last_read_time`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='学生阅读进度表';
 
+-- 学生学习记录表（用于存储每日学习时长等数据）
+CREATE TABLE IF NOT EXISTS `student_learning_record` (
+  `id` bigint NOT NULL AUTO_INCREMENT COMMENT 'ID',
+  `student_id` bigint NOT NULL COMMENT '学生ID',
+  `study_date` date NOT NULL COMMENT '学习日期',
+  `module_type` varchar(50) DEFAULT NULL COMMENT '模块类型：listening=听力, reading=阅读, game=游戏',
+  `study_time_minutes` int DEFAULT 0 COMMENT '学习时长（分钟）',
+  `completed_count` int DEFAULT 0 COMMENT '完成内容数',
+  `progress_percent` tinyint DEFAULT 0 COMMENT '当日该模块完成进度0-100',
+  `progress_detail` json DEFAULT NULL COMMENT '进度明细(JSON，如每个任务的完成度)',
+  `stars_earned` int DEFAULT 0 COMMENT '获得星星数',
+  `create_time` datetime DEFAULT CURRENT_TIMESTAMP COMMENT '创建时间',
+  `update_time` datetime DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP COMMENT '更新时间',
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uk_student_date_module` (`student_id`, `study_date`, `module_type`),
+  KEY `idx_student_id` (`student_id`),
+  KEY `idx_study_date` (`study_date`),
+  KEY `idx_module_type` (`module_type`),
+  KEY `idx_student_date` (`student_id`, `study_date`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='学生学习记录表';
+
 -- 学习计划表
 CREATE TABLE IF NOT EXISTS `study_plan` (
   `plan_id` bigint NOT NULL AUTO_INCREMENT COMMENT '计划ID',

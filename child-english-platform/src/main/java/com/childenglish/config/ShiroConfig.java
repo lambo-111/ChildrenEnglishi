@@ -95,10 +95,10 @@ public class ShiroConfig {
         filterMap.put("/api/validate-password", "anon"); // 密码验证
         filterMap.put("/api/validate-email", "anon"); // 邮箱验证
         filterMap.put("/api/validate-phone", "anon"); // 手机号验证
-        filterMap.put("/api/classes", "anon");
-        filterMap.put("/api/classes/**", "anon"); // 班级相关接口（包括创建、更新、删除）
-        filterMap.put("/api/students", "anon"); // 学生列表接口
-        filterMap.put("/api/students/**", "anon"); // 学生相关接口（包括详情接口）
+        filterMap.put("/api/classes", "cors,anon"); // 添加CORS支持
+        filterMap.put("/api/classes/**", "cors,anon"); // 班级相关接口（包括创建、更新、删除），添加CORS支持
+        filterMap.put("/api/students", "cors,anon"); // 学生列表接口，添加CORS支持
+        filterMap.put("/api/students/**", "cors,anon"); // 学生相关接口（包括详情接口），添加CORS支持
         filterMap.put("/api/students/debug", "anon"); // 学生调试接口
         filterMap.put("/api/captcha", "anon"); // 验证码获取端点
         filterMap.put("/api/csrf-token", "anon"); // CSRF Token获取端点
@@ -133,8 +133,14 @@ public class ShiroConfig {
         filterMap.put("/parent/**", "cors,authc");
         filterMap.put("/child/study-plans", "cors,restAuthc"); // 学生获取学习计划列表接口，使用REST认证
         filterMap.put("/child/study-plans/**", "cors,restAuthc"); // 学生完成学习计划接口，使用REST认证
+        filterMap.put("/child/learning-records/**", "cors,restAuthc"); // 学生学习记录同步接口，使用REST认证
+        filterMap.put("/child/**", "cors,restAuthc"); // 其他学生接口，使用REST认证（必须放在最后，因为Shiro按顺序匹配）
         filterMap.put("/teacher/update-info", "cors,restAuthc"); // 老师更新信息接口，使用REST认证
+        filterMap.put("/teacher/students/learning-stats", "cors,restAuthc"); // 批量获取学生学习统计接口，使用REST认证
+        filterMap.put("/teacher/student/**/learning-stats", "cors,restAuthc"); // 单个学生学习统计接口，使用REST认证
+        filterMap.put("/teacher/student/**/learning-records", "cors,restAuthc"); // 学生学习记录接口，使用REST认证
         filterMap.put("/teacher/recommendation/**", "cors,restAuthc"); // 教师推荐和指导接口，使用REST认证
+        filterMap.put("/teacher/**", "cors,restAuthc"); // 其他老师接口，使用REST认证
         filterMap.put("/teaching/**", "cors,authc");
         filterMap.put("/system/**", "cors,authc");
 

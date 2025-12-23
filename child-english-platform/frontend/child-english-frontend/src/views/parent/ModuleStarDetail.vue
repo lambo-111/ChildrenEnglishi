@@ -82,16 +82,16 @@
 </template>
 
 <script>
+import { childEnglishApi } from '@/api/childEnglishApi';
+
 export default {
   name: 'ModuleStarDetail',
   data() {
     return {
       moduleType: '', // listening, reading, game
-      selectedChildId: 1,
-      children: [
-        { id: 1, name: '小明', age: 6 },
-        { id: 2, name: '小红', age: 5 }
-      ],
+      selectedChildId: null,
+      children: [],
+      learningRecords: [],
       starRecords: [], // 星星获得记录
       allStarRecords: [], // 所有记录（用于筛选）
       filterStartDate: '', // 筛选开始日期
@@ -110,7 +110,7 @@ export default {
   },
   async mounted() {
     this.moduleType = this.$route.params.module || 'listening';
-    this.selectedChildId = parseInt(this.$route.query.childId) || 1;
+    this.selectedChildId = this.$route.query.childId ? parseInt(this.$route.query.childId) : null;
     
     // 设置默认日期范围为最近30天
     const today = new Date();
@@ -119,15 +119,65 @@ export default {
     this.filterStartDate = this.formatDateForInput(thirtyDaysAgo);
     this.filterEndDate = this.formatDateForInput(today);
     
+    await this.loadChildren();
     await this.loadModuleStarData();
   },
   methods: {
+    async loadChildren() {
+      try {
+        const response = await childEnglishApi.getParentChildren();
+        if (response && response.code === 200 && Array.isArray(response.data)) {
+          this.children = response.data.map(child => ({
+            id: child.id,
+            name: child.name || child.nickname || '',
+            age: child.age || 0,
+            username: child.username || '',
+            nickname: child.nickname || child.name || ''
+          }));
+
+          if (!this.selectedChildId && this.children.length > 0) {
+            this.selectedChildId = this.children[0].id;
+          }
+        } else {
+          this.children = [];
+          this.selectedChildId = null;
+        }
+      } catch (error) {
+        console.error('获取孩子列表异常:', error);
+        this.children = [];
+        this.selectedChildId = null;
+      }
+    },
+
     async loadModuleStarData() {
-      // TODO: 对接真实API
-      // 获取该模块的所有星星获得记录
+      if (!this.selectedChildId) {
+        this.learningRecords = [];
+        this.allStarRecords = [];
+        this.starRecords = [];
+        return;
+      }
+
+      const startDate = this.filterStartDate ? new Date(this.filterStartDate) : new Date(2000, 0, 1);
+      const endDate = this.filterEndDate ? new Date(this.filterEndDate) : new Date();
+
+      try {
+        const response = await childEnglishApi.getStudentLearningRecords(
+          this.selectedChildId,
+          startDate,
+          endDate
+        );
+
+        if (response && response.code === 200 && Array.isArray(response.data)) {
+          this.learningRecords = response.data;
+        } else {
+          this.learningRecords = [];
+        }
+      } catch (error) {
+        console.error('加载学习记录失败:', error);
+        this.learningRecords = [];
+      }
+
       this.allStarRecords = this.getAllStarRecordsForModule();
-      
-      // 应用日期筛选
       this.filterRecordsByDate();
     },
     
@@ -198,91 +248,36 @@ export default {
     },
     
     getAllStarRecordsForModule() {
-      // 使用与 ChildProgress.vue 相同的数据源，确保数据一致性
-      // TODO: 对接真实API获取所有星星获得记录
-      const allRecords = this.getAllRecords();
-      
-      // 根据模块类型筛选记录，只返回有星星的记录
-      let moduleRecords = [];
-      if (this.moduleType === 'listening') {
-        moduleRecords = allRecords.filter(r => 
-          (!r.module || r.module === 'listening' || 
-          r.title.includes('听力') || r.title.includes('儿歌') || r.title.includes('故事')) &&
-          r.stars && r.stars > 0
-        );
-      } else if (this.moduleType === 'reading') {
-        moduleRecords = allRecords.filter(r => 
-          (r.module === 'reading' || 
-          r.title.includes('绘本') || r.title.includes('小王子') || r.title.includes('三只小猪') ||
-          r.title.includes('白雪公主') || r.title.includes('灰姑娘') || r.title.includes('小红帽')) &&
-          r.stars && r.stars > 0
-        );
-      } else if (this.moduleType === 'game') {
-        moduleRecords = allRecords.filter(r => 
-          (r.module === 'game' || 
-          r.title.includes('单词游戏') || r.title.includes('第')) &&
-          r.stars && r.stars > 0
-        );
-      }
-      
-      // 转换为 ModuleStarDetail 需要的格式
-      return moduleRecords.map(record => {
-        // 格式化标题
-        let title = record.title;
-        if (this.moduleType === 'listening' && !title.includes('完成')) {
-          title = `完成听力练习 - ${title}`;
-        } else if (this.moduleType === 'reading' && !title.includes('完成')) {
-          title = `完成绘本《${title.replace('绘本 - ', '')}》`;
-        } else if (this.moduleType === 'game' && !title.includes('完成')) {
-          title = `完成${title}`;
-        }
-        
-        return {
-          id: record.id,
-          title: title,
-          module: this.moduleType,
-          date: record.date, // 使用 YYYY-MM-DD 格式
-          time: record.time || '10:00',
-          stars: record.stars || 0,
-          duration: record.duration || 0
-        };
-      });
-    },
-    
-    getAllRecords() {
-      // 与 ChildProgress.vue 保持一致的数据源
-      const listeningRecords = [
-        { id: 1, title: '儿童英语儿歌合集', date: '2025-11-01', duration: 45, stars: 2, module: 'listening', time: '14:30' },
-        { id: 2, title: '基础单词发音练习', date: '2025-11-04', duration: 30, stars: 2, module: 'listening', time: '16:00' },
-        { id: 3, title: '日常对话听力训练', date: '2025-11-06', duration: 40, stars: 2, module: 'listening', time: '10:20' },
-        { id: 4, title: '英文故事 - 小红帽', date: '2025-11-09', duration: 50, stars: 3, module: 'listening', time: '15:30' },
-        { id: 5, title: '英文儿歌 - ABC Song', date: '2025-11-12', duration: 25, stars: 2, module: 'listening', time: '09:00' },
-        { id: 6, title: '儿童英语儿歌合集', date: '2025-12-01', duration: 45, stars: 2, module: 'listening', time: '14:30' },
-        { id: 7, title: '基础单词发音练习', date: '2025-12-04', duration: 30, stars: 2, module: 'listening', time: '16:00' },
-        { id: 8, title: '日常对话听力训练', date: '2025-12-06', duration: 40, stars: 2, module: 'listening', time: '10:20' },
-        { id: 9, title: '英文故事 - 小红帽', date: '2025-12-09', duration: 50, stars: 3, module: 'listening', time: '15:30' }
-      ];
-      const readingRecords = [
-        { id: 1, title: '绘本 - 小王子', date: '2025-11-02', time: '10:20', duration: 30, stars: 3, module: 'reading' },
-        { id: 2, title: '绘本 - 三只小猪', date: '2025-11-05', time: '14:00', duration: 35, stars: 3, module: 'reading' },
-        { id: 3, title: '绘本 - 白雪公主', date: '2025-11-07', time: '16:00', duration: 45, stars: 2, module: 'reading' },
-        { id: 4, title: '绘本 - 灰姑娘', date: '2025-11-10', time: '11:00', duration: 40, stars: 3, module: 'reading' },
-        { id: 5, title: '绘本 - 小王子', date: '2025-12-02', time: '10:20', duration: 30, stars: 3, module: 'reading' },
-        { id: 6, title: '绘本 - 三只小猪', date: '2025-12-05', time: '14:00', duration: 35, stars: 3, module: 'reading' },
-        { id: 7, title: '绘本 - 白雪公主', date: '2025-12-07', time: '16:00', duration: 45, stars: 2, module: 'reading' },
-        { id: 8, title: '绘本 - 灰姑娘', date: '2025-12-10', time: '11:00', duration: 40, stars: 3, module: 'reading' }
-      ];
-      const gameRecords = [
-        { id: 1, title: '单词游戏 - 第1关', date: '2025-11-03', time: '09:30', duration: 20, stars: 5, module: 'game' },
-        { id: 2, title: '单词游戏 - 第2关', date: '2025-11-08', time: '10:00', duration: 25, stars: 5, module: 'game' },
-        { id: 3, title: '单词游戏 - 第3关', date: '2025-11-11', time: '14:30', duration: 30, stars: 5, module: 'game' },
-        { id: 4, title: '单词游戏 - 第4关', date: '2025-11-13', time: '15:00', duration: 20, stars: 5, module: 'game' },
-        { id: 5, title: '单词游戏 - 第1关', date: '2025-12-03', time: '09:30', duration: 20, stars: 5, module: 'game' },
-        { id: 6, title: '单词游戏 - 第2关', date: '2025-12-08', time: '10:00', duration: 25, stars: 5, module: 'game' },
-        { id: 7, title: '单词游戏 - 第3关', date: '2025-12-11', time: '14:30', duration: 30, stars: 5, module: 'game' },
-        { id: 8, title: '单词游戏 - 第4关', date: '2025-12-13', time: '15:00', duration: 20, stars: 5, module: 'game' }
-      ];
-      return [...listeningRecords, ...readingRecords, ...gameRecords];
+      if (!Array.isArray(this.learningRecords)) return [];
+
+      const normalizeModule = (moduleType) => {
+        const t = (moduleType || '').toString().toLowerCase();
+        if (t.includes('listen')) return 'listening';
+        if (t.includes('read')) return 'reading';
+        if (t.includes('game')) return 'game';
+        return t === 'listening' || t === 'reading' || t === 'game' ? t : 'listening';
+      };
+
+      const moduleRecords = this.learningRecords
+        .filter(r => r && typeof r.studyDate === 'string')
+        .filter(r => normalizeModule(r.moduleType) === this.moduleType)
+        .map((r, idx) => {
+          const stars = typeof r.starsEarned === 'number' ? r.starsEarned : 0;
+          return {
+            id: r.id || idx,
+            title: r.progressDetail || '学习记录',
+            module: this.moduleType,
+            date: r.studyDate,
+            time: '10:00',
+            stars,
+            duration: typeof r.studyTimeMinutes === 'number' ? r.studyTimeMinutes : 0
+          };
+        })
+        .filter(r => r.stars > 0);
+
+      // 按日期倒序
+      moduleRecords.sort((a, b) => new Date(`${b.date}T00:00:00`) - new Date(`${a.date}T00:00:00`));
+      return moduleRecords;
     },
     
     getModuleName(module) {

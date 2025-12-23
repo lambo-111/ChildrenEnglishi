@@ -500,6 +500,7 @@
 import { childEnglishApi } from '@/api/childEnglishApi';
 import { userService } from '@/services/userService';
 import { showAlert } from '@/services/dialogService';
+import { autoSyncLearningRecords } from '@/utils/learningRecordSync';
 
 export default {
   name: 'GameLearning',
@@ -513,6 +514,9 @@ export default {
       currentWrongWordsRecord: null,
       wrongWords: [], // 当前关卡的错误单词列表
       earnedStarsThisTime: 0, // 本次获得的星星积分
+      gameSessionStartTime: null, // 游戏会话开始时间
+      gameSessionDuration: 0, // 游戏会话时长（秒）
+      gameTimer: null, // 游戏计时器
       leaderboardTab: 'class', // class, all
       classRanking: [], // 本班级排名
       allRanking: [], // 全部排名
@@ -780,6 +784,8 @@ export default {
   },
   
   beforeUnmount() {
+    // 清理游戏计时器
+    this.stopGameTimer();
     // 清理：停止所有播放
     if (window.speechSynthesis) {
       window.speechSynthesis.cancel();
@@ -1193,6 +1199,40 @@ export default {
       this.showNextButton = false;
       this.correctCount = 0;
       this.wrongWords = []; // 重置错误单词列表
+      
+      // 启动游戏计时器
+      this.startGameTimer();
+    },
+    
+    // 启动游戏计时器
+    startGameTimer() {
+      // 如果已有计时器，先停止
+      this.stopGameTimer();
+      
+      // 记录开始时间
+      this.gameSessionStartTime = Date.now();
+      this.gameSessionDuration = 0;
+      
+      // 每秒更新一次时长
+      this.gameTimer = setInterval(() => {
+        if (this.gameSessionStartTime) {
+          this.gameSessionDuration = Math.floor((Date.now() - this.gameSessionStartTime) / 1000);
+        }
+      }, 1000);
+    },
+    
+    // 停止游戏计时器
+    stopGameTimer() {
+      if (this.gameTimer) {
+        clearInterval(this.gameTimer);
+        this.gameTimer = null;
+      }
+      
+      // 计算最终时长
+      if (this.gameSessionStartTime) {
+        this.gameSessionDuration = Math.floor((Date.now() - this.gameSessionStartTime) / 1000);
+        this.gameSessionStartTime = null;
+      }
     },
     
     generateQuestionsByLevel(difficulty, level) {
@@ -2138,6 +2178,10 @@ export default {
         }
       }
       
+      // 停止游戏计时器并记录时长
+      this.stopGameTimer();
+      const gameDurationSeconds = this.gameSessionDuration;
+      
       // 保存进度到localStorage
       const attemptId = Date.now();
       const attemptTime = new Date().toISOString();
@@ -2148,7 +2192,8 @@ export default {
         accuracy: accuracy,
         stars: earnedStarsThisTime,
         displayStars: displayStars,
-        wrongWords: this.wrongWords
+        wrongWords: this.wrongWords,
+        duration: gameDurationSeconds // 记录实际游戏时长（秒）
       });
 
       progress[levelKey] = {
@@ -2182,6 +2227,9 @@ export default {
       // 更新所有难度的总进度
       this.updateAllProgress();
       
+      // 触发数据同步到服务器
+      this.syncLearningRecords();
+      
       // 检查成就
       this.checkAchievements();
       
@@ -2208,11 +2256,16 @@ export default {
     },
     
     backToMap() {
+      // 停止游戏计时器
+      this.stopGameTimer();
       this.currentView = 'map';
       this.currentLevel = null;
     },
     
     nextLevel() {
+      // 停止当前游戏计时器
+      this.stopGameTimer();
+      
       const nextLevel = this.gameLevels.find(l => l.level === this.currentLevel.level + 1);
       if (nextLevel && nextLevel.unlocked) {
         this.selectLevel(nextLevel);
@@ -2228,6 +2281,16 @@ export default {
     showLeaderboard() {
       this.currentView = 'leaderboard';
       this.loadLeaderboard();
+    },
+    
+    // 同步学习记录到服务器
+    async syncLearningRecords() {
+      try {
+        await autoSyncLearningRecords();
+      } catch (error) {
+        // 静默失败，不影响用户体验
+        console.debug('同步学习记录失败:', error);
+      }
     },
     
     async loadLeaderboard() {
