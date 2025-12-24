@@ -113,6 +113,7 @@ public class ShiroConfig {
         filterMap.put("/audio-library/**", "cors,anon"); // 音频库接口，允许匿名访问（需要CORS支持）
         filterMap.put("/api/message/**", "cors,restAuthc"); // 消息接口，需要认证（使用REST过滤器）
         filterMap.put("/api/chat/**", "cors,anon"); // AI聊天接口，允许匿名访问
+        filterMap.put("/api/sync/**", "cors,restAuthc"); // 内网运维方案收敛
         filterMap.put("/ws/**", "anon"); // WebSocket端点，允许匿名（在握手时验证）
 
         /* ===== 静态资源 ===== */

@@ -14,6 +14,7 @@ public class DataSyncRecord {
     private String syncType; // INCREMENTAL=增量, FULL=全量
     private String syncStatus; // PENDING=待同步, SYNCED=已同步, FAILED=同步失败
     private Date syncTime;
+    private Date sourceUpdateTime;
     private Long taskId;
     private String errorMessage;
     private Date createTime;
@@ -65,6 +66,14 @@ public class DataSyncRecord {
 
     public void setSyncTime(Date syncTime) {
         this.syncTime = syncTime;
+    }
+
+    public Date getSourceUpdateTime() {
+        return sourceUpdateTime;
+    }
+
+    public void setSourceUpdateTime(Date sourceUpdateTime) {
+        this.sourceUpdateTime = sourceUpdateTime;
     }
 
     public Long getTaskId() {

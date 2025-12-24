@@ -18,6 +18,8 @@ public class DataSyncTask {
     private Date endTime;
     private Long syncCount;
     private String errorMessage;
+    private Date watermarkFrom;
+    private Date watermarkTo;
     private Date createTime;
     private Date updateTime;
 
@@ -99,6 +101,22 @@ public class DataSyncTask {
 
     public void setErrorMessage(String errorMessage) {
         this.errorMessage = errorMessage;
+    }
+
+    public Date getWatermarkFrom() {
+        return watermarkFrom;
+    }
+
+    public void setWatermarkFrom(Date watermarkFrom) {
+        this.watermarkFrom = watermarkFrom;
+    }
+
+    public Date getWatermarkTo() {
+        return watermarkTo;
+    }
+
+    public void setWatermarkTo(Date watermarkTo) {
+        this.watermarkTo = watermarkTo;
     }
 
     public Date getCreateTime() {

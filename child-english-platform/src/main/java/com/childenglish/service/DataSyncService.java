@@ -12,6 +12,10 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.util.*;
+import java.util.concurrent.ConcurrentHashMap;
+import java.time.Instant;
+import java.time.LocalDateTime;
+import java.time.OffsetDateTime;
 
 /**
  * 数据同步服务（ETL）
@@ -32,6 +36,8 @@ public class DataSyncService {
 
     @Autowired
     private RedisService redisService;
+
+    private final Map<String, Set<String>> targetColumnsCache = new ConcurrentHashMap<>();
 
     // 同步状态常量
     public static final String SYNC_STATUS_PENDING = "PENDING";
@@ -61,8 +67,9 @@ public class DataSyncService {
             // 更新任务状态为执行中
             updateTaskStatus(taskId, SYNC_STATUS_RUNNING, null);
 
-            // 获取上次同步时间（从Redis或数据库获取）
+            // 获取上次同步水位（从Redis或数据库获取）
             Date lastSyncTime = getLastSyncTime(config.getSourceTable());
+            updateTaskWatermark(taskId, lastSyncTime, null);
             
             // 查询需要同步的数据
             String sql = buildIncrementalQuery(config, lastSyncTime);
@@ -73,11 +80,13 @@ public class DataSyncService {
             // 批量同步数据
             int batchSize = config.getBatchSize() != null ? config.getBatchSize() : 1000;
             long syncCount = 0;
+            Date watermarkTo = lastSyncTime;
             
             for (int i = 0; i < dataList.size(); i += batchSize) {
                 int endIndex = Math.min(i + batchSize, dataList.size());
                 List<Map<String, Object>> batch = dataList.subList(i, endIndex);
                 
+                watermarkTo = calcMaxWatermark(config, batch, watermarkTo);
                 syncBatch(config, batch, taskId);
                 syncCount += batch.size();
                 
@@ -87,8 +96,12 @@ public class DataSyncService {
             // 更新任务状态为成功
             updateTaskStatus(taskId, SYNC_STATUS_SUCCESS, syncCount);
             
-            // 更新最后同步时间
-            updateLastSyncTime(config.getSourceTable(), new Date());
+            updateTaskWatermark(taskId, lastSyncTime, watermarkTo);
+
+            // 更新最后同步水位（以源表最大变更时间为准，而不是NOW，避免漏数）
+            if (watermarkTo != null) {
+                updateLastSyncTime(config.getSourceTable(), watermarkTo);
+            }
 
             logger.info("增量同步完成: taskId={}, syncCount={}", taskId, syncCount);
             return taskId;
@@ -118,6 +131,8 @@ public class DataSyncService {
             // 更新任务状态为执行中
             updateTaskStatus(taskId, SYNC_STATUS_RUNNING, null);
 
+            updateTaskWatermark(taskId, null, null);
+
             // 查询所有数据
             String sql = buildFullQuery(config);
             List<Map<String, Object>> dataList = businessJdbcTemplate.queryForList(sql);
@@ -130,11 +145,12 @@ public class DataSyncService {
             // 批量同步数据
             int batchSize = config.getBatchSize() != null ? config.getBatchSize() : 1000;
             long syncCount = 0;
+            Date watermarkTo = null;
             
             for (int i = 0; i < dataList.size(); i += batchSize) {
                 int endIndex = Math.min(i + batchSize, dataList.size());
                 List<Map<String, Object>> batch = dataList.subList(i, endIndex);
-                
+                watermarkTo = calcMaxWatermark(config, batch, watermarkTo);
                 syncBatch(config, batch, taskId);
                 syncCount += batch.size();
                 
@@ -143,9 +159,12 @@ public class DataSyncService {
 
             // 更新任务状态为成功
             updateTaskStatus(taskId, SYNC_STATUS_SUCCESS, syncCount);
-            
-            // 更新最后同步时间
-            updateLastSyncTime(config.getSourceTable(), new Date());
+
+            updateTaskWatermark(taskId, null, watermarkTo);
+
+            if (watermarkTo != null) {
+                updateLastSyncTime(config.getSourceTable(), watermarkTo);
+            }
 
             logger.info("全量同步完成: taskId={}, syncCount={}", taskId, syncCount);
             return taskId;
@@ -172,12 +191,9 @@ public class DataSyncService {
                 insertOrUpdateTarget(config, row);
 
                 // 记录同步状态
+                Date sourceUpdateTime = getRowWatermark(config, row);
                 recordSyncStatus(config.getSourceTable(), sourceId, 
-                        config.getSyncType(), SYNC_STATUS_SYNCED, taskId);
-
-                // 更新业务表的同步标记
-                updateSourceSyncStatus(config.getSourceTable(), sourceId, 
-                        config.getSyncType(), SYNC_STATUS_SYNCED);
+                        config.getSyncType(), SYNC_STATUS_SYNCED, sourceUpdateTime, taskId);
 
             } catch (Exception e) {
                 logger.error("同步单条数据失败: sourceTable={}, sourceId={}", 
@@ -186,10 +202,9 @@ public class DataSyncService {
                 // 记录同步失败
                 Object id = row.get(getPrimaryKey(config.getSourceTable()));
                 String sourceId = id != null ? id.toString() : "";
+                Date sourceUpdateTime = getRowWatermark(config, row);
                 recordSyncStatus(config.getSourceTable(), sourceId, 
-                        config.getSyncType(), SYNC_STATUS_FAILED, taskId);
-                updateSourceSyncStatus(config.getSourceTable(), sourceId, 
-                        config.getSyncType(), SYNC_STATUS_FAILED);
+                        config.getSyncType(), SYNC_STATUS_FAILED, sourceUpdateTime, taskId);
             }
         }
     }
@@ -236,31 +251,70 @@ public class DataSyncService {
      * 插入或更新目标表
      */
     private void insertOrUpdateTarget(DataSyncConfig config, Map<String, Object> row) {
-        // 这里需要根据实际表结构动态生成INSERT或UPDATE语句
-        // 简化实现：使用INSERT ... ON DUPLICATE KEY UPDATE
-        // 实际使用时需要根据目标表结构调整
-        
+        Set<String> targetColumnsLower = getTargetColumnsLower(config.getTargetTable());
+
         StringBuilder sql = new StringBuilder("INSERT INTO ").append(config.getTargetTable()).append(" (");
         StringBuilder values = new StringBuilder(" VALUES (");
         StringBuilder update = new StringBuilder(" ON DUPLICATE KEY UPDATE ");
-        
+
         boolean first = true;
+        List<Object> params = new ArrayList<>();
+
         for (Map.Entry<String, Object> entry : row.entrySet()) {
+            if (entry.getKey() == null) {
+                continue;
+            }
+            String col = entry.getKey();
+            if (!targetColumnsLower.contains(col.toLowerCase(Locale.ROOT))) {
+                continue;
+            }
+
             if (!first) {
                 sql.append(", ");
                 values.append(", ");
                 update.append(", ");
             }
-            sql.append(entry.getKey());
+            sql.append(col);
             values.append("?");
-            update.append(entry.getKey()).append("=VALUES(").append(entry.getKey()).append(")");
+            update.append(col).append("=VALUES(").append(col).append(")");
+            params.add(entry.getValue());
             first = false;
         }
-        
+
+        if (params.isEmpty()) {
+            throw new IllegalStateException("目标表无可写入字段: " + config.getTargetTable());
+        }
+
         sql.append(")").append(values).append(")").append(update);
-        
-        List<Object> params = new ArrayList<>(row.values());
         statisticsJdbcTemplate.update(sql.toString(), params.toArray());
+    }
+
+    private Set<String> getTargetColumnsLower(String targetTable) {
+        return targetColumnsCache.computeIfAbsent(targetTable, t -> {
+            String schema;
+            String table;
+            if (t.contains(".")) {
+                String[] parts = t.split("\\.", 2);
+                schema = parts[0];
+                table = parts[1];
+            } else {
+                schema = statisticsJdbcTemplate.queryForObject("SELECT DATABASE()", String.class);
+                table = t;
+            }
+
+            List<Map<String, Object>> cols = statisticsJdbcTemplate.queryForList(
+                    "SELECT COLUMN_NAME FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = ? AND TABLE_NAME = ?",
+                    schema,
+                    table);
+            Set<String> lower = new HashSet<>();
+            for (Map<String, Object> m : cols) {
+                Object v = m.get("COLUMN_NAME");
+                if (v != null) {
+                    lower.add(v.toString().toLowerCase(Locale.ROOT));
+                }
+            }
+            return lower;
+        });
     }
 
     /**
@@ -278,11 +332,11 @@ public class DataSyncService {
                      "VALUES (?, ?, ?, ?, ?, NOW())";
         
         String taskName = config.getConfigName() + "_" + System.currentTimeMillis();
-        businessJdbcTemplate.update(sql, taskName, config.getSourceTable(), 
+        statisticsJdbcTemplate.update(sql, taskName, config.getSourceTable(), 
                 config.getTargetTable(), syncType, SYNC_STATUS_PENDING);
         
         // 获取插入的任务ID
-        Long taskId = businessJdbcTemplate.queryForObject(
+        Long taskId = statisticsJdbcTemplate.queryForObject(
                 "SELECT LAST_INSERT_ID()", Long.class);
         
         return taskId;
@@ -298,9 +352,9 @@ public class DataSyncService {
                      "update_time = NOW() WHERE task_id = ?";
         
         if (syncCount != null) {
-            businessJdbcTemplate.update(sql, status, syncCount, taskId);
+            statisticsJdbcTemplate.update(sql, status, syncCount, taskId);
         } else {
-            businessJdbcTemplate.update(sql.replace(", sync_count = ?", ""), status, taskId);
+            statisticsJdbcTemplate.update(sql.replace(", sync_count = ?", ""), status, taskId);
         }
     }
 
@@ -309,35 +363,86 @@ public class DataSyncService {
      */
     private void updateTaskError(Long taskId, String errorMessage) {
         String sql = "UPDATE data_sync_task SET error_message = ? WHERE task_id = ?";
-        businessJdbcTemplate.update(sql, errorMessage, taskId);
+        statisticsJdbcTemplate.update(sql, errorMessage, taskId);
     }
 
     /**
      * 记录同步状态
      */
     private void recordSyncStatus(String sourceTable, String sourceId, 
-                                 String syncType, String syncStatus, Long taskId) {
+                                 String syncType, String syncStatus, Date sourceUpdateTime, Long taskId) {
         String sql = "INSERT INTO data_sync_record " +
-                     "(source_table, source_id, sync_type, sync_status, sync_time, task_id, create_time) " +
-                     "VALUES (?, ?, ?, ?, NOW(), ?, NOW()) " +
-                     "ON DUPLICATE KEY UPDATE sync_status = ?, sync_time = NOW(), task_id = ?, update_time = NOW()";
+                     "(source_table, source_id, sync_type, sync_status, sync_time, source_update_time, task_id, create_time) " +
+                     "VALUES (?, ?, ?, ?, NOW(), ?, ?, NOW()) " +
+                     "ON DUPLICATE KEY UPDATE sync_status = ?, sync_time = NOW(), source_update_time = ?, task_id = ?, update_time = NOW()";
         
-        businessJdbcTemplate.update(sql, sourceTable, sourceId, syncType, syncStatus, taskId,
-                syncStatus, taskId);
+        statisticsJdbcTemplate.update(sql, sourceTable, sourceId, syncType, syncStatus, sourceUpdateTime, taskId,
+                syncStatus, sourceUpdateTime, taskId);
     }
 
-    /**
-     * 更新业务表的同步标记
-     */
-    private void updateSourceSyncStatus(String sourceTable, String sourceId, 
-                                       String syncType, String syncStatus) {
-        try {
-            String sql = String.format("UPDATE %s SET sync_status = ?, sync_type = ?, sync_time = NOW() WHERE %s = ?",
-                    sourceTable, getPrimaryKey(sourceTable));
-            businessJdbcTemplate.update(sql, syncStatus, syncType, sourceId);
-        } catch (Exception e) {
-            logger.warn("更新业务表同步状态失败: sourceTable={}, sourceId={}", sourceTable, sourceId, e);
+    private void updateTaskWatermark(Long taskId, Date watermarkFrom, Date watermarkTo) {
+        String sql = "UPDATE data_sync_task SET watermark_from = ?, watermark_to = ?, update_time = NOW() WHERE task_id = ?";
+        statisticsJdbcTemplate.update(sql, watermarkFrom, watermarkTo, taskId);
+    }
+
+    private Date getRowWatermark(DataSyncConfig config, Map<String, Object> row) {
+        if (config.getSyncField() == null || config.getSyncField().isEmpty()) {
+            return null;
         }
+        Object v = row.get(config.getSyncField());
+        if (v == null) {
+            return null;
+        }
+        if (v instanceof Date) {
+            return (Date) v;
+        }
+        if (v instanceof java.sql.Timestamp) {
+            return new Date(((java.sql.Timestamp) v).getTime());
+        }
+        if (v instanceof java.sql.Date) {
+            return new Date(((java.sql.Date) v).getTime());
+        }
+        if (v instanceof LocalDateTime) {
+            return new Date(java.sql.Timestamp.valueOf((LocalDateTime) v).getTime());
+        }
+        if (v instanceof OffsetDateTime) {
+            return Date.from(((OffsetDateTime) v).toInstant());
+        }
+        if (v instanceof Instant) {
+            return Date.from((Instant) v);
+        }
+        if (v instanceof Long) {
+            return new Date((Long) v);
+        }
+        if (v instanceof String) {
+            String s = ((String) v).trim();
+            if (s.isEmpty()) {
+                return null;
+            }
+            try {
+                return new Date(java.sql.Timestamp.valueOf(s).getTime());
+            } catch (Exception ignore) {
+            }
+            try {
+                return Date.from(Instant.parse(s));
+            } catch (Exception ignore) {
+            }
+        }
+        return null;
+    }
+
+    private Date calcMaxWatermark(DataSyncConfig config, List<Map<String, Object>> batch, Date currentMax) {
+        Date max = currentMax;
+        for (Map<String, Object> row : batch) {
+            Date wm = getRowWatermark(config, row);
+            if (wm == null) {
+                continue;
+            }
+            if (max == null || wm.after(max)) {
+                max = wm;
+            }
+        }
+        return max;
     }
 
     /**
@@ -368,9 +473,9 @@ public class DataSyncService {
         
         // 从数据库获取最后一次成功同步的时间
         try {
-            String sql = "SELECT MAX(end_time) FROM data_sync_task " +
+            String sql = "SELECT MAX(watermark_to) FROM data_sync_task " +
                          "WHERE source_table = ? AND sync_status = 'SUCCESS'";
-            Date lastTime = businessJdbcTemplate.queryForObject(sql, Date.class, sourceTable);
+            Date lastTime = statisticsJdbcTemplate.queryForObject(sql, Date.class, sourceTable);
             return lastTime;
         } catch (Exception e) {
             logger.warn("获取上次同步时间失败: sourceTable={}", sourceTable, e);
@@ -396,7 +501,7 @@ public class DataSyncService {
         String sql = "SELECT * FROM data_sync_record WHERE source_table = ? AND source_id = ?";
         
         try {
-            return businessJdbcTemplate.queryForObject(sql, (rs, rowNum) -> {
+            return statisticsJdbcTemplate.queryForObject(sql, (rs, rowNum) -> {
                 DataSyncRecord record = new DataSyncRecord();
                 record.setRecordId(rs.getLong("record_id"));
                 record.setSourceTable(rs.getString("source_table"));
@@ -404,6 +509,10 @@ public class DataSyncService {
                 record.setSyncType(rs.getString("sync_type"));
                 record.setSyncStatus(rs.getString("sync_status"));
                 record.setSyncTime(rs.getTimestamp("sync_time"));
+                try {
+                    record.setSourceUpdateTime(rs.getTimestamp("source_update_time"));
+                } catch (Exception ignore) {
+                }
                 record.setTaskId(rs.getLong("task_id"));
                 record.setErrorMessage(rs.getString("error_message"));
                 return record;
@@ -418,8 +527,28 @@ public class DataSyncService {
      * 查询待同步数据数量
      */
     public Long getPendingSyncCount(String sourceTable) {
-        String sql = "SELECT COUNT(*) FROM " + sourceTable + " WHERE sync_status = 'PENDING' OR sync_status IS NULL";
-        return businessJdbcTemplate.queryForObject(sql, Long.class);
+        // 不依赖业务表的sync_status字段：基于同步水位 + sync_field 计算
+        Date lastSyncTime = getLastSyncTime(sourceTable);
+        String syncField = null;
+        try {
+            syncField = statisticsJdbcTemplate.queryForObject(
+                    "SELECT sync_field FROM data_sync_config WHERE source_table = ?",
+                    String.class,
+                    sourceTable);
+        } catch (Exception ignore) {
+        }
+
+        if (syncField == null || syncField.isEmpty()) {
+            syncField = "update_time";
+        }
+
+        if (lastSyncTime == null) {
+            String sql = "SELECT COUNT(*) FROM " + sourceTable;
+            return businessJdbcTemplate.queryForObject(sql, Long.class);
+        }
+
+        String sql = "SELECT COUNT(*) FROM " + sourceTable + " WHERE " + syncField + " > ?";
+        return businessJdbcTemplate.queryForObject(sql, Long.class, new java.sql.Timestamp(lastSyncTime.getTime()));
     }
 }
 
