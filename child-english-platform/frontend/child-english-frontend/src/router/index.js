@@ -14,6 +14,7 @@ import ModuleStarDetail from '@/views/parent/ModuleStarDetail.vue';
 import StudyPlan from '@/views/parent/StudyPlan.vue';
 import ContactTeacher from '@/views/parent/ContactTeacher.vue';
 import HelpCenter from '@/views/parent/HelpCenter.vue';
+import Vip from '@/views/parent/Vip.vue';
 import { showAlert } from '@/services/dialogService';
 // 儿童功能页面
 import ListeningLearning from '@/views/child/ListeningLearning.vue';
@@ -106,6 +107,12 @@ const routes = [
     path: '/parent/help',
     name: 'HelpCenter',
     component: HelpCenter,
+    meta: { requiresAuth: true, role: 'parent' }
+  },
+  {
+    path: '/parent/vip',
+    name: 'Vip',
+    component: Vip,
     meta: { requiresAuth: true, role: 'parent' }
   },
   // 儿童功能路由

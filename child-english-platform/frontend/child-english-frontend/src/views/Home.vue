@@ -6,9 +6,9 @@
         <h1>🎓 少儿英语辅助学习平台</h1>
         <div class="user-section">
           <div v-if="user" class="user-info">
-            <span class="welcome">欢迎，{{ user.nickname || user.username }} ({{ getRoleName(user.role) }})</span>
+            <span class="welcome">欢迎，{{ user.nickname || user.username }} ({{ getRoleName(user.role) }}) <span v-if="user.role === 'parent' && user.isVip" class="vip-badge">VIP</span><span v-if="user.role === 'child' && user.isVipChild" class="vip-child-badge">VIP</span></span>
             <!-- 添加组件测试按钮 -->
-            <button @click="showComponentTest = true" class="test-btn">
+            <button v-if="user.role === 'admin'" @click="showComponentTest = true" class="test-btn">
               🔧 组件测试
             </button>
             <button @click="logout" class="logout-btn">退出</button>
@@ -174,6 +174,13 @@
               <p>查看常见问题与使用指南</p>
               <div class="action-btn">查看帮助</div>
             </div>
+
+            <div class="feature-card" @click="openVip">
+              <div class="feature-icon">👑</div>
+              <h3>VIP</h3>
+              <p>查看VIP套餐与专属权益</p>
+              <div class="action-btn">查看权益</div>
+            </div>
           </div>
         </div>
 
@@ -290,7 +297,7 @@
 
       <!-- 组件测试面板 -->
       <ComponentTest
-        v-if="showComponentTest"
+        v-if="showComponentTest && user && user.role === 'admin'"
         @close="showComponentTest = false"
       />
 
@@ -600,6 +607,34 @@ export default {
     this.cleanupOnlineUser();
   },
   methods: {
+    applyVipFlag(user) {
+      if (!user) return user;
+      const next = { ...user };
+
+      if (next.role === 'parent') {
+        const key = 'vip_parents';
+        let vipList = [];
+        try {
+          vipList = JSON.parse(localStorage.getItem(key) || '[]');
+        } catch (e) {
+          vipList = [];
+        }
+        next.isVip = !!(next.username && vipList.includes(next.username));
+      }
+
+      if (next.role === 'child') {
+        const key = 'vip_children';
+        let list = [];
+        try {
+          list = JSON.parse(localStorage.getItem(key) || '[]');
+        } catch (e) {
+          list = [];
+        }
+        next.isVipChild = !!(next.username && list.includes(next.username));
+      }
+
+      return next;
+    },
     async loadAppInfo() {
       try {
         const response = await childEnglishApi.getAppInfo();
@@ -633,7 +668,12 @@ export default {
           // 不清除用户信息，但提示用户可能需要切换账号
         }
         
-        this.user = userData;
+        this.user = this.applyVipFlag(userData);
+        try {
+          userService.setUser(this.user);
+        } catch (e) {
+          // ignore
+        }
         console.log('当前用户角色:', userData.role);
 
         // 登录后获取用户权限
@@ -823,7 +863,12 @@ export default {
 
     async handleLoginSuccess(user) {
       console.log('登录成功，用户信息:', user);
-      this.user = user;
+      this.user = this.applyVipFlag(user);
+      try {
+        userService.setUser(this.user);
+      } catch (e) {
+        // ignore
+      }
       this.showLogin = false;
 
       // 重新加载应用信息和用户权限
@@ -839,7 +884,12 @@ export default {
     // 处理注册成功
     async handleRegisterSuccess(user) {
       console.log('注册成功，用户信息:', user);
-      this.user = user;
+      this.user = this.applyVipFlag(user);
+      try {
+        userService.setUser(this.user);
+      } catch (e) {
+        // ignore
+      }
       this.showRegister = false;
 
       // 重新加载应用信息和用户权限
@@ -992,6 +1042,10 @@ export default {
       this.$router.push('/parent/help');
     },
 
+    openVip() {
+      this.$router.push('/parent/vip');
+    },
+
     // 老师功能
     manageStudents() {
       this.$router.push('/teacher/students');
@@ -1092,6 +1146,29 @@ export default {
 .welcome {
   color: #2c3e50;
   font-weight: bold;
+}
+
+.vip-badge {
+  display: inline-block;
+  margin-left: 8px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 900;
+  color: #fff;
+  background: linear-gradient(135deg, #f6b93b, #e58e26);
+}
+
+.vip-child-badge {
+  display: inline-block;
+  margin-left: 8px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 900;
+  color: #6c5ce7;
+  background: rgba(108, 92, 231, 0.12);
+  border: 1px solid rgba(108, 92, 231, 0.25);
 }
 
 /* 认证按钮样式 */

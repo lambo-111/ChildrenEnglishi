@@ -55,7 +55,7 @@
                 </thead>
                 <tbody>
                   <tr v-for="user in getUsersByRole(roleGroup.key)" :key="user.id">
-                    <td>{{ user.username }}</td>
+                    <td>{{ user.username }}<span v-if="roleGroup.key === 'parent' && isVipParent(user)" class="vip-badge">VIP</span></td>
                     <td>{{ user.nickname || '-' }}</td>
                     <td>{{ user.email || '-' }}</td>
                     <td>{{ user.phone || '-' }}</td>
@@ -1531,6 +1531,18 @@ export default {
     }
   },
   methods: {
+    isVipParent(user) {
+      if (!user) return false;
+      if (user.isVip === true) return true;
+      const key = 'vip_parents';
+      let vipList = [];
+      try {
+        vipList = JSON.parse(localStorage.getItem(key) || '[]');
+      } catch (e) {
+        vipList = [];
+      }
+      return !!(user.username && vipList.includes(user.username));
+    },
     async loadFeedbackMessages() {
       try {
         const response = await childEnglishApi.getAdminFeedbackMessages();
@@ -3024,10 +3036,19 @@ export default {
 .debug-info {
   background: #f8f9fa;
   border: 1px solid #dee2e6;
-  border-radius: 5px;
-  padding: 10px;
-  margin-bottom: 15px;
+  border-radius: 8px;
+  padding: 15px;
+}
+
+.vip-badge {
+  display: inline-block;
+  margin-left: 8px;
+  padding: 2px 8px;
+  border-radius: 999px;
   font-size: 12px;
+  font-weight: 900;
+  color: #fff;
+  background: linear-gradient(135deg, #f6b93b, #e58e26);
 }
 
 .debug-info h4 {

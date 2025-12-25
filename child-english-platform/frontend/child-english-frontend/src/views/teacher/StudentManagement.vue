@@ -107,7 +107,7 @@
             </thead>
             <tbody>
               <tr v-for="student in filteredStudents" :key="student.id">
-                <td>{{ student.username }}</td>
+                <td>{{ student.username }}<span v-if="isVipChild(student)" class="vip-child-badge">VIP</span></td>
                 <td>{{ student.nickname || '-' }}</td>
                 <td>{{ student.className || '未分班' }}</td>
                 <td>{{ student.age ? student.age + '岁' : '-' }}</td>
@@ -220,7 +220,7 @@
               <div class="detail-grid">
                 <div class="detail-item">
                   <label>用户名：</label>
-                  <span>{{ studentDetail.username || '-' }}</span>
+                  <span>{{ studentDetail.username || '-' }}<span v-if="isVipChild(studentDetail)" class="vip-child-badge">VIP</span></span>
                 </div>
                 <div class="detail-item">
                   <label>昵称：</label>
@@ -265,7 +265,7 @@
                     </div>
                     <div class="parent-item">
                       <label>用户名：</label>
-                      <span>{{ parent.username || '-' }}</span>
+                      <span>{{ parent.username || '-' }}<span v-if="isVipParent(parent)" class="vip-badge">VIP</span></span>
                     </div>
                     <div class="parent-item">
                       <label>昵称：</label>
@@ -483,6 +483,30 @@ export default {
     }
   },
   methods: {
+    isVipParent(parent) {
+      if (!parent) return false;
+      if (parent.isVip === true) return true;
+      const key = 'vip_parents';
+      let vipList = [];
+      try {
+        vipList = JSON.parse(localStorage.getItem(key) || '[]');
+      } catch (e) {
+        vipList = [];
+      }
+      return !!(parent.username && vipList.includes(parent.username));
+    },
+
+    isVipChild(student) {
+      if (!student) return false;
+      const key = 'vip_children';
+      let list = [];
+      try {
+        list = JSON.parse(localStorage.getItem(key) || '[]');
+      } catch (e) {
+        list = [];
+      }
+      return !!(student.username && list.includes(student.username));
+    },
     async loadClasses() {
       this.loading = true;
       try {
@@ -1350,6 +1374,29 @@ th {
   margin: 0;
   color: #2c3e50;
   font-size: 20px;
+}
+
+.vip-badge {
+  display: inline-block;
+  margin-left: 8px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 900;
+  color: #fff;
+  background: linear-gradient(135deg, #f6b93b, #e58e26);
+}
+
+.vip-child-badge {
+  display: inline-block;
+  margin-left: 8px;
+  padding: 1px 6px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 900;
+  color: #6c5ce7;
+  background: rgba(108, 92, 231, 0.12);
+  border: 1px solid rgba(108, 92, 231, 0.25);
 }
 
 .close-btn {

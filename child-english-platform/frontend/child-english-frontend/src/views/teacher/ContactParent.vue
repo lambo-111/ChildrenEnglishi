@@ -41,8 +41,9 @@
                 <div class="parent-name">
                   <span v-if="parent.isRelated" class="related-badge">*</span>
                   {{ parent.name }}
+                  <span v-if="isVipParent(parent)" class="vip-badge">VIP</span>
                 </div>
-                <div class="parent-child">{{ parent.childName }}</div>
+                <div class="parent-child">{{ parent.childName }}<span v-if="isVipParent(parent)" class="vip-child-badge">VIP</span></div>
                 <div class="parent-last-message">{{ parent.lastMessage }}</div>
               </div>
               <div class="parent-time">{{ parent.lastTime }}</div>
@@ -68,12 +69,12 @@
                   <span v-if="selectedParent.isOnline" class="online-dot"></span>
                 </div>
                 <div class="chat-info">
-                  <div class="chat-name">{{ selectedParent.name }}</div>
+                  <div class="chat-name">{{ selectedParent.name }}<span v-if="isVipParent(selectedParent)" class="vip-badge">VIP</span></div>
                   <div class="chat-status">
                     <span v-if="selectedParent.isOnline" class="status-online">在线</span>
                     <span v-else class="status-offline">离线</span>
                   </div>
-                  <div class="chat-child">孩子：{{ selectedParent.childName }}</div>
+                  <div class="chat-child">孩子：{{ selectedParent.childName }}<span v-if="isVipParent(selectedParent)" class="vip-child-badge">VIP</span></div>
                 </div>
               </div>
               <div class="chat-actions">
@@ -527,6 +528,7 @@ export default {
           relatedParents = response.data.conversations.map(conv => ({
             id: conv.id,
             name: conv.name,
+            username: conv.username,
             childName: this.getChildName(conv), // 需要从用户信息中获取
             avatar: conv.avatar || `https://via.placeholder.com/50/667eea/FFFFFF?text=${conv.name ? conv.name.substring(0, 1) : 'U'}`,
             lastMessage: conv.lastMessage || '',
@@ -1170,6 +1172,7 @@ export default {
           saved.push({
             id: parent.id,
             name: parent.name,
+            username: parent.username,
             childName: parent.childName || '孩子',
             phone: parent.phone || '',
             email: parent.email || '',
@@ -1201,6 +1204,7 @@ export default {
       const parentObj = {
         id: parent.id,
         name: parent.name,
+        username: parent.username,
         childName: this.extractChildNameFromRemark(parent.remark) || '孩子',
         phone: parent.phone || '',
         email: parent.email || '',
@@ -1456,6 +1460,19 @@ export default {
 
     goBack() {
       this.$router.push('/');
+    },
+
+    isVipParent(parent) {
+      if (!parent) return false;
+      if (parent.isVip === true) return true;
+      const key = 'vip_parents';
+      let vipList = [];
+      try {
+        vipList = JSON.parse(localStorage.getItem(key) || '[]');
+      } catch (e) {
+        vipList = [];
+      }
+      return !!(parent.username && vipList.includes(parent.username));
     }
   }
 };
@@ -1698,6 +1715,29 @@ export default {
   font-weight: bold;
   font-size: 16px;
   margin-right: 4px;
+}
+
+.vip-badge {
+  display: inline-block;
+  margin-left: 8px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 900;
+  color: #fff;
+  background: linear-gradient(135deg, #f6b93b, #e58e26);
+}
+
+.vip-child-badge {
+  display: inline-block;
+  margin-left: 8px;
+  padding: 1px 6px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 900;
+  color: #6c5ce7;
+  background: rgba(108, 92, 231, 0.12);
+  border: 1px solid rgba(108, 92, 231, 0.25);
 }
 
 .chat-container {
