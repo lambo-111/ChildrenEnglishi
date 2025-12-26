@@ -5,6 +5,9 @@ COPY package.json package-lock.json* ./
 RUN npm ci
 
 COPY . .
+ 
+ARG VITE_DATA_ENCRYPTION_KEY
+ENV VITE_DATA_ENCRYPTION_KEY=$VITE_DATA_ENCRYPTION_KEY
 RUN npm run build
 
 FROM nginx:1.27-alpine

@@ -23,6 +23,8 @@ import GameLearning from '@/views/child/GameLearning.vue';
 import StudyPlanLearning from '@/views/child/StudyPlanLearning.vue';
 import PersonalStatistics from '@/views/child/PersonalStatistics.vue';
 import Achievements from '@/views/child/Achievements.vue';
+import NotFound from '@/views/NotFound.vue';
+import { userService } from '@/services/userService';
 
 const routes = [
   {
@@ -151,6 +153,15 @@ const routes = [
     name: 'Achievements',
     component: Achievements,
     meta: { requiresAuth: true, role: 'child' }
+  },
+  {
+    path: '/404',
+    name: 'NotFound',
+    component: NotFound
+  },
+  {
+    path: '/:pathMatch(.*)*',
+    redirect: '/404'
   }
 ];
 
@@ -186,6 +197,14 @@ router.beforeEach((to, from, next) => {
       // 检查角色权限
       if (to.meta.role && user.role !== to.meta.role) {
         console.warn(`权限检查失败: 用户角色=${user.role}, 需要角色=${to.meta.role}`);
+        showAlert({ title: '提示', message: '您没有权限访问此页面', variant: 'warning' });
+        next('/');
+        return;
+      }
+
+      // 检查权限码（按钮级/路由级复用同一套权限码，与后端 sys_role_permission 对齐）
+      if (to.meta.permission && !userService.hasPermission(to.meta.permission)) {
+        console.warn(`权限码检查失败: permission=${to.meta.permission}`);
         showAlert({ title: '提示', message: '您没有权限访问此页面', variant: 'warning' });
         next('/');
         return;

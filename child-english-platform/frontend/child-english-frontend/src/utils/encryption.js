@@ -6,7 +6,7 @@
 import CryptoJS from 'crypto-js';
 
 // 密钥（与后端保持一致，生产环境应通过环境变量配置）
-const SECRET_KEY = 'ChildEnglishPlatform2024SecretKey!@#$%^&*()';
+const SECRET_KEY = import.meta.env.VITE_DATA_ENCRYPTION_KEY || '';
 
 /**
  * 生成AES密钥（从字符串密钥派生，使用SHA-256）
@@ -27,16 +27,22 @@ export function encrypt(data) {
   }
 
   try {
+    if (!SECRET_KEY) {
+      return data;
+    }
+
     const key = getKey();
-    
-    // 使用AES-ECB模式加密（与后端保持一致）
+
+    const iv = CryptoJS.lib.WordArray.random(16);
     const encrypted = CryptoJS.AES.encrypt(data, key, {
-      mode: CryptoJS.mode.ECB,
+      iv,
+      mode: CryptoJS.mode.CBC,
       padding: CryptoJS.pad.Pkcs7
     });
-    
-    // 获取纯密文并转换为Base64字符串（与后端格式一致）
-    return encrypted.ciphertext.toString(CryptoJS.enc.Base64);
+
+    const ivBase64 = CryptoJS.enc.Base64.stringify(iv);
+    const cipherBase64 = encrypted.ciphertext.toString(CryptoJS.enc.Base64);
+    return `cbc:${ivBase64}:${cipherBase64}`;
   } catch (error) {
     console.error('加密失败:', error);
     throw new Error('数据加密失败: ' + error.message);
@@ -54,20 +60,43 @@ export function decrypt(encryptedData) {
   }
 
   try {
+    if (!SECRET_KEY) {
+      return encryptedData;
+    }
+
     const key = getKey();
-    
-    // 将Base64字符串转换为CipherParams对象
+
+    if (encryptedData.startsWith('cbc:')) {
+      const payload = encryptedData.substring('cbc:'.length);
+      const idx = payload.indexOf(':');
+      if (idx <= 0 || idx >= payload.length - 1) {
+        throw new Error('Invalid CBC ciphertext format');
+      }
+      const ivBase64 = payload.substring(0, idx);
+      const cipherBase64 = payload.substring(idx + 1);
+
+      const iv = CryptoJS.enc.Base64.parse(ivBase64);
+      const cipherParams = CryptoJS.lib.CipherParams.create({
+        ciphertext: CryptoJS.enc.Base64.parse(cipherBase64)
+      });
+
+      const decrypted = CryptoJS.AES.decrypt(cipherParams, key, {
+        iv,
+        mode: CryptoJS.mode.CBC,
+        padding: CryptoJS.pad.Pkcs7
+      });
+
+      return decrypted.toString(CryptoJS.enc.Utf8);
+    }
+
+    // 兼容旧版 AES-ECB 密文
     const cipherParams = CryptoJS.lib.CipherParams.create({
       ciphertext: CryptoJS.enc.Base64.parse(encryptedData)
     });
-    
-    // 使用AES-ECB模式解密
     const decrypted = CryptoJS.AES.decrypt(cipherParams, key, {
       mode: CryptoJS.mode.ECB,
       padding: CryptoJS.pad.Pkcs7
     });
-    
-    // 转换为UTF-8字符串
     return decrypted.toString(CryptoJS.enc.Utf8);
   } catch (error) {
     console.error('解密失败:', error);

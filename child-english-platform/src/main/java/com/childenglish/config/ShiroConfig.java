@@ -79,40 +79,40 @@ public class ShiroConfig {
         /* ===== 匿名放行 ===== */
         filterMap.put("/", "anon");
         filterMap.put("/login", "anon");
-        filterMap.put("/logout", "anon"); // 登出接口，允许匿名访问
-        filterMap.put("/user/info", "anon");
-        filterMap.put("/user/permissions", "anon");
+        filterMap.put("/logout", "cors,restAuthc");
+        filterMap.put("/user/info", "cors,restAuthc");
+        filterMap.put("/user/permissions", "cors,restAuthc");
         filterMap.put("/unauthorized", "anon");
         filterMap.put("/error", "anon");
-        filterMap.put("/admin/feedback/**", "cors,restAuthc"); // 留言管理接口，使用REST认证
-        filterMap.put("/admin/**", "anon");
+        filterMap.put("/admin/**", "cors,restAuthc");
         filterMap.put("/health", "anon");
         filterMap.put("/test", "anon");
-        filterMap.put("/cluster/**", "anon");
+        filterMap.put("/cluster/**", "cors,restAuthc");
         filterMap.put("/api/check-username", "anon"); // 用户名检查
         filterMap.put("/api/register", "anon");
         filterMap.put("/api/register-child", "anon"); // 儿童注册
         filterMap.put("/api/validate-password", "anon"); // 密码验证
         filterMap.put("/api/validate-email", "anon"); // 邮箱验证
         filterMap.put("/api/validate-phone", "anon"); // 手机号验证
-        filterMap.put("/api/classes", "cors,anon"); // 添加CORS支持
-        filterMap.put("/api/classes/**", "cors,anon"); // 班级相关接口（包括创建、更新、删除），添加CORS支持
-        filterMap.put("/api/students", "cors,anon"); // 学生列表接口，添加CORS支持
-        filterMap.put("/api/students/**", "cors,anon"); // 学生相关接口（包括详情接口），添加CORS支持
-        filterMap.put("/api/students/debug", "anon"); // 学生调试接口
+        filterMap.put("/api/classes", "cors,restAuthc");
+        filterMap.put("/api/classes/**", "cors,restAuthc");
+        filterMap.put("/api/students", "cors,restAuthc");
+        filterMap.put("/api/students/**", "cors,restAuthc");
+        filterMap.put("/api/students/debug", "cors,restAuthc");
         filterMap.put("/api/captcha", "anon"); // 验证码获取端点
         filterMap.put("/api/csrf-token", "anon"); // CSRF Token获取端点
         filterMap.put("/csrf-token", "anon"); // CSRF Token获取端点（备选）
-        filterMap.put("/api/encryption/**", "anon"); // 数据加密演示端点
+        filterMap.put("/api/encryption/**", "cors,restAuthc");
         filterMap.put("/api/forgot-password/**", "anon"); // 找回密码端点
-        filterMap.put("/file/**", "cors,anon"); // 文件上传下载API，允许匿名访问，需要CORS支持
-        filterMap.put("/api/guidance/**", "anon"); // 指导相关接口（暂时允许匿名，实际项目中应改为authc）
-        filterMap.put("/learning/leaderboard", "cors,anon"); // 排行榜接口，允许匿名访问（需要CORS支持）
-        filterMap.put("/learning/game/levels", "cors,anon"); // 游戏关卡接口，允许匿名访问（需要CORS支持）
-        filterMap.put("/carousel/**", "cors,anon"); // 轮播图接口，允许匿名访问（需要CORS支持）
-        filterMap.put("/audio-library/**", "cors,anon"); // 音频库接口，允许匿名访问（需要CORS支持）
+        filterMap.put("/file/health", "anon");
+        filterMap.put("/file/**", "cors,restAuthc");
+        filterMap.put("/api/guidance/**", "cors,restAuthc");
+        filterMap.put("/learning/leaderboard", "cors,restAuthc");
+        filterMap.put("/learning/game/levels", "cors,restAuthc");
+        filterMap.put("/carousel/**", "cors,restAuthc");
+        filterMap.put("/audio-library/**", "cors,restAuthc");
         filterMap.put("/api/message/**", "cors,restAuthc"); // 消息接口，需要认证（使用REST过滤器）
-        filterMap.put("/api/chat/**", "cors,anon"); // AI聊天接口，允许匿名访问
+        filterMap.put("/api/chat/**", "cors,restAuthc");
         filterMap.put("/api/sync/**", "cors,restAuthc"); // 内网运维方案收敛
         filterMap.put("/ws/**", "anon"); // WebSocket端点，允许匿名（在握手时验证）
 

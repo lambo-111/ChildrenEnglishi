@@ -818,6 +818,11 @@ export default {
         if (response.code === 200) {
           this.userPermissions = response.data.permissions || [];
           console.log('用户权限列表:', this.userPermissions);
+          try {
+            userService.setPermissions(this.userPermissions);
+          } catch (e) {
+            // ignore
+          }
         } else {
           console.error('获取用户权限失败:', response.message);
           // 使用默认权限作为后备
@@ -854,6 +859,11 @@ export default {
 
       this.userPermissions = defaultPermissions[this.user.role] || [];
       console.log('使用默认权限:', this.userPermissions);
+      try {
+        userService.setPermissions(this.userPermissions);
+      } catch (e) {
+        // ignore
+      }
     },
 
     // 检查用户是否有特定权限

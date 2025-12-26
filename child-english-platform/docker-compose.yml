@@ -63,6 +63,7 @@ services:
       WHISPER_SERVICE_URL: http://whisper:5000
       STORAGE_TYPE: local
       JASYPT_ENCRYPTOR_PASSWORD: ${JASYPT_ENCRYPTOR_PASSWORD:-defaultEncryptKey}
+      DATA_ENCRYPTION_KEY: ${DATA_ENCRYPTION_KEY:-}
       TZ: Asia/Shanghai
     ports:
       - "8080:8080"
@@ -81,6 +82,8 @@ services:
     build:
       context: ./frontend/child-english-frontend
       dockerfile: Dockerfile
+      args:
+        VITE_DATA_ENCRYPTION_KEY: ${VITE_DATA_ENCRYPTION_KEY:-}
     ports:
       - "8088:80"
     depends_on:

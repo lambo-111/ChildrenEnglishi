@@ -49,6 +49,9 @@ public class MessageService {
     @Autowired
     private OnlineUserService onlineUserService;
 
+    @Autowired
+    private MessageSearchService messageSearchService;
+
     /**
      * 发送消息
      */
@@ -107,6 +110,13 @@ public class MessageService {
             // 插入消息到数据库
             int insertResult = messageMapper.insert(message);
             logger.debug("数据库插入结果: insertResult={}, messageId={}", insertResult, message.getId());
+
+            // Best-effort: index to Elasticsearch (failure should not block normal flow)
+            try {
+                messageSearchService.indexMessage(message);
+            } catch (Exception e) {
+                logger.warn("Index message to ES failed (ignored): messageId={}, error={}", message.getId(), e.getMessage());
+            }
             
             // 验证消息是否真的保存到数据库
             if (message.getId() != null && message.getId() > 0) {

@@ -24,22 +24,9 @@ public class CSRFFilter implements Filter {
     private static final String[] EXCLUDED_PATHS = {
         "/health",
         "/login",
-        // "/api/register", // 已移除，用于测试CSRF防护
-        "/api/check-username",
-        "/api/validate-password",
-        "/api/validate-email",
-        "/api/validate-phone",
-        "/api/classes",
         "/api/captcha", // 验证码获取端点，GET请求不需要验证
         "/api/csrf-token", // CSRF Token获取端点，不需要验证
         "/csrf-token", // CSRF Token获取端点（备选），不需要验证
-        "/api/encryption/info", // 加密信息查询，GET请求不需要验证
-        "/api/sync/",
-        "/file/", // 所有文件相关API都不需要CSRF验证（包括上传、下载、列表等）
-        "/api/guidance/upload-audio", // 指导语音上传，文件上传不需要CSRF验证
-        "/api/guidance/upload-courseware", // 指导课件上传，文件上传不需要CSRF验证
-        "/carousel/", // 轮播图接口，文件上传不需要CSRF验证
-        "/audio-library/", // 音频库接口，文件上传不需要CSRF验证（需要CORS支持）
         "/ws/" // WebSocket/SockJS端点，不需要CSRF验证
     };
 

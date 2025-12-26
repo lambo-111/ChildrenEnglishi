@@ -9,6 +9,7 @@ import org.slf4j.LoggerFactory;
 import javax.crypto.Cipher;
 import javax.crypto.KeyGenerator;
 import javax.crypto.SecretKey;
+import javax.crypto.spec.IvParameterSpec;
 import javax.crypto.spec.SecretKeySpec;
 import java.nio.charset.StandardCharsets;
 import java.security.SecureRandom;
@@ -22,7 +23,10 @@ public class DataEncryptionUtils {
 
     private static final Logger logger = LoggerFactory.getLogger(DataEncryptionUtils.class);
     private static final String ALGORITHM = "AES";
-    private static final String TRANSFORMATION = "AES/ECB/PKCS5Padding";
+    private static final String LEGACY_TRANSFORMATION = "AES/ECB/PKCS5Padding";
+    private static final String TRANSFORMATION = "AES/CBC/PKCS5Padding";
+    private static final String CIPHERTEXT_PREFIX_CBC = "cbc:";
+    private static final int CBC_IV_LENGTH_BYTES = 16;
     
     // 从环境变量或配置获取密钥，默认使用固定密钥（生产环境应使用环境变量）
     private static final String DEFAULT_SECRET_KEY = System.getenv("DATA_ENCRYPTION_KEY") != null 
@@ -39,9 +43,13 @@ public class DataEncryptionUtils {
         try {
             SecretKeySpec secretKey = getSecretKey();
             Cipher cipher = Cipher.getInstance(TRANSFORMATION);
-            cipher.init(Cipher.ENCRYPT_MODE, secretKey);
+            byte[] iv = new byte[CBC_IV_LENGTH_BYTES];
+            new SecureRandom().nextBytes(iv);
+            cipher.init(Cipher.ENCRYPT_MODE, secretKey, new IvParameterSpec(iv));
             byte[] encryptedBytes = cipher.doFinal(data.getBytes(StandardCharsets.UTF_8));
-            return Base64.getEncoder().encodeToString(encryptedBytes);
+            String ivBase64 = Base64.getEncoder().encodeToString(iv);
+            String cipherBase64 = Base64.getEncoder().encodeToString(encryptedBytes);
+            return CIPHERTEXT_PREFIX_CBC + ivBase64 + ":" + cipherBase64;
         } catch (Exception e) {
             logger.error("数据加密失败", e);
             throw new RuntimeException("数据加密失败", e);
@@ -57,9 +65,27 @@ public class DataEncryptionUtils {
         }
         try {
             SecretKeySpec secretKey = getSecretKey();
-            Cipher cipher = Cipher.getInstance(TRANSFORMATION);
-            cipher.init(Cipher.DECRYPT_MODE, secretKey);
-            byte[] decryptedBytes = cipher.doFinal(Base64.getDecoder().decode(encryptedData));
+            if (encryptedData.startsWith(CIPHERTEXT_PREFIX_CBC)) {
+                String payload = encryptedData.substring(CIPHERTEXT_PREFIX_CBC.length());
+                int splitIndex = payload.indexOf(':');
+                if (splitIndex <= 0 || splitIndex >= payload.length() - 1) {
+                    throw new IllegalArgumentException("Invalid CBC ciphertext format");
+                }
+                String ivBase64 = payload.substring(0, splitIndex);
+                String cipherBase64 = payload.substring(splitIndex + 1);
+                byte[] iv = Base64.getDecoder().decode(ivBase64);
+                byte[] ciphertextBytes = Base64.getDecoder().decode(cipherBase64);
+
+                Cipher cipher = Cipher.getInstance(TRANSFORMATION);
+                cipher.init(Cipher.DECRYPT_MODE, secretKey, new IvParameterSpec(iv));
+                byte[] decryptedBytes = cipher.doFinal(ciphertextBytes);
+                return new String(decryptedBytes, StandardCharsets.UTF_8);
+            }
+
+            // 兼容旧版 AES-ECB 密文（历史数据/旧前端）
+            Cipher legacyCipher = Cipher.getInstance(LEGACY_TRANSFORMATION);
+            legacyCipher.init(Cipher.DECRYPT_MODE, secretKey);
+            byte[] decryptedBytes = legacyCipher.doFinal(Base64.getDecoder().decode(encryptedData));
             return new String(decryptedBytes, StandardCharsets.UTF_8);
         } catch (Exception e) {
             logger.error("数据解密失败", e);
@@ -122,6 +148,10 @@ public class DataEncryptionUtils {
             return encryptedField;
         }
         try {
+            if (encryptedField.startsWith(CIPHERTEXT_PREFIX_CBC)) {
+                return decrypt(encryptedField);
+            }
+
             // 首先检查是否是有效的Base64编码（加密数据应该是Base64格式）
             // Base64编码只包含 A-Z, a-z, 0-9, +, /, = 字符
             String base64Pattern = "^[A-Za-z0-9+/]*={0,2}$";
@@ -131,9 +161,9 @@ public class DataEncryptionUtils {
                 return encryptedField;
             }
             
-            // 直接进行解密操作，以便捕获具体的加密异常
+            // 直接进行解密操作，以便捕获具体的加密异常（旧版 AES-ECB）
             SecretKeySpec secretKey = getSecretKey();
-            Cipher cipher = Cipher.getInstance(TRANSFORMATION);
+            Cipher cipher = Cipher.getInstance(LEGACY_TRANSFORMATION);
             cipher.init(Cipher.DECRYPT_MODE, secretKey);
             byte[] decryptedBytes = cipher.doFinal(Base64.getDecoder().decode(encryptedField));
             return new String(decryptedBytes, StandardCharsets.UTF_8);

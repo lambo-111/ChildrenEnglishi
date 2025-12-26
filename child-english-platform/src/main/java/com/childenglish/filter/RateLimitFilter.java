@@ -18,9 +18,13 @@ public class RateLimitFilter implements Filter {
 
     private static final Logger logger = LoggerFactory.getLogger(RateLimitFilter.class);
 
-    // 每个IP的最大请求数（开发环境放宽限制）
-    private static final int MAX_REQUESTS_PER_MINUTE = 200; // 增加到200请求/分钟
-    private static final int MAX_REQUESTS_PER_SECOND = 30; // 增加到30请求/秒
+    // 默认限流阈值（开发环境放宽限制）
+    private static final int DEFAULT_MAX_REQUESTS_PER_MINUTE = 200; // 200请求/分钟
+    private static final int DEFAULT_MAX_REQUESTS_PER_SECOND = 30; // 30请求/秒
+
+    // 上传/文件相关接口更严格的限流阈值
+    private static final int UPLOAD_MAX_REQUESTS_PER_MINUTE = 60; // 60请求/分钟
+    private static final int UPLOAD_MAX_REQUESTS_PER_SECOND = 10; // 10请求/秒
 
     // 时间窗口（毫秒）
     private static final long TIME_WINDOW_MINUTE = 60 * 1000;
@@ -32,10 +36,7 @@ public class RateLimitFilter implements Filter {
     // 不需要限流的路径
     private static final String[] EXCLUDED_PATHS = {
         "/health",
-        "/file/health",
-        "/file/",
-        "/api/students/learning-stats", // 批量获取学生学习统计（避免限流）
-        "/teacher/students/learning-stats" // 批量获取学生学习统计（避免限流）
+        "/file/health"
     };
 
     @Override
@@ -50,8 +51,10 @@ public class RateLimitFilter implements Filter {
             return;
         }
 
-        String clientIp = getClientIp(httpRequest);
-        RequestRecord record = requestRecords.computeIfAbsent(clientIp, k -> new RequestRecord());
+        String rateLimitKey = buildRateLimitKey(httpRequest);
+        RequestRecord record = requestRecords.computeIfAbsent(rateLimitKey, k -> new RequestRecord());
+
+        Limits limits = getLimits(httpRequest);
 
         long currentTime = System.currentTimeMillis();
 
@@ -59,8 +62,8 @@ public class RateLimitFilter implements Filter {
         record.cleanup(currentTime);
 
         // 检查秒级限流
-        if (record.getSecondCount() >= MAX_REQUESTS_PER_SECOND) {
-            logger.warn("IP {} 触发秒级限流: {} 请求/秒", clientIp, record.getSecondCount());
+        if (record.getSecondCount() >= limits.maxPerSecond) {
+            logger.warn("触发秒级限流: key={}, {} 请求/秒", rateLimitKey, record.getSecondCount());
             // 允许OPTIONS请求通过（CORS预检请求）
             if (!"OPTIONS".equalsIgnoreCase(httpRequest.getMethod())) {
                 httpResponse.setStatus(429); // SC_TOO_MANY_REQUESTS = 429
@@ -71,8 +74,8 @@ public class RateLimitFilter implements Filter {
         }
 
         // 检查分钟级限流
-        if (record.getMinuteCount() >= MAX_REQUESTS_PER_MINUTE) {
-            logger.warn("IP {} 触发分钟级限流: {} 请求/分钟", clientIp, record.getMinuteCount());
+        if (record.getMinuteCount() >= limits.maxPerMinute) {
+            logger.warn("触发分钟级限流: key={}, {} 请求/分钟", rateLimitKey, record.getMinuteCount());
             // 允许OPTIONS请求通过（CORS预检请求）
             if (!"OPTIONS".equalsIgnoreCase(httpRequest.getMethod())) {
                 httpResponse.setStatus(429); // SC_TOO_MANY_REQUESTS = 429
@@ -106,6 +109,40 @@ public class RateLimitFilter implements Filter {
         return ip;
     }
 
+    private String buildRateLimitKey(HttpServletRequest request) {
+        String clientIp = getClientIp(request);
+        String group = getPathGroup(request.getRequestURI());
+
+        String tokenPart = "-";
+        String authHeader = request.getHeader("Authorization");
+        if (authHeader != null && authHeader.startsWith("Bearer ")) {
+            String token = authHeader.substring(7).trim();
+            if (!token.isEmpty()) {
+                tokenPart = token.length() > 16 ? token.substring(0, 16) : token;
+            }
+        }
+
+        return clientIp + "|" + group + "|" + tokenPart;
+    }
+
+    private String getPathGroup(String uri) {
+        if (uri == null) {
+            return "default";
+        }
+        if (uri.startsWith("/file/") || uri.startsWith("/carousel/") || uri.startsWith("/audio-library/") || uri.startsWith("/api/guidance/upload")) {
+            return "upload";
+        }
+        return "default";
+    }
+
+    private Limits getLimits(HttpServletRequest request) {
+        String group = getPathGroup(request.getRequestURI());
+        if ("upload".equals(group)) {
+            return new Limits(UPLOAD_MAX_REQUESTS_PER_SECOND, UPLOAD_MAX_REQUESTS_PER_MINUTE);
+        }
+        return new Limits(DEFAULT_MAX_REQUESTS_PER_SECOND, DEFAULT_MAX_REQUESTS_PER_MINUTE);
+    }
+
     /**
      * 检查路径是否在排除列表中
      */
@@ -116,6 +153,16 @@ public class RateLimitFilter implements Filter {
             }
         }
         return false;
+    }
+
+    private static class Limits {
+        private final int maxPerSecond;
+        private final int maxPerMinute;
+
+        private Limits(int maxPerSecond, int maxPerMinute) {
+            this.maxPerSecond = maxPerSecond;
+            this.maxPerMinute = maxPerMinute;
+        }
     }
 
     /**

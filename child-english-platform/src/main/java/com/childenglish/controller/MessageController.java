@@ -3,6 +3,7 @@ package com.childenglish.controller;
 import com.childenglish.entity.Message;
 import com.childenglish.entity.SysUser;
 import com.childenglish.service.MessageService;
+import com.childenglish.service.MessageSearchService;
 import com.childenglish.utils.R;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -21,6 +22,9 @@ public class MessageController {
 
     @Autowired
     private MessageService messageService;
+
+    @Autowired
+    private MessageSearchService messageSearchService;
 
     /**
      * 发送消息
@@ -167,6 +171,37 @@ public class MessageController {
         } catch (Exception e) {
             logger.error("获取聊天记录失败: {}", e.getMessage(), e);
             return R.error("获取聊天记录失败: " + e.getMessage());
+        }
+    }
+
+    /**
+     * 会话内全文搜索（基于Elasticsearch，可选启用）
+     */
+    @GetMapping("/conversation/search/{otherUserId}")
+    public R searchConversation(@PathVariable Long otherUserId,
+                               @RequestParam String keyword,
+                               @RequestParam(required = false) Integer page,
+                               @RequestParam(required = false) Integer size,
+                               HttpServletRequest request) {
+        try {
+            SysUser currentUser = messageService.getCurrentUser(request);
+            if (currentUser == null) {
+                return R.error("用户未登录");
+            }
+
+            int safePage = page != null ? page : 1;
+            int safeSize = size != null ? size : 20;
+
+            List<Map<String, Object>> messages = messageSearchService.searchConversation(
+                    currentUser.getId(), otherUserId, keyword, safePage, safeSize);
+
+            Map<String, Object> data = new HashMap<>();
+            data.put("messages", messages);
+
+            return R.ok("搜索聊天记录成功").data(data);
+        } catch (Exception e) {
+            logger.error("搜索聊天记录失败: {}", e.getMessage(), e);
+            return R.error("搜索聊天记录失败: " + e.getMessage());
         }
     }
 
