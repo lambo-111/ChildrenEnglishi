@@ -900,6 +900,7 @@ ON DUPLICATE KEY UPDATE
   batch_size = VALUES(batch_size);
 
 USE child_english;
+SET @db := DATABASE();
 
 -- ============================================
 -- 第十三部分：历史SQL补丁整合（学习计划字段、重复关系清理）

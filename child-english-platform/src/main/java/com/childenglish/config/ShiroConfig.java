@@ -105,10 +105,17 @@ public class ShiroConfig {
         filterMap.put("/api/encryption/**", "cors,restAuthc");
         filterMap.put("/api/forgot-password/**", "anon"); // 找回密码端点
         filterMap.put("/file/health", "anon");
+        filterMap.put("/file/preview/**", "anon");
+        filterMap.put("/file/download/**", "anon");
+        filterMap.put("/file/download/info/**", "anon");
         filterMap.put("/file/**", "cors,restAuthc");
         filterMap.put("/api/guidance/**", "cors,restAuthc");
         filterMap.put("/learning/leaderboard", "cors,restAuthc");
         filterMap.put("/learning/game/levels", "cors,restAuthc");
+        filterMap.put("/carousel/slides/all", "cors,restAuthc");
+        filterMap.put("/carousel/slides/*/status", "cors,restAuthc");
+        filterMap.put("/carousel/slides/*", "anon");
+        filterMap.put("/carousel/slides", "anon");
         filterMap.put("/carousel/**", "cors,restAuthc");
         filterMap.put("/audio-library/**", "cors,restAuthc");
         filterMap.put("/api/message/**", "cors,restAuthc"); // 消息接口，需要认证（使用REST过滤器）
@@ -175,6 +182,8 @@ public class ShiroConfig {
         config.addAllowedOrigin("http://127.0.0.1:8080");
         config.addAllowedOrigin("http://localhost:8088");
         config.addAllowedOrigin("http://127.0.0.1:8088");
+        config.addAllowedOrigin("http://localhost:8888");
+        config.addAllowedOrigin("http://127.0.0.1:8888");
         
         // 允许暴露自定义响应头（重要：用于CSRF Token）
         config.addExposedHeader("X-CSRF-TOKEN");

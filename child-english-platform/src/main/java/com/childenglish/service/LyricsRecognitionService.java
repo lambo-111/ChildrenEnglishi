@@ -58,6 +58,9 @@ public class LyricsRecognitionService {
     @Value("${ai.local.whisper-url:http://localhost:5000}")
     private String whisperServiceUrl;
 
+    @Value("${ai.local.internal-base-url:http://localhost:8080}")
+    private String internalBaseUrl;
+
     private final ObjectMapper objectMapper = new ObjectMapper();
 
     /**
@@ -255,39 +258,31 @@ public class LyricsRecognitionService {
     private String recognizeWithLocalWhisper(String audioUrl) {
         try {
             logger.info("使用本地Whisper服务识别歌词: {}", audioUrl);
-            
-            // 构建完整URL
-            String fullUrl = audioUrl;
-            if (!audioUrl.startsWith("http")) {
-                // 如果是相对路径，构建完整URL
-                // 尝试从配置中获取服务器地址
-                String serverUrl = "http://localhost:8080";
-                if (audioUrl.startsWith("/")) {
-                    fullUrl = serverUrl + audioUrl;
-                } else {
-                    fullUrl = serverUrl + "/" + audioUrl;
-                }
-                logger.info("构建完整URL: {}", fullUrl);
-            }
+
+            String fullUrl = normalizeAudioUrlForWhisper(audioUrl);
+            logger.info("发送给Whisper的音频URL: {}", fullUrl);
             
             // 调用本地Whisper服务
             URL url = new URL(whisperServiceUrl + "/transcribe-url");
             HttpURLConnection connection = (HttpURLConnection) url.openConnection();
-            
+
             connection.setRequestMethod("POST");
             connection.setRequestProperty("Content-Type", "application/json");
             connection.setDoOutput(true);
             connection.setConnectTimeout(10000);
-            connection.setReadTimeout(300000); // 5分钟超时
-            
-            // 发送请求
-            try (OutputStream os = connection.getOutputStream()) {
-                String jsonInput = "{\"url\":\"" + fullUrl + "\"}";
-                os.write(jsonInput.getBytes("UTF-8"));
-                os.flush();
+            connection.setReadTimeout(1800000); // 30分钟超时（首次下载模型可能较慢）
+
+            // 构建请求体
+            Map<String, String> requestBody = new HashMap<>();
+            requestBody.put("url", fullUrl);
+
+            try (OutputStream outputStream = connection.getOutputStream()) {
+                String jsonInputString = objectMapper.writeValueAsString(requestBody);
+                byte[] input = jsonInputString.getBytes("UTF-8");
+                outputStream.write(input);
+                outputStream.flush();
             }
-            
-            // 读取响应
+
             int responseCode = connection.getResponseCode();
             if (responseCode == HttpURLConnection.HTTP_OK) {
                 try (BufferedReader reader = new BufferedReader(
@@ -297,7 +292,7 @@ public class LyricsRecognitionService {
                     while ((line = reader.readLine()) != null) {
                         response.append(line);
                     }
-                    
+
                     // 解析响应
                     JsonNode jsonNode = objectMapper.readTree(response.toString());
                     if (jsonNode.has("success") && jsonNode.get("success").asBoolean()) {
@@ -314,12 +309,25 @@ public class LyricsRecognitionService {
                         String error = jsonNode.has("error") ? jsonNode.get("error").asText() : "未知错误";
                         logger.error("本地Whisper识别失败: {}", error);
                         logger.error("完整响应: {}", response.toString());
+                        return null;
                     }
                 }
             } else {
-                logger.error("本地Whisper服务响应错误: {}", responseCode);
-                // 如果本地服务不可用，返回null而不是模拟数据
-                logger.warn("本地Whisper服务不可用（请确保已启动whisper-service.py）");
+                String errorBody = "";
+                try (InputStream errorStream = connection.getErrorStream()) {
+                    if (errorStream != null) {
+                        try (BufferedReader reader = new BufferedReader(new InputStreamReader(errorStream, "UTF-8"))) {
+                            StringBuilder sb = new StringBuilder();
+                            String line;
+                            while ((line = reader.readLine()) != null) {
+                                sb.append(line);
+                            }
+                            errorBody = sb.toString();
+                        }
+                    }
+                } catch (Exception ignored) {
+                }
+                logger.error("本地Whisper服务响应错误: {}, body: {}", responseCode, sanitizeErrorResponse(errorBody));
                 return null;
             }
             
@@ -339,8 +347,6 @@ public class LyricsRecognitionService {
             logger.warn("本地Whisper服务不可用（请确保已启动whisper-service.py）");
             return null;
         }
-        
-        return null;
     }
 
     /**
@@ -471,6 +477,51 @@ public class LyricsRecognitionService {
      */
     public String recognizeLyricsFromUrl(String audioUrl) {
         return recognizeLyricsWithTimeline(audioUrl);
+    }
+
+    private String normalizeAudioUrlForWhisper(String audioUrl) {
+        if (audioUrl == null || audioUrl.trim().isEmpty()) {
+            return audioUrl;
+        }
+
+        String base = internalBaseUrl != null ? internalBaseUrl.trim() : "";
+        if (!base.isEmpty()) {
+            while (base.endsWith("/")) {
+                base = base.substring(0, base.length() - 1);
+            }
+        }
+
+        String url = audioUrl.trim();
+
+        // Relative path: make it absolute via internal base URL (docker: http://backend:8080)
+        if (!url.startsWith("http://") && !url.startsWith("https://")) {
+            if (base.isEmpty()) {
+                return url;
+            }
+            if (url.startsWith("/")) {
+                return base + url;
+            }
+            return base + "/" + url;
+        }
+
+        // Absolute but points to localhost/127.0.0.1: rewrite to internal base URL
+        if (!base.isEmpty()) {
+            try {
+                URL parsed = new URL(url);
+                String host = parsed.getHost();
+                if ("localhost".equalsIgnoreCase(host) || "127.0.0.1".equals(host)) {
+                    String path = parsed.getFile();
+                    if (path == null || path.isEmpty()) {
+                        path = "/";
+                    }
+                    return base + path;
+                }
+            } catch (Exception e) {
+                // If parsing fails, keep original URL
+            }
+        }
+
+        return url;
     }
 }
 

@@ -7,6 +7,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.http.MediaType;
 import org.springframework.scheduling.annotation.Scheduled;
 
 import org.springframework.stereotype.Service;
@@ -75,15 +76,18 @@ public class FileStorageService {
 
     // 允许的文件类型
     private static final List<String> ALLOWED_EXTENSIONS = Arrays.asList(
-            "jpg", "jpeg", "png", "gif", "pdf", "doc", "docx", "txt",
+            "jpg", "jpeg", "png", "gif", "bmp", "webp", "heic", "heif",
+            "pdf", "doc", "docx", "xls", "xlsx", "ppt", "pptx", "txt",
             "mp3", "wav", "ogg", "webm", "mp4", "avi", "mov", "m4a"
     );
 
     // 允许的MIME类型（支持带参数的MIME类型，如 audio/webm; codecs=opus）
     private static final List<String> ALLOWED_MIME_TYPES = Arrays.asList(
-            "image/jpeg", "image/png", "image/gif", "image/webp",
+            "image/jpeg", "image/png", "image/gif", "image/webp", "image/heic", "image/heif",
             "application/pdf", "application/msword",
             "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+            "application/vnd.ms-excel", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+            "application/vnd.ms-powerpoint", "application/vnd.openxmlformats-officedocument.presentationml.presentation",
             "text/plain", 
             "audio/mpeg", "audio/mp3", "audio/wav", "audio/ogg", "audio/webm",
             "audio/webm;codecs=opus", "audio/ogg;codecs=opus", "audio/x-m4a",
@@ -377,6 +381,9 @@ public class FileStorageService {
         if (contentType != null) {
             contentType = contentType.trim();
             String baseType = contentType.contains(";") ? contentType.split(";", 2)[0].trim() : contentType;
+            if (MediaType.APPLICATION_OCTET_STREAM_VALUE.equalsIgnoreCase(baseType)) {
+                return;
+            }
             boolean allowed = ALLOWED_MIME_TYPES.contains(contentType) || ALLOWED_MIME_TYPES.contains(baseType);
             if (!allowed) {
                 throw new SecurityException("文件类型不支持或存在安全风险");

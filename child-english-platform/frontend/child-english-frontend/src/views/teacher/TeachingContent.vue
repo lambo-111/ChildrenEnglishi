@@ -1495,19 +1495,21 @@ export default {
         this.loadingAudioLibrary = false;
       }
     },
+    getImageUrl(imagePath) {
+      if (!imagePath) return '';
+      if (imagePath.startsWith('http')) return imagePath;
+      if (imagePath.startsWith('/')) {
+        const apiBaseUrl = childEnglishApi?.getCurrentServer?.() || window.location.origin;
+        return `${apiBaseUrl}${imagePath}`;
+      }
+      const apiBaseUrl = childEnglishApi?.getCurrentServer?.() || window.location.origin;
+      return `${apiBaseUrl}/file/download/${imagePath}`;
+    },
     // 预览音频库音频
     previewAudioLibrary(audio) {
       const previewStore = usePreviewStore();
       // 构建完整的音频URL
-      let fullUrl = audio.audioUrl;
-      if (audio.audioUrl && !audio.audioUrl.startsWith('http')) {
-        const baseUrl = window.location.origin.replace(':5173', ':8080').replace(':3000', ':8080');
-        if (audio.audioUrl.startsWith('/')) {
-          fullUrl = baseUrl + audio.audioUrl;
-        } else {
-          fullUrl = baseUrl + '/' + audio.audioUrl;
-        }
-      }
+      let fullUrl = this.getImageUrl(audio.audioUrl);
       previewStore.openPreview({
         fileName: audio.audioFileName || audio.title,
         displayName: audio.title || audio.audioFileName || audio.title,

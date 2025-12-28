@@ -2,7 +2,10 @@ import axios from 'axios';
 
 // 支持多个后端地址的负载均衡
 const API_BASE_URLS = [
-  import.meta.env.VITE_API_BASE_URL || 'http://localhost:8080'
+  import.meta.env.VITE_API_BASE_URL ||
+    (import.meta.env.DEV
+      ? 'http://localhost:8080'
+      : (typeof window !== 'undefined' ? window.location.origin : 'http://localhost:8080'))
 ];
 
 // 当前使用的 API 地址
@@ -167,19 +170,24 @@ api.interceptors.response.use(
     }
 
     if (error.response?.status === 401) {
-      // 对于某些接口，401错误不应该导致跳转（比如/user/info，因为路由守卫已经验证过用户登录）
+      // 对于某些接口，401错误不应该导致跳转
       const url = error.config?.url || '';
-      const skipRedirectUrls = ['/user/info', '/api/message/conversations'];
+      const skipRedirectUrls = ['/user/info', '/api/message/conversations', '/user/permissions'];
       const shouldSkipRedirect = skipRedirectUrls.some(skipUrl => url.includes(skipUrl));
       
-      if (!shouldSkipRedirect) {
+      // 如果已经在首页，不要再次跳转（避免循环刷新）
+      const isAtHomePage = window.location.pathname === '/' || window.location.pathname === '';
+      
+      if (!shouldSkipRedirect && !isAtHomePage) {
         // 清除token和用户信息（只清除sessionStorage）
         sessionStorage.removeItem('token');
         sessionStorage.removeItem('user');
         window.location.href = '/';
       } else {
-        // 对于这些接口，只记录警告，不跳转
-        console.warn('API返回401，但跳过跳转（路由守卫已验证用户登录）:', url);
+        // 清除token但不跳转
+        sessionStorage.removeItem('token');
+        sessionStorage.removeItem('user');
+        console.warn('API返回401，已清除登录状态:', url);
       }
     }
     return Promise.reject(error);

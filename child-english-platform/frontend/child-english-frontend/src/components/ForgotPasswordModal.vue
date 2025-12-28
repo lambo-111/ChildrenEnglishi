@@ -127,6 +127,7 @@ export default {
       step: 1, // 1: 输入信息, 2: 重置密码, 3: 成功
       loading: false,
       captchaImage: '',
+      captchaSessionId: '',
       maskedContact: '',
       formData: {
         identifier: '',
@@ -160,6 +161,7 @@ export default {
         const response = await childEnglishApi.getCaptcha();
         if (response.code === 200 && response.data) {
           this.captchaImage = response.data.image;
+          this.captchaSessionId = response.data.sessionId || '';
           this.formData.captcha = '';
         } else {
           console.error('获取验证码失败:', response.message);
@@ -195,7 +197,8 @@ export default {
       try {
         const response = await childEnglishApi.sendResetCode({
           identifier: this.formData.identifier.trim(),
-          captcha: this.formData.captcha.trim()
+          captcha: this.formData.captcha.trim(),
+          sessionId: this.captchaSessionId
         });
 
         if (response.code === 200) {

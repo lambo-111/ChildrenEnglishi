@@ -118,6 +118,15 @@ export default {
     this.checkRecordingSupport();
   },
   methods: {
+    getFileExtensionFromMime(mimeType) {
+      if (!mimeType) return 'webm';
+      const base = String(mimeType).split(';', 2)[0].trim().toLowerCase();
+      if (base === 'audio/ogg' || base === 'audio/ogg;codecs=opus') return 'ogg';
+      if (base === 'audio/mp4') return 'mp4';
+      if (base === 'audio/wav') return 'wav';
+      if (base === 'video/webm' || base === 'audio/webm') return 'webm';
+      return 'webm';
+    },
     async checkRecordingSupport() {
       // 检查浏览器是否支持MediaRecorder API
       if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
@@ -273,7 +282,8 @@ export default {
         
         // 创建FormData
         const formData = new FormData();
-        const fileName = `voice_${Date.now()}.webm`;
+        const ext = this.getFileExtensionFromMime(this.recordedAudio?.type || this.mediaRecorder?.mimeType);
+        const fileName = `voice_${Date.now()}.${ext}`;
         formData.append('audio', this.recordedAudio, fileName);
         
         // 上传音频文件
@@ -321,7 +331,7 @@ export default {
         }
         
         const response = await axios.post(
-          `${childEnglishApi.getCurrentServer()}/api/guidance/upload-audio`,
+          `${(childEnglishApi?.getCurrentServer?.() || window.location.origin)}/api/guidance/upload-audio`,
           formData,
           {
             headers: headers,

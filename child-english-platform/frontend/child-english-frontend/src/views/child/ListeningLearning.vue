@@ -836,10 +836,8 @@ export default {
             // 构建完整的音频URL
             let audioUrl = audio.audioUrl || '';
             if (audioUrl && !audioUrl.startsWith('http')) {
-              const { protocol, hostname, port, origin } = window.location;
-              const baseUrl = (hostname === 'localhost' || hostname === '127.0.0.1') && port && port !== '8080'
-                ? `${protocol}//${hostname}:8080`
-                : origin;
+              const currentBase = childEnglishApi?.getCurrentServer?.() || window.location.origin;
+              const baseUrl = currentBase.replace(/\/+$/, '');
               if (audioUrl.startsWith('/')) {
                 audioUrl = baseUrl + audioUrl;
               } else {

@@ -2731,7 +2731,8 @@ export default {
         const audioUrl = file.audioUrl;
         let fullUrl = audioUrl;
         if (audioUrl && !audioUrl.startsWith('http')) {
-          const baseUrl = window.location.origin.replace(':5173', ':8080').replace(':3000', ':8080');
+          const currentBase = childEnglishApi?.getCurrentServer?.() || window.location.origin;
+          const baseUrl = currentBase.replace(/\/+$/, '');
           if (audioUrl.startsWith('/')) {
             fullUrl = baseUrl + audioUrl;
           } else {
@@ -2762,7 +2763,8 @@ export default {
         const audioUrl = file.audioUrl;
         let fullUrl = audioUrl;
         if (audioUrl && !audioUrl.startsWith('http')) {
-          const baseUrl = window.location.origin.replace(':5173', ':8080').replace(':3000', ':8080');
+          const currentBase = childEnglishApi?.getCurrentServer?.() || window.location.origin;
+          const baseUrl = currentBase.replace(/\/+$/, '');
           if (audioUrl.startsWith('/')) {
             fullUrl = baseUrl + audioUrl;
           } else {

@@ -116,19 +116,24 @@ public class RestAuthenticationFilter extends FormAuthenticationFilter {
     }
     
     /**
-     * 判断是否是API请求
+     * 判断是否是API请求（所有后端接口都应返回JSON而非重定向）
      */
     private boolean isApiRequest(String requestURI) {
         return requestURI.startsWith("/api/") || 
                requestURI.startsWith("/ws") || 
-               requestURI.startsWith("/parent/update-info") || 
-               requestURI.startsWith("/parent/children") ||
-               requestURI.startsWith("/parent/study-plan") ||
-               requestURI.startsWith("/parent/study-plans") ||
-               requestURI.startsWith("/parent/feedback") ||
-               requestURI.startsWith("/child/study-plans") ||
-               requestURI.startsWith("/teacher/update-info") ||
-               requestURI.startsWith("/teacher/recommendation") ||
-               requestURI.startsWith("/admin/feedback");
+               requestURI.startsWith("/parent/") ||
+               requestURI.startsWith("/child/") ||
+               requestURI.startsWith("/teacher/") ||
+               requestURI.startsWith("/admin/") ||
+               requestURI.startsWith("/learning/") ||
+               requestURI.startsWith("/file/") ||
+               requestURI.startsWith("/carousel/") ||
+               requestURI.startsWith("/audio-library/") ||
+               requestURI.startsWith("/speech/") ||
+               requestURI.startsWith("/user/") ||
+               requestURI.startsWith("/cluster/") ||
+               requestURI.startsWith("/system/") ||
+               requestURI.startsWith("/recommendation/") ||
+               requestURI.startsWith("/progress/");
     }
 }

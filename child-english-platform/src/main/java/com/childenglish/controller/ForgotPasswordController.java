@@ -58,7 +58,18 @@ public class ForgotPasswordController {
     public R sendResetCode(@Valid @RequestBody SendCodeRequest request, HttpSession session) {
         try {
             // 验证图形验证码（业务逻辑校验，保留）
-            if (!captchaController.verifyCaptchaFromSession(session, request.getCaptcha())) {
+            boolean captchaOk;
+            if (request.getSessionId() != null && !request.getSessionId().trim().isEmpty()) {
+                // 优先使用前端带回的 sessionId（来自 /api/captcha），避免反代/跨域导致的 session 不一致
+                captchaOk = captchaController.verifyCaptcha(request.getSessionId().trim(), request.getCaptcha());
+                if (!captchaOk) {
+                    // 兼容：如果 Redis 未启用或 sessionId 校验失败，回退到 HttpSession 校验
+                    captchaOk = captchaController.verifyCaptchaFromSession(session, request.getCaptcha());
+                }
+            } else {
+                captchaOk = captchaController.verifyCaptchaFromSession(session, request.getCaptcha());
+            }
+            if (!captchaOk) {
                 return R.error("验证码错误或已过期");
             }
 
@@ -373,10 +384,16 @@ public class ForgotPasswordController {
         @NotBlank(message = "验证码不能为空")
         private String captcha;
 
+        // 可选：验证码生成时返回的 sessionId（用于在代理/跨域场景下绑定验证码）
+        private String sessionId;
+
         public String getIdentifier() { return identifier; }
         public void setIdentifier(String identifier) { this.identifier = identifier; }
         public String getCaptcha() { return captcha; }
         public void setCaptcha(String captcha) { this.captcha = captcha; }
+
+        public String getSessionId() { return sessionId; }
+        public void setSessionId(String sessionId) { this.sessionId = sessionId; }
     }
 
     /**

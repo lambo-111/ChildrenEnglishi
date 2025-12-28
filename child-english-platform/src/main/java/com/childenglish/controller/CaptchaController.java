@@ -73,8 +73,6 @@ public class CaptchaController {
             Object value = redisTemplate.opsForValue().get(captchaKey);
             if (value != null) {
                 storedCaptcha = value.toString();
-                // 验证后删除
-                redisTemplate.delete(captchaKey);
             }
         } else {
             // 从Session获取（需要HttpSession，这里提供方法供其他Controller调用）
@@ -86,7 +84,11 @@ public class CaptchaController {
         }
         
         // 不区分大小写比较
-        return storedCaptcha.equalsIgnoreCase(inputCaptcha.trim());
+        boolean ok = storedCaptcha.equalsIgnoreCase(inputCaptcha.trim());
+        if (ok && redisTemplate != null) {
+            redisTemplate.delete(captchaKey);
+        }
+        return ok;
     }
 
     /**
@@ -106,8 +108,6 @@ public class CaptchaController {
             Object value = redisTemplate.opsForValue().get(captchaKey);
             if (value != null) {
                 storedCaptcha = value.toString();
-                // 验证后删除
-                redisTemplate.delete(captchaKey);
             }
         } else {
             // 从Session获取
@@ -121,18 +121,25 @@ public class CaptchaController {
                     session.removeAttribute("captcha_time");
                     return false;
                 }
-                // 验证后删除
-                session.removeAttribute("captcha");
-                session.removeAttribute("captcha_time");
             }
         }
         
         if (storedCaptcha == null) {
             return false;
         }
-        
+
         // 不区分大小写比较
-        return storedCaptcha.equalsIgnoreCase(inputCaptcha.trim());
+        boolean ok = storedCaptcha.equalsIgnoreCase(inputCaptcha.trim());
+        // 仅在验证成功时删除，避免用户输入错误导致验证码被消耗
+        if (ok) {
+            if (redisTemplate != null) {
+                redisTemplate.delete(captchaKey);
+            } else {
+                session.removeAttribute("captcha");
+                session.removeAttribute("captcha_time");
+            }
+        }
+        return ok;
     }
 }
 

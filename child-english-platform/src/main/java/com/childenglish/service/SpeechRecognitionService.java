@@ -22,9 +22,14 @@ public class SpeechRecognitionService {
                 return result;
             }
 
-            // 文件类型验证
+            // 文件类型验证（兼容不同浏览器/录音实现的 contentType 变化）
             String contentType = audioFile.getContentType();
-            if (contentType == null || !contentType.startsWith("audio/")) {
+            String baseType = contentType != null ? contentType.split(";", 2)[0].trim().toLowerCase() : null;
+            boolean isAudio = baseType != null && baseType.startsWith("audio/");
+            boolean isWebmVideo = "video/webm".equalsIgnoreCase(baseType);
+            boolean isOctetStream = "application/octet-stream".equalsIgnoreCase(baseType);
+
+            if (!isAudio && !isWebmVideo && !isOctetStream) {
                 result.put("status", "error");
                 result.put("message", "不支持的文件类型，请上传音频文件");
                 return result;

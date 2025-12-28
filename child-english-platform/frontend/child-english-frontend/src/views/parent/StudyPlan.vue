@@ -1108,7 +1108,7 @@ export default {
       if (!imagePath) return '';
       // 如果是相对路径，添加API基础URL
       if (imagePath.startsWith('/')) {
-        const apiBaseUrl = window.location.origin.replace(':5173', ':8080');
+        const apiBaseUrl = childEnglishApi?.getCurrentServer?.() || window.location.origin;
         return `${apiBaseUrl}${imagePath}`;
       }
       return imagePath;

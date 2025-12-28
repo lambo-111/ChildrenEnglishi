@@ -91,7 +91,7 @@ export default {
       // 使用Office Online Viewer预览Office文档
       // 注意：Office Online Viewer需要文件URL是公开可访问的（不能是localhost）
       // 对于本地开发环境，这个功能可能无法使用
-      const baseURL = 'http://localhost:8080';
+      const baseURL = (childEnglishApi?.getCurrentServer?.() || window.location.origin);
       // 使用路由参数中的编码文件名
       const encodedFileName = encodeURIComponent(this.$route.params.fileName || this.fileName);
       const fileUrl = encodeURIComponent(`${baseURL}/file/preview/${encodedFileName}`);
@@ -115,8 +115,8 @@ export default {
       const decodedFileName = decodeURIComponent(fileName);
       this.fileName = decodedFileName;
       this.fileExtension = this.getFileExtension(decodedFileName).toLowerCase();
-      
-      const baseURL = 'http://localhost:8080';
+
+      const baseURL = (childEnglishApi?.getCurrentServer?.() || window.location.origin);
       // 使用原始编码的文件名构建预览URL
       this.previewUrl = `${baseURL}/file/preview/${fileName}`;
       
@@ -149,7 +149,7 @@ export default {
     },
     
     downloadFile() {
-      const baseURL = 'http://localhost:8080';
+      const baseURL = (childEnglishApi?.getCurrentServer?.() || window.location.origin);
       const downloadUrl = `${baseURL}/file/download/${encodeURIComponent(this.fileName)}`;
       window.open(downloadUrl, '_blank');
     },

@@ -9,10 +9,10 @@
         <div 
           v-if="slides.length > 0"
           class="carousel-slide"
-          :class="{ active: displayIndex === -1, 'has-image': slides[slides.length - 1].imageUrl }"
-          :style="slides[slides.length - 1].imageUrl ? { backgroundImage: `url(${getImageUrl(slides[slides.length - 1].imageUrl)})` } : {}"
+          :class="{ active: displayIndex === -1, 'has-image': hasValidImage(slides[slides.length - 1].imageUrl) }"
+          :style="hasValidImage(slides[slides.length - 1].imageUrl) ? { backgroundImage: `url(${getImageUrl(slides[slides.length - 1].imageUrl)})` } : {}"
         >
-          <div v-if="slides[slides.length - 1].imageUrl" class="slide-overlay"></div>
+          <div v-if="hasValidImage(slides[slides.length - 1].imageUrl)" class="slide-overlay"></div>
           <div class="slide-content">
             <h1 v-if="slides[slides.length - 1].title" class="slide-title">{{ slides[slides.length - 1].title }}</h1>
             <p v-if="slides[slides.length - 1].subtitle" class="slide-subtitle">{{ slides[slides.length - 1].subtitle }}</p>
@@ -24,10 +24,10 @@
           v-for="(slide, index) in slides" 
           :key="slide.id || index"
           class="carousel-slide"
-          :class="{ active: displayIndex === index, 'has-image': slide.imageUrl }"
-          :style="slide.imageUrl ? { backgroundImage: `url(${getImageUrl(slide.imageUrl)})` } : {}"
+          :class="{ active: displayIndex === index, 'has-image': hasValidImage(slide.imageUrl) }"
+          :style="hasValidImage(slide.imageUrl) ? { backgroundImage: `url(${getImageUrl(slide.imageUrl)})` } : {}"
         >
-          <div v-if="slide.imageUrl" class="slide-overlay"></div>
+          <div v-if="hasValidImage(slide.imageUrl)" class="slide-overlay"></div>
           <div class="slide-content">
             <h1 v-if="slide.title" class="slide-title">{{ slide.title }}</h1>
             <p v-if="slide.subtitle" class="slide-subtitle">{{ slide.subtitle }}</p>
@@ -38,10 +38,10 @@
         <div 
           v-if="slides.length > 0"
           class="carousel-slide"
-          :class="{ active: displayIndex === slides.length, 'has-image': slides[0].imageUrl }"
-          :style="slides[0].imageUrl ? { backgroundImage: `url(${getImageUrl(slides[0].imageUrl)})` } : {}"
+          :class="{ active: displayIndex === slides.length, 'has-image': hasValidImage(slides[0].imageUrl) }"
+          :style="hasValidImage(slides[0].imageUrl) ? { backgroundImage: `url(${getImageUrl(slides[0].imageUrl)})` } : {}"
         >
-          <div v-if="slides[0].imageUrl" class="slide-overlay"></div>
+          <div v-if="hasValidImage(slides[0].imageUrl)" class="slide-overlay"></div>
           <div class="slide-content">
             <h1 v-if="slides[0].title" class="slide-title">{{ slides[0].title }}</h1>
             <p v-if="slides[0].subtitle" class="slide-subtitle">{{ slides[0].subtitle }}</p>
@@ -170,16 +170,23 @@ export default {
     },
     getImageUrl(imageUrl) {
       if (!imageUrl) return '';
+      if (!this.hasValidImage(imageUrl)) return '';
       // 如果是完整URL，直接返回
       if (imageUrl.startsWith('http://') || imageUrl.startsWith('https://')) {
         return imageUrl;
       }
       // 如果是相对路径，添加API基础URL
       if (imageUrl.startsWith('/file/download/')) {
-        const apiBaseUrl = window.location.origin.replace(':5173', ':8080').replace(':3000', ':8080');
+        const apiBaseUrl = childEnglishApi?.getCurrentServer?.() || window.location.origin;
         return `${apiBaseUrl}${imageUrl}`;
       }
       return imageUrl;
+    },
+    hasValidImage(imageUrl) {
+      if (!imageUrl) return false;
+      // 历史 demo 轮播图图片（例如 /file/download/demo/carousel/*.svg）不再使用
+      if (typeof imageUrl === 'string' && imageUrl.includes('/file/download/demo/carousel/')) return false;
+      return true;
     },
     nextSlide() {
       if (this.slides.length === 0 || this.isTransitioning) return;

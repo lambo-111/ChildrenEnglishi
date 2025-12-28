@@ -31,13 +31,13 @@
           <div class="slide-preview">
             <div 
               class="preview-image"
-              :style="slide.imageUrl ? { backgroundImage: `url(${getImageUrl(slide.imageUrl)})` } : {}"
+              :style="hasValidImage(slide.imageUrl) ? { backgroundImage: `url(${getImageUrl(slide.imageUrl)})` } : {}"
             >
-              <div v-if="!slide.imageUrl" class="no-image">
+              <div v-if="!hasValidImage(slide.imageUrl)" class="no-image">
                 <span>📷</span>
                 <p>无图片</p>
               </div>
-              <div v-if="slide.imageUrl" class="image-overlay"></div>
+              <div v-if="hasValidImage(slide.imageUrl)" class="image-overlay"></div>
             </div>
             <div class="slide-info">
               <h4 v-if="slide.title">{{ slide.title }}</h4>
@@ -468,14 +468,20 @@ export default {
     },
     getImageUrl(imageUrl) {
       if (!imageUrl) return '';
+      if (!this.hasValidImage(imageUrl)) return '';
       if (imageUrl.startsWith('http://') || imageUrl.startsWith('https://')) {
         return imageUrl;
       }
       if (imageUrl.startsWith('/file/download/')) {
-        const apiBaseUrl = window.location.origin.replace(':5173', ':8080').replace(':3000', ':8080');
+        const apiBaseUrl = childEnglishApi?.getCurrentServer?.() || window.location.origin;
         return `${apiBaseUrl}${imageUrl}`;
       }
       return imageUrl;
+    },
+    hasValidImage(imageUrl) {
+      if (!imageUrl) return false;
+      if (typeof imageUrl === 'string' && imageUrl.includes('/file/download/demo/carousel/')) return false;
+      return true;
     }
   }
 };

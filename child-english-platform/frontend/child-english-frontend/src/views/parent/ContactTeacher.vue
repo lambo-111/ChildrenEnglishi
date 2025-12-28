@@ -389,7 +389,7 @@
 
 <script>
 import { childEnglishApi } from '@/api/childEnglishApi';
-import websocketService from '@/utils/websocket';
+import { fileService } from '@/services/fileService';
 import { showAlert, showConfirm } from '@/services/dialogService';
 
 export default {
@@ -1345,7 +1345,8 @@ export default {
     
     previewImage(url) {
       // 打开图片预览窗口
-      const fullUrl = url.startsWith('http') ? url : (url.startsWith('/') ? `http://localhost:8080${url}` : `http://localhost:8080/${url}`);
+      const baseUrl = childEnglishApi?.getCurrentServer?.() || window.location.origin;
+      const fullUrl = url.startsWith('http') ? url : (url.startsWith('/') ? `${baseUrl}${url}` : `${baseUrl}/${url}`);
       window.open(fullUrl, '_blank');
     },
     
@@ -1354,16 +1355,17 @@ export default {
       if (!attachment || !attachment.url) {
         return '';
       }
+      const baseUrl = childEnglishApi?.getCurrentServer?.() || window.location.origin;
       // 如果已经是完整URL，直接返回
       if (attachment.url.startsWith('http')) {
         return attachment.url;
       }
       // 如果是相对路径，构建完整URL
       if (attachment.url.startsWith('/')) {
-        return `http://localhost:8080${attachment.url}`;
+        return `${baseUrl}${attachment.url}`;
       }
       // 如果只是文件名，构建完整路径
-      return `http://localhost:8080/file/download/${attachment.url}`;
+      return `${baseUrl}/file/download/${attachment.url}`;
     },
     
     // 获取图片显示URL（优先使用preview，否则使用url）

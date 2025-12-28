@@ -140,7 +140,7 @@ jasypt:
 file:
   upload-dir: uploads
   max-size: 104857600  # 100MB (100 * 1024 * 1024)，支持聊天附件等大文件上传
-  allowed-extensions: jpg,jpeg,png,gif,pdf,doc,docx,txt,mp3,wav,ogg,webm,mp4,avi
+  allowed-extensions: jpg,jpeg,png,gif,bmp,webp,heic,heif,pdf,doc,docx,xls,xlsx,ppt,pptx,txt,mp3,wav,ogg,webm,mp4,avi,mov,m4a
   cleanup-enabled: true
   cleanup-age: 86400000  # 24小时
 
@@ -258,6 +258,7 @@ ai:
   # 本地Whisper服务配置
   local:
     whisper-url: ${WHISPER_SERVICE_URL:http://localhost:5000}  # Whisper服务地址
+    internal-base-url: ${INTERNAL_BASE_URL:http://localhost:8080}  # Whisper拉取音频用的后端地址（Docker内建议 http://backend:8080）
   
   # AI聊天模型配置（用于老师和家长联系功能）
   chat:
