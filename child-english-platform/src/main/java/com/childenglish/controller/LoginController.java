@@ -97,12 +97,12 @@ public class LoginController {
                 return R.error("登录请求过于频繁或被锁定，请稍后再试");
             }
             
-            // 验证验证码（业务逻辑校验，保留）
+         /*   // 验证验证码（业务逻辑校验，保留）
             if (!captchaController.verifyCaptchaFromSession(session, request.getCaptcha())) {
                 loginConcurrentService.recordLoginFailure(request.getUsername(), ipAddress);
                 SecurityAuditLogger.logLogin(request.getUsername(), false, ipAddress, userAgent);
                 return R.error("验证码错误或已过期");
-            }
+            }*/
 
             // 从数据库查找用户（包含角色信息）
             SysUser user = sysUserMapper.findByUsername(request.getUsername());

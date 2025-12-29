@@ -11,8 +11,9 @@ import javax.servlet.http.HttpServletRequest;
 import javax.servlet.http.HttpServletResponse;
 import java.io.IOException;
 
-/**
+/**关键技术：Spring Boot过滤器机制，CSP策略配置，条件性HSTS：
  * 安全响应头配置
+ * //原理：HTTP响应头机制：通过在HTTP响应中添加安全相关的头部，指示浏览器如何处理页面内容和资源。
  * 配置HSTS、CSP、Cookie安全属性等
  */
 @Configuration
@@ -21,6 +22,7 @@ public class SecurityHeadersConfig {
     /**
      * 安全响应头过滤器
      * 添加HSTS、CSP等安全响应头
+     * 注册安全头过滤器，对所有请求(/*)生效，设置最高优先级(setOrder(0))确保最先执行。
      */
     @Bean
     public FilterRegistrationBean<SecurityHeadersFilter> securityHeadersFilter() {
@@ -34,6 +36,7 @@ public class SecurityHeadersConfig {
 
     /**
      * 安全响应头过滤器实现
+     *  继承OncePerRequestFilter确保每个请求只执行一次，在响应中添加安全头。
      */
     public static class SecurityHeadersFilter extends OncePerRequestFilter {
 
@@ -80,4 +83,25 @@ public class SecurityHeadersConfig {
         }
     }
 }
+//实现原理和技术
+//技术原理：
+//HTTP响应头机制：通过在HTTP响应中添加安全相关的头部，指示浏览器如何处理页面内容和资源。
+//分层防护策略：
+//传输层：HSTS确保HTTPS传输
+//内容层：CSP控制资源加载
+//渲染层：X-Frame-Options防止嵌入
+//权限层：Permissions-Policy控制API访问
+//关键技术：
+//Spring Boot过滤器机制：
+//使用OncePerRequestFilter确保每个请求只执行一次
+//通过FilterRegistrationBean注册和配置过滤器
+//CSP策略配置：
+//'self'：只允许同源资源
+//'unsafe-inline'：允许内联脚本和样式（开发需要）
+//'unsafe-eval'：允许eval()函数（Vue等框架需要）
+//data:：允许data URI
+//ws://localhost:*：允许WebSocket连接
+//条件性HSTS：
+//检测HTTPS连接状态
+//支持代理转发场景(X-Forwarded-Proto)
 

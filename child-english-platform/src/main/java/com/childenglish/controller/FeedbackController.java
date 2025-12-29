@@ -13,6 +13,8 @@ import org.springframework.web.bind.annotation.*;
 
 import javax.servlet.http.HttpServletRequest;
 import java.util.*;
+//技术栈：前端： Vue 3 + Vue Router + Axios，后端： Spring Boot + MyBatis + JWT，数据库： MySQL，身份验证： JWT Token
+//前后端分离架构：前端Vue组件负责UI展示和用户交互，后端RESTful API提供业务逻辑处理
 
 @RestController
 @RequestMapping("/parent/feedback")
@@ -28,7 +30,7 @@ public class FeedbackController {
 
     @Autowired
     private FeedbackMessageMapper feedbackMessageMapper;
-
+//留言提交接口（第32-88行）：
     @PostMapping("/messages")
     public R submit(@RequestBody Map<String, Object> request, HttpServletRequest httpRequest) {
         try {
@@ -111,7 +113,7 @@ public class FeedbackController {
             return R.error("获取留言失败: " + e.getMessage());
         }
     }
-
+//JWT身份验证（第115-125行）：使用JWT Token进行无状态身份验证，每次请求携带Authorization头
     private Long getLoginUserId(HttpServletRequest httpRequest) {
         String authHeader = httpRequest.getHeader("Authorization");
         if (authHeader == null || !authHeader.startsWith("Bearer ")) {

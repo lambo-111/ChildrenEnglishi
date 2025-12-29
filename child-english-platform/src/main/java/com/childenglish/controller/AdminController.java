@@ -59,7 +59,7 @@ public class AdminController {
     @Autowired
     private com.childenglish.service.LogService logService;
 
-    // 权限映射表 - 与你的数据库权限数据保持一致
+    // 权限映射表 - 与你的数据库权限数据保持一致权限映射表定义（第62-89行）：定义系统中所有权限的映射关系，实现权限的统一管理。
     private static final Map<String, String> PERMISSION_NAME_MAP = new HashMap<>();
     static {
         // 系统管理权限
@@ -535,7 +535,7 @@ public class AdminController {
             return R.ok("获取用户列表成功").data(result);
         } catch (Exception e) {
             e.printStackTrace();
-            throw new ResponseStatusException(HttpStatus.INTERNAL_SERVER_ERROR, "获取用户列表失败: " + e.getMessage());
+            throw new ResponseStatusException(HttpStatus.INTERNAL_SERVER_ERROR, "获取用户列表失败: " + e.getMessage());//1
         }
     }
 
@@ -556,7 +556,7 @@ public class AdminController {
                 throw new ResponseStatusException(HttpStatus.NOT_FOUND, "用户不存在");
             }
 
-            // 更新用户信息
+            // 6更新用户信息
             if (request.get("username") != null) {
                 existingUser.setUsername(request.get("username").toString().trim());
             }
@@ -625,7 +625,7 @@ public class AdminController {
                 throw new ResponseStatusException(HttpStatus.NOT_FOUND, "用户不存在");
             }
 
-            // 先删除用户角色关联
+            // 2先删除用户角色关联
             sysRoleMapper.deleteUserRoleByUserId(userId);
             // 再删除用户
             int result = sysUserMapper.deleteById(userId);
@@ -638,7 +638,7 @@ public class AdminController {
 
                 return R.ok("用户删除成功");
             } else {
-                throw new ResponseStatusException(HttpStatus.INTERNAL_SERVER_ERROR, "用户删除失败");
+                throw new ResponseStatusException(HttpStatus.INTERNAL_SERVER_ERROR, "用户删除失败");//7
             }
         } catch (ResponseStatusException e) {
             throw e;
@@ -670,7 +670,7 @@ public class AdminController {
             String password = request.get("password").toString().trim();
             String role = request.get("role").toString().trim();
 
-            // 检查用户名是否已存在
+            //1 检查用户名是否已存在
             if (sysUserMapper.countByUsername(username) > 0) {
                 throw new ResponseStatusException(HttpStatus.CONFLICT, "用户名已存在");
             }

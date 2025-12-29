@@ -14,6 +14,8 @@ import org.springframework.web.bind.annotation.*;
 
 import javax.servlet.http.HttpServletRequest;
 import java.util.*;
+//关键技术栈后端技术：Spring Boot - RESTful API框架，MySQL - 用户和班级数据存储，MyBatis - 数据库ORM框架，JWT - 用户身份验证
+//前端技术，Vue.js 3 - 前端框架，LocalStorage - 本地数据存储，Axios - HTTP请求库，CSS3 - 排行榜动画效果
 
 @RestController
 @RequestMapping("/learning")
@@ -225,6 +227,7 @@ public class LearningController {
      * @param classId 班级ID，如果为null且用户已登录，则自动获取当前用户的班级ID；如果为null且用户未登录，则返回全部排名
      * @return 排行榜数据
      */
+    //LearningController.java 第230-305行
     @GetMapping("/leaderboard")
     public R getLeaderboard(@RequestParam(required = false) Long classId, HttpServletRequest request) {
         try {

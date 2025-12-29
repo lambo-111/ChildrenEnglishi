@@ -11,6 +11,8 @@ import org.springframework.web.bind.annotation.*;
 import org.springframework.web.multipart.MultipartFile;
 
 import java.util.List;
+//前端技术栈Vue.js 3 - 组件化框架，CSS3 Transform - 轮播动画，Flexbox布局 - 响应式设计，Axios - HTTP请求，ES6+ - 现代JavaScript
+//后端技术栈Spring Boot - RESTful API，MySQL - 数据存储，MultipartFile - 文件上传，FileStorageService - 文件管理
 
 @RestController
 @RequestMapping("/carousel")
@@ -72,6 +74,7 @@ public class CarouselController {
     /**
      * 添加轮播图（上传图片）
      */
+    //文件上传与验证：严格的文件类型验证和安全存储
     @PostMapping("/slides")
     public R<CarouselSlide> addSlide(
             @RequestParam(value = "title", required = false) String title,

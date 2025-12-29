@@ -23,6 +23,8 @@ import java.util.List;
 import java.util.Map;
 
 /**
+ * 实现原理和技术架构：技术栈：前端： Vue.js + WebRTC录音。后端： Spring Boot Java。AI服务： Python Flask + OpenAI Whisper
+ * 通信： HTTP REST API
  * 歌词识别服务
  * 使用AI模型自动识别音频中的歌词并生成带时间轴的歌词
  */
@@ -254,6 +256,11 @@ public class LyricsRecognitionService {
 
     /**
      * 使用本地Whisper服务识别歌词（免费）
+     * 本地Whisper集成（第258-350行）：技术实现：
+     *
+     * HTTP通信： Java调用Python Flask API
+     * URL处理： 支持相对/绝对路径转换
+     * 错误处理： 连接超时、服务不可用等异常
      */
     private String recognizeWithLocalWhisper(String audioUrl) {
         try {

@@ -1,3 +1,4 @@
+//技术：技术栈：Vue 3 Composition API：使用现代Vue框架构建响应式UIAxios HTTP客户端：用于API调用和异步请求处理CSS Grid布局：实现响应式网格布局定时器机制：实现自动状态监控
 <template>
   <div class="component-test">
     <div class="panel-header">
@@ -104,6 +105,7 @@ export default {
       selectedFile: null,
       uploadResult: null,
       currentServer: childEnglishApi.getCurrentServer(),
+      //组件状态定义（第107-157行）定义需要测试的各个组件，包括名称、图标、描述、状态和测试端点。
       componentStatus: [
         {
           name: '语音识别',
@@ -181,7 +183,7 @@ export default {
     closePanel() {
       this.$emit('close');
     },
-
+//批量测试方法（第185-209行）批量测试所有组件，获取健康状态并更新UI显示。
     async testAllComponents() {
       this.testing = true;
       try {
@@ -217,7 +219,7 @@ export default {
         } else {
           response = await childEnglishApi.clusterHealth();
         }
-
+//单个组件测试（第211-227行）测试单个组件的功能，根据不同端点调用相应的API。
         if (response.code === 200) {
           showAlert({ title: '成功', message: `组件测试成功: ${endpoint}`, variant: 'success' });
         }
@@ -225,7 +227,7 @@ export default {
         showAlert({ title: '失败', message: `组件测试失败: ${error.message}`, variant: 'error' });
       }
     },
-
+// 文件上传测试（第229-246行）测试文件上传功能，验证文件存储组件是否正常工作。
     async testFileUpload() {
       if (!this.selectedFile) return;
 
@@ -258,7 +260,7 @@ export default {
         showAlert({ title: '成功', message: `已切换到服务器: ${this.currentServer}`, variant: 'success' });
       }
     },
-
+//实时状态监控（第262-278行）定期检查系统各组件的健康状态，提供实时监控。
     async checkAllStatus() {
       try {
         // 检查集群健康状态
@@ -683,3 +685,18 @@ export default {
   }
 }
 </style>
+//实现原理：组件化测试架构：每个功能模块作为独立组件进行测试，统一的测试接口和状态管理可视化测试结果展示健康检查机制：通过HTTP API调用后端健康检查接口
+    实时监控数据库、Redis、文件存储等组件状态
+    支持集群环境下的多节点测试
+    响应式状态管理：
+    使用Vue的响应式数据绑定
+    状态变化自动更新UI显示
+    提供直观的状态指示器
+    错误处理和用户反馈：
+    完善的异常捕获机制
+    友好的错误提示信息
+    成功/失败状态的视觉反馈
+    多环境支持：
+    支持开发、测试、生产环境切换
+    集群节点间的负载均衡测试
+    文件上传功能的跨环境验证

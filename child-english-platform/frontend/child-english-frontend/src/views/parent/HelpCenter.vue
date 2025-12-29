@@ -98,6 +98,7 @@ export default {
     goBack() {
       this.$router.push('/');
     },
+    //FAQ展开/收起功能（第101-108行）：实现原理： 使用数组记录展开的FAQ索引，通过数组操作实现展开/收起状态切换。
     toggleFaq(index) {
       const pos = this.expandedFaqs.indexOf(index);
       if (pos >= 0) {
@@ -106,6 +107,7 @@ export default {
         this.expandedFaqs.push(index);
       }
     },
+    //留言提交功能（第109-127行）：实现原理： 调用API提交留言，成功后清空输入框并显示成功提示。
     async submitMessage() {
       if (!this.messageContent.trim()) {
         await showAlert({ title: '提示', message: '请先输入留言内容', variant: 'warning' });
@@ -125,6 +127,7 @@ export default {
         });
       }
     },
+    //查看回复功能（第128-167行）：实现原理： 获取留言列表，格式化显示留言内容和回复状态。
     async viewReplies() {
       try {
         const response = await childEnglishApi.getMyFeedbackMessages();

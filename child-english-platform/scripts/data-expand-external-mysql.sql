@@ -26,7 +26,7 @@ WHERE u.user_type = '02';
 DROP TEMPORARY TABLE IF EXISTS tmp_student_book;
 CREATE TEMPORARY TABLE tmp_student_book AS
 SELECT
-  s.student_id,
+  s.student_id,//
   (SELECT pb.book_id FROM picture_book pb ORDER BY RAND() LIMIT 1) AS book_id
 FROM tmp_students s;
 

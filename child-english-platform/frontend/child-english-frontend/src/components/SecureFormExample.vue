@@ -1,7 +1,8 @@
+//防抖验证实现（第92-103行），表单验证逻辑（第105-139行），表单有效性计算（第79-89行），安全提交处理（第141-164行），模板中的安全绑定（第5-56行）
 <template>
   <div class="secure-form-example">
     <h2>安全表单示例</h2>
-    
+
     <form @submit.prevent="handleSubmit">
       <div class="form-group">
         <label>用户名:</label>
@@ -89,15 +90,15 @@ export default {
     }
   },
   methods: {
-    // 使用防抖的验证方法
+    // 使用防抖的验证方法：使用300ms防抖延迟，避免频繁输入时过度验证。
     debouncedValidateUsername: debounce(function() {
       this.validateUsername();
     }, 300),
-    
+
     debouncedValidateEmail: debounce(function() {
       this.validateEmail();
     }, 300),
-    
+
     debouncedValidatePhone: debounce(function() {
       this.validatePhone();
     }, 300),

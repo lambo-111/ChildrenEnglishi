@@ -1,4 +1,10 @@
 package com.childenglish.controller;
+//实现原理和技术
+//技术架构
+//Spring Boot RESTful API - 使用RestController构建REST接口
+//依赖注入 - 通过Autowired管理服务组件
+//统一响应格式 - 使用自定义R类封装响应结果
+//异常处理 - 统一的try-catch异常处理机制
 
 import com.childenglish.service.*;
 import com.childenglish.utils.R;
@@ -9,7 +15,7 @@ import org.springframework.web.multipart.MultipartFile;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
-
+// 核心架构（第13-31行）使用依赖注入管理各个服务组件，便于统一测试。
 @RestController
 @RequestMapping("/test")
 public class ComponentTestController {
@@ -32,6 +38,7 @@ public class ComponentTestController {
     /**
      * 组件健康检查汇总
      */
+    //综合健康检查（第35-66行） 一次性检查所有核心组件状态，返回完整的系统健康报告。
     @GetMapping("/components/health")
     public R testAllComponents() {
         Map<String, Object> results = new HashMap<>();
@@ -68,6 +75,7 @@ public class ComponentTestController {
     /**
      * 语音识别组件测试
      */
+    //语音识别组件测试（第71-97行） 测试语音识别、发音评估、格式支持等核心功能。
     @PostMapping("/speech")
     public R testSpeechComponent(@RequestParam(value = "audio", required = false) MultipartFile audioFile) {
         try {
@@ -99,6 +107,7 @@ public class ComponentTestController {
     /**
      * 文件存储组件测试
      */
+    //文件存储组件测试（第102-141行）完整的文件存储生命周期测试（上传→读取→删除）。
     @PostMapping("/file")
     public R testFileComponent(@RequestParam(value = "file", required = false) MultipartFile file) {
         try {
@@ -143,6 +152,7 @@ public class ComponentTestController {
     /**
      * 学习进度组件测试
      */
+    //学习进度组件测试（第146-173行）测试学习数据统计、报告生成、进度记录功能。
     @GetMapping("/progress/{userId}")
     public R testProgressComponent(@PathVariable Long userId) {
         try {

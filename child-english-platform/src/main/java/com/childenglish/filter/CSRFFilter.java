@@ -11,16 +11,16 @@ import java.io.IOException;
 import java.util.UUID;
 
 /**
- * CSRF防护过滤器
+ * CSRF防护过滤器，CSRF 防护过滤器的作用是验证请求合法性，拦截跨站伪造请求，防止未授权操作，保障 Web 应用安全。
  * 生成和验证CSRF Token
  */
 public class CSRFFilter implements Filter {
 
     private static final Logger logger = LoggerFactory.getLogger(CSRFFilter.class);
-    private static final String CSRF_TOKEN_NAME = "X-CSRF-TOKEN";
+    private static final String CSRF_TOKEN_NAME = "X-CSRF-TOKEN";//定义CSRF Token的名称和HTTP头名称，用于前后端Token传递。
     private static final String CSRF_TOKEN_HEADER = "X-CSRF-TOKEN";
 
-    // 不需要CSRF验证的路径
+    // 不需要CSRF验证的路径，定义不需要CSRF验证的路径，如登录、验证码、WebSocket等。
     private static final String[] EXCLUDED_PATHS = {
         "/health",
         "/login",
@@ -155,4 +155,20 @@ public class CSRFFilter implements Filter {
         return false;
     }
 }
+//实现原理总结
+//双重Token机制
+//生成阶段：GET请求时生成UUID作为Token存储在Session
+//验证阶段：POST/PUT/DELETE请求时验证Token匹配
+//灵活的Token获取
+//优先从HTTP头获取：X-CSRF-TOKEN
+//备用从参数获取：X-CSRF-TOKEN
+//支持multipart/form-data请求
+//智能路径排除
+//登录、验证码等公共接口排除
+//WebSocket连接排除
+//健康检查接口排除
+//会话管理
+//自动处理会话失效情况
+//会话不存在时自动创建新Token
+//返回明确的错误信息
 

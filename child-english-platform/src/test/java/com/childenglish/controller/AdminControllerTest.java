@@ -30,6 +30,14 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 /**
+ * 核心技术：
+ *
+ * JUnit 5 - 现代Java测试框架：编写带漏洞检测逻辑的测试用例，自动化执行，断言验证代码是否存在越权 / 注入等漏洞，批量校验合规性。
+ * Spring Boot Test - Spring应用测试支持
+ * MockMvc - 模拟HTTP请求到Controller
+ * Mockito - 创建模拟对象，隔离依赖
+ * 这套测试系统通过负面测试用例（预期失败的测试）来发现实际代码中的安全漏洞，
+ 是典型的**静态应用安全测试(SAST)和动态应用安全测试(DAST)**的结合实现。
  * 管理员板块（AdminController）Junit 测试。
  *
  * 设计思路：
