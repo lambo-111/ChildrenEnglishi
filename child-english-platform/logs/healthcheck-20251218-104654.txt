@@ -1,0 +1,6 @@
+﻿=== Child English Platform Health Check ===
+Time: 2025-12-18 10:46:54
+Compose: C:\Users\谢雨婷1\talk-about-your-mood-vice\child-english-platform\docker-compose.yml
+Report: C:\Users\谢雨婷1\talk-about-your-mood-vice\child-english-platform\logs\healthcheck-20251218-104654.txt
+
+[FAIL] Docker engine unreachable: Usage:  docker [OPTIONS] COMMAND

@@ -1,0 +1,19 @@
+﻿=== Child English Platform Smoke Test ===
+Time: 2025-12-18 12:02:48
+Backend: http://localhost:8080
+Report: C:\Users\谢雨婷1\talk-about-your-mood-vice\child-english-platform\logs\smoke-test-20251218-120248.txt
+Token: (none)
+ReceiverId: 0
+
+FAIL: backend /management/health request failed: curl: try 'curl --help' for more information
+FAIL: backend /file/health request failed: curl: try 'curl --help' for more information
+FAIL: backend /api/classes request failed: curl: try 'curl --help' for more information
+
+FAIL: upload image failed: curl: try 'curl --help' for more information
+
+FAIL: upload file failed: curl: try 'curl --help' for more information
+
+WARN: skip message test (need -Token and -ReceiverId)
+
+--- Summary ---
+Fails: 5

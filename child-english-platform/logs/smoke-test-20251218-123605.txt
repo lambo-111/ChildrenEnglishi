@@ -1,0 +1,24 @@
+﻿=== Child English Platform Smoke Test ===
+Time: 2025-12-18 12:36:05
+Backend: http://localhost:8080
+Report: C:\Users\谢雨婷1\talk-about-your-mood-vice\child-english-platform\logs\smoke-test-20251218-123605.txt
+Token: (none)
+ReceiverId: 0
+
+PASS: backend /management/health => HTTP 200
+{"code":500,"message":"请使用POST方法提交登录请求。此端点仅支持POST方法。","data":null}
+PASS: backend /file/health => HTTP 200, APP 200
+{"code":200,"message":"文件服务运行正常","data":{"resumeSupport":true,"service":"FileStorageService","uploadDir":"uploads","maxFileSize":"100MB","chunkSupport":true,"status":"UP","timestamp":1766032565966}}
+PASS: backend /api/classes => HTTP 200, APP 200
+{"code":200,"message":"获取班级列表成功","data":{"classes":[{"ageRange":"3-4岁","studentCount":5,"gradeLevel":"preschool","teacherId":5,"name":"幼儿英语启蒙班A班","maxStudents":20,"description":"适合3-4岁幼儿的英语启蒙课程","id":1,"classCategory":"启蒙"},{"ageRange":"3-4岁","studentCount":5,"gradeLevel":"preschool","teacherId":5,"name":"幼儿英语启蒙班B班","maxStudents":20,"description":"适合3-4岁幼儿的英语启蒙课程","id":2,"classCategory":"启蒙"},{"ageRange":"5-6岁","studentCount":7,"gradeLevel":"primary","teacherId":6,"name":"少儿英语基础班A班","maxStudents":25,"description":"适合5-6岁少儿的英语基础课程","id":3,"classCategory":"基础"},{"ageRange":"5-6岁","studentCount":6,"gradeLevel":"primary","teacherId":6,"name":"少儿英语基础班B班","maxStudents":25,"description":"适合5-6岁少儿的英语基础课程","id":4,"classCategory":"基础"},{"ageRange":"9-10岁","studentCount":8,"gradeLevel":"advanced","teacherId":8,"name":"少儿英语提高班A班","maxStudents":30,"description":"适合9-10岁少儿的英语提高课程","id":7,"classCategory":"提高"},{"ageRange":"9-10岁","studentCount":6,"gradeLevel":"advanced","teacherId":8,"name":"少儿英语提高班B班","maxStudents":30,"description":"适合9-10岁少儿的英语提高课程","id":8,"classCategory":"提高"},{"ageRange":"7-8岁","studentCount":7,"gradeLevel":"intermediate","teacherId":7,"name":"少儿英语进阶班A班","maxStudents":25,"description":"适合7-8岁少儿的英语进阶课程","id":5,"classCategory":"进阶"},{"ageRange":"7-8岁","studentCount":6,"gradeLevel":"intermediate","teacherId":7,"name":"少儿英语进阶班B班","maxStudents":25,"description":"适合7-8岁少儿的英语进阶课程","id":6,"classCategory":"进阶"}]}}
+
+FAIL: upload image => APP code 500
+{"code":500,"message":"上传请求过于频繁，请稍后再试","data":null}
+
+FAIL: upload file => APP code 500
+{"code":500,"message":"上传请求过于频繁，请稍后再试","data":null}
+
+WARN: skip message test (need -Token and -ReceiverId)
+
+--- Summary ---
+Fails: 2

@@ -1,0 +1,22 @@
+﻿=== Child English Platform Smoke Test ===
+Time: 2025-12-18 12:10:49
+Backend: http://localhost:8080
+Report: C:\Users\谢雨婷1\talk-about-your-mood-vice\child-english-platform\logs\smoke-test-20251218-121049.txt
+Token: (none)
+ReceiverId: 0
+
+PASS: backend /management/health => 200
+PASS: backend /file/health => 200
+PASS: backend /api/classes => 200
+{"code":200,"message":"获取班级列表成功","data":{"classes":[{"ageRange":"3-4å²","studentCount":5,"gradeLevel":"preschool","teacherId":5,"name":"å¹¼å„¿è‹±è¯­å¯è’™ç­Aç­","maxStudents":20,"description":"é€‚åˆ3-4å²å¹¼å„¿çš„è‹±è¯­å¯è’™è¯¾ç¨‹","id":1,"classCategory":"å¯è’™"},{"ageRange":"3-4å²","studentCount":5,"gradeLevel":"preschool","teacherId":5,"name":"å¹¼å„¿è‹±è¯­å¯è’™ç­Bç­","maxStudents":20,"description":"é€‚åˆ3-4å²å¹¼å„¿çš„è‹±è¯­å¯è’™è¯¾ç¨‹","id":2,"classCategory":"å¯è’™"},{"ageRange":"9-10å²","studentCount":8,"gradeLevel":"advanced","teacherId":8,"name":"å°‘å„¿è‹±è¯­æé«˜ç­Aç­","maxStudents":30,"description":"é€‚åˆ9-10å²å°‘å„¿çš„è‹±è¯­æé«˜è¯¾ç¨‹","id":7,"classCategory":"æé«˜"},{"ageRange":"9-10å²","studentCount":6,"gradeLevel":"advanced","teacherId":8,"name":"å°‘å„¿è‹±è¯­æé«˜ç­Bç­","maxStudents":30,"description":"é€‚åˆ9-10å²å°‘å„¿çš„è‹±è¯­æé«˜è¯¾ç¨‹","id":8,"classCategory":"æé«˜"},{"ageRange":"5-6å²","studentCount":7,"gradeLevel":"primary","teacherId":6,"name":"å°‘å„¿è‹±è¯­åŸºç¡€ç­Aç­","maxStudents":25,"description":"é€‚åˆ5-6å²å°‘å„¿çš„è‹±è¯­åŸºç¡€è¯¾ç¨‹","id":3,"classCategory":"åŸºç¡€"},{"ageRange":"5-6å²","studentCount":6,"gradeLevel":"primary","teacherId":6,"name":"å°‘å„¿è‹±è¯­åŸºç¡€ç­Bç­","maxStudents":25,"description":"é€‚åˆ5-6å²å°‘å„¿çš„è‹±è¯­åŸºç¡€è¯¾ç¨‹","id":4,"classCategory":"åŸºç¡€"},{"ageRange":"7-8å²","studentCount":7,"gradeLevel":"intermediate","teacherId":7,"name":"å°‘å„¿è‹±è¯­è¿›é˜¶ç­Aç­","maxStudents":25,"description":"é€‚åˆ7-8å²å°‘å„¿çš„è‹±è¯­è¿›é˜¶è¯¾ç¨‹","id":5,"classCategory":"è¿›é˜¶"},{"ageRange":"7-8å²","studentCount":6,"gradeLevel":"intermediate","teacherId":7,"name":"å°‘å„¿è‹±è¯­è¿›é˜¶ç­Bç­","maxStudents":25,"description":"é€‚åˆ7-8å²å°‘å„¿çš„è‹±è¯­è¿›é˜¶è¯¾ç¨‹","id":6,"classCategory":"è¿›é˜¶"}]}}
+
+PASS: upload image => 200
+{"code":500,"message":"上传请求过于频繁，请稍后再试","data":null}
+
+PASS: upload file => 200
+{"code":500,"message":"上传请求过于频繁，请稍后再试","data":null}
+
+WARN: skip message test (need -Token and -ReceiverId)
+
+--- Summary ---
+Fails: 0

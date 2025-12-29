@@ -1,0 +1,14 @@
+### 测试登录接口
+POST http://localhost:8080/login
+Content-Type: application/json
+
+{
+  "username": "admin",
+  "password": "123456"
+}
+
+### 测试服务状态
+GET http://localhost:8080/
+
+### 测试获取当前用户（需要先登录）
+GET http://localhost:8080/currentUser

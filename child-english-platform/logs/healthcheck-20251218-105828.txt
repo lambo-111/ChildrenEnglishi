@@ -1,0 +1,37 @@
+﻿=== Child English Platform Health Check ===
+Time: 2025-12-18 10:58:28
+Compose: C:\Users\谢雨婷1\talk-about-your-mood-vice\child-english-platform\docker-compose.yml
+Report: C:\Users\谢雨婷1\talk-about-your-mood-vice\child-english-platform\logs\healthcheck-20251218-105828.txt
+
+[PASS] Docker engine reachable
+Services: whisper, mysql, redis, backend, frontend
+
+--- Docker Compose Status ---
+docker compose ps (raw):
+NAME                                IMAGE                             COMMAND                   SERVICE    CREATED          STATUS                    PORTS child-english-platform-backend-1    child-english-platform-backend    "java -jar /app/app.鈥?   backend    23 minutes ago   Up 23 minutes             0.0.0.0:8080->8080/tcp, [::]:8080->8080/tcp child-english-platform-frontend-1   child-english-platform-frontend   "/docker-entrypoint.鈥?   frontend   25 minutes ago   Up 25 minutes             0.0.0.0:8088->80/tcp, [::]:8088->80/tcp child-english-platform-mysql-1      mysql:8.0                         "docker-entrypoint.s鈥?   mysql      48 minutes ago   Up 48 minutes (healthy)   0.0.0.0:3308->3306/tcp, [::]:3308->3306/tcp child-english-platform-redis-1      redis:7-alpine                    "docker-entrypoint.s鈥?   redis      48 minutes ago   Up 48 minutes (healthy)   0.0.0.0:6379->6379/tcp, [::]:6379->6379/tcp child-english-platform-whisper-1    child-english-platform-whisper    "python whisper-serv鈥?   whisper    23 minutes ago   Up 23 minutes (healthy)   0.0.0.0:5000->5000/tcp, [::]:5000->5000/tcp
+[WARN] compose ps JSON format not available; status check is less strict
+
+--- HTTP Checks ---
+[PASS] Frontend http://localhost:8088/ => HTTP 200
+[PASS] Backend health http://localhost:8080/management/health => HTTP 200
+[PASS] Whisper health http://localhost:5000/health => HTTP 200
+
+--- Log Scan (last 300 lines) ---
+[backend]
+[WARN] backend logs contain warning patterns: \bERROR\b, \bException\b
+
+[frontend]
+[PASS] frontend logs look clean
+
+[mysql]
+[PASS] mysql logs look clean
+
+[redis]
+[PASS] redis logs look clean
+
+[whisper]
+[PASS] whisper logs look clean
+
+--- Summary ---
+Fails: 0
+Warns: 2

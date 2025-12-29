@@ -1,0 +1,11 @@
+﻿# Child English Platform - Deployment Package
+
+Packaging time: 12/26/2025 23:24:19
+Version: V1.0
+
+Contents:
+- Complete Docker configuration
+- Source code included; images will be built on teacher computer
+- Database init scripts and demo data
+- Whisper service files (requirements.txt / whisper-service.py)
+- One-click run script: docker-start.bat
