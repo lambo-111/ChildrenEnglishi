@@ -17,11 +17,12 @@
         <div class="preview-toolbar">
           <div class="toolbar-left">
             <span class="file-tag">{{ fileExtension.toUpperCase() || '未知' }}</span>
-            <span class="preview-tips" v-if="isOffice">Office 文件需要先点击“在线预览”</span>
+            <span class="preview-tips" v-if="isOffice && canUseOfficeViewer">Office 文件需要先点击“在线预览”</span>
+            <span class="preview-tips" v-else-if="isOffice && !canUseOfficeViewer">当前部署地址无法使用 Office 在线预览，请直接下载打开</span>
           </div>
           <div class="toolbar-right">
             <button class="btn" @click="downloadFile">下载文件</button>
-            <button v-if="isOffice && !showOfficeViewer" class="btn ghost" @click="toggleOfficeViewer">
+            <button v-if="isOffice && canUseOfficeViewer && !showOfficeViewer" class="btn ghost" @click="toggleOfficeViewer">
               在线预览
             </button>
           </div>
@@ -73,13 +74,14 @@
 
           <div v-else-if="isOffice" class="office-preview">
             <iframe
-              v-if="showOfficeViewer"
+              v-if="showOfficeViewer && canUseOfficeViewer"
               :src="officeViewerUrl"
               frameborder="0"
               class="preview-iframe"
             ></iframe>
             <p v-else class="preview-helper">
-              此文件为 Office 文档，请点击上方“在线预览”或下载后使用 Office 软件打开。
+              <span v-if="canUseOfficeViewer">此文件为 Office 文档，请点击上方“在线预览”或下载后使用 Office 软件打开。</span>
+              <span v-else>此文件为 Office 文档，请下载后使用 Office 软件打开。</span>
             </p>
           </div>
 
@@ -138,6 +140,19 @@ const officeViewerUrl = computed(() => {
   if (!previewStore.previewUrl) return '';
   const encoded = encodeURIComponent(previewStore.previewUrl);
   return `https://view.officeapps.live.com/op/embed.aspx?src=${encoded}`;
+});
+
+const canUseOfficeViewer = computed(() => {
+  if (!previewStore.previewUrl) return false;
+  try {
+    const u = new URL(previewStore.previewUrl);
+    const host = u.hostname;
+    if (host === 'localhost' || host === '127.0.0.1') return false;
+    if (/^(10\.|192\.168\.|172\.(1[6-9]|2\d|3[0-1])\.)/.test(host)) return false;
+    return true;
+  } catch (e) {
+    return false;
+  }
 });
 
 const shouldLoadBinary = computed(() => isPdf.value);

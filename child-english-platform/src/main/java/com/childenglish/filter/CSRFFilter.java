@@ -27,6 +27,7 @@ public class CSRFFilter implements Filter {
         "/api/captcha", // 验证码获取端点，GET请求不需要验证
         "/api/csrf-token", // CSRF Token获取端点，不需要验证
         "/csrf-token", // CSRF Token获取端点（备选），不需要验证
+        "/file",
         "/ws/" // WebSocket/SockJS端点，不需要CSRF验证
     };
 

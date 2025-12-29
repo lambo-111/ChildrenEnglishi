@@ -30,19 +30,34 @@ SELECT
   (SELECT pb.book_id FROM picture_book pb ORDER BY RAND() LIMIT 1) AS book_id
 FROM tmp_students s;
 
-WITH RECURSIVE seq(n) AS (
-  SELECT 0
-  UNION ALL
-  SELECT n + 1 FROM seq WHERE n < @max_offset
-),
-_dates AS (
-  SELECT DATE_ADD(@start_date, INTERVAL n DAY) AS study_date FROM seq
-),
-_modules AS (
-  SELECT 'listening' AS module_type
-  UNION ALL SELECT 'reading'
-  UNION ALL SELECT 'game'
-)
+DROP TEMPORARY TABLE IF EXISTS tmp_seq;
+CREATE TEMPORARY TABLE tmp_seq (
+  n INT NOT NULL PRIMARY KEY
+);
+INSERT INTO tmp_seq (n)
+SELECT
+  a.n + b.n * 10 + c.n * 100 AS n
+FROM
+  (SELECT 0 AS n UNION ALL SELECT 1 UNION ALL SELECT 2 UNION ALL SELECT 3 UNION ALL SELECT 4
+   UNION ALL SELECT 5 UNION ALL SELECT 6 UNION ALL SELECT 7 UNION ALL SELECT 8 UNION ALL SELECT 9) a
+  CROSS JOIN
+  (SELECT 0 AS n UNION ALL SELECT 1 UNION ALL SELECT 2 UNION ALL SELECT 3 UNION ALL SELECT 4
+   UNION ALL SELECT 5 UNION ALL SELECT 6 UNION ALL SELECT 7 UNION ALL SELECT 8 UNION ALL SELECT 9) b
+  CROSS JOIN
+  (SELECT 0 AS n UNION ALL SELECT 1 UNION ALL SELECT 2 UNION ALL SELECT 3 UNION ALL SELECT 4
+   UNION ALL SELECT 5 UNION ALL SELECT 6 UNION ALL SELECT 7 UNION ALL SELECT 8 UNION ALL SELECT 9) c
+WHERE a.n + b.n * 10 + c.n * 100 <= @max_offset;
+
+DROP TEMPORARY TABLE IF EXISTS tmp_dates;
+CREATE TEMPORARY TABLE tmp_dates AS
+SELECT DATE_ADD(@start_date, INTERVAL n DAY) AS study_date
+FROM tmp_seq;
+
+DROP TEMPORARY TABLE IF EXISTS tmp_modules;
+CREATE TEMPORARY TABLE tmp_modules AS
+SELECT 'listening' AS module_type
+UNION ALL SELECT 'reading'
+UNION ALL SELECT 'game';
 INSERT IGNORE INTO student_learning_record
 (student_id, study_date, module_type, study_time_minutes, completed_count, progress_percent, progress_detail, stars_earned, create_time, update_time)
 SELECT
@@ -74,8 +89,8 @@ SELECT
   TIMESTAMP(d.study_date, '20:00:00') AS create_time,
   TIMESTAMP(d.study_date, '20:05:00') AS update_time
 FROM tmp_students s
-CROSS JOIN _dates d
-CROSS JOIN _modules m
+CROSS JOIN tmp_dates d
+CROSS JOIN tmp_modules m
 WHERE RAND() < @rate;
 
 INSERT INTO student_reading_progress
@@ -97,14 +112,6 @@ ON DUPLICATE KEY UPDATE
   last_read_time = VALUES(last_read_time),
   update_time = NOW();
 
-WITH RECURSIVE seq2(n) AS (
-  SELECT 0
-  UNION ALL
-  SELECT n + 1 FROM seq2 WHERE n < @max_offset
-),
-_dates2 AS (
-  SELECT DATE_ADD(@start_date, INTERVAL n DAY) AS study_date FROM seq2
-)
 INSERT INTO teacher_recommendation
 (teacher_id, student_id, class_id, type, content, resources, status, read_time, create_time, update_time)
 SELECT
@@ -119,7 +126,7 @@ SELECT
   TIMESTAMP(d.study_date, '09:00:00') AS create_time,
   TIMESTAMP(d.study_date, '09:00:00') AS update_time
 FROM tmp_students s
-CROSS JOIN _dates2 d
+CROSS JOIN tmp_dates d
 WHERE RAND() < @recommend_rate
   AND NOT EXISTS (
     SELECT 1 FROM teacher_recommendation tr

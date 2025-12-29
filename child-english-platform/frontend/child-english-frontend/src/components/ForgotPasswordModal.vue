@@ -202,6 +202,9 @@ export default {
         });
 
         if (response.code === 200) {
+          if (response.data && response.data.sessionId) {
+            this.captchaSessionId = response.data.sessionId;
+          }
           // 安全地访问 data.contact，防止 null 错误
           if (response.data && response.data.contact) {
             this.maskedContact = response.data.contact;
@@ -263,6 +266,7 @@ export default {
 
         const response = await childEnglishApi.resetPassword({
           resetCode: this.formData.resetCode.trim(),
+          sessionId: this.captchaSessionId,
           newPassword: encryptedPassword,
           confirmPassword: encryptedPassword
         });

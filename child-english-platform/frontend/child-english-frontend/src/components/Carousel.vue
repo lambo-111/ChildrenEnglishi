@@ -51,6 +51,7 @@
       
       <!-- 左右箭头 -->
       <button 
+        v-if="slides.length > 1"
         class="carousel-btn carousel-btn-prev" 
         @click="prevSlide"
         aria-label="上一张"
@@ -58,6 +59,7 @@
         ‹
       </button>
       <button 
+        v-if="slides.length > 1"
         class="carousel-btn carousel-btn-next" 
         @click="nextSlide"
         aria-label="下一张"
@@ -66,7 +68,7 @@
       </button>
       
       <!-- 指示器 -->
-      <div class="carousel-indicators">
+      <div v-if="slides.length > 1" class="carousel-indicators">
         <button
           v-for="(slide, index) in slides"
           :key="index"
@@ -119,11 +121,9 @@ export default {
         
         // api的响应拦截器已经返回了response.data，所以response直接就是R对象
         if (response && response.code === 200 && response.data) {
-          this.slides = response.data;
+          this.slides = Array.isArray(response.data) ? response.data : [];
           console.log('加载的轮播图数据:', this.slides);
-          // 如果没有数据，使用默认数据
           if (this.slides.length === 0) {
-            console.log('没有轮播图数据，使用默认数据');
             this.loadDefaultSlides();
           }
         } else {
@@ -138,7 +138,8 @@ export default {
         // 初始化displayIndex
         this.displayIndex = 0;
         this.currentIndex = 0;
-        if (this.slides.length > 0) {
+        this.stopAutoPlay();
+        if (this.slides.length > 1) {
           this.startAutoPlay();
         }
       }

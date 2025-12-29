@@ -59,6 +59,9 @@ public class ForgotPasswordController {
         try {
             // 验证图形验证码（业务逻辑校验，保留）
             boolean captchaOk;
+            final String flowSessionId = (request.getSessionId() != null && !request.getSessionId().trim().isEmpty())
+                    ? request.getSessionId().trim()
+                    : session.getId();
             if (request.getSessionId() != null && !request.getSessionId().trim().isEmpty()) {
                 // 优先使用前端带回的 sessionId（来自 /api/captcha），避免反代/跨域导致的 session 不一致
                 captchaOk = captchaController.verifyCaptcha(request.getSessionId().trim(), request.getCaptcha());
@@ -150,18 +153,17 @@ public class ForgotPasswordController {
             String resetCode = generateResetCode();
             
             // 存储验证码到Redis或Session（10分钟过期）
-            String sessionId = session.getId();
-            String codeKey = "reset_code:" + sessionId + ":" + user.getId();
+            String codeKey = "reset_code:" + flowSessionId + ":" + user.getId();
             
             if (redisTemplate != null) {
                 redisTemplate.opsForValue().set(codeKey, resetCode, 10, TimeUnit.MINUTES);
+                String userKey = "reset_user_id:" + flowSessionId;
+                redisTemplate.opsForValue().set(userKey, user.getId(), 10, TimeUnit.MINUTES);
             } else {
                 session.setAttribute("reset_code_" + user.getId(), resetCode);
                 session.setAttribute("reset_code_time_" + user.getId(), System.currentTimeMillis());
+                session.setAttribute("reset_user_id", user.getId());
             }
-
-            // 存储用户ID到Session（用于后续验证）
-            session.setAttribute("reset_user_id", user.getId());
 
             // 发送验证码
             // 获取邮箱和手机号（可能是加密的，也可能是明文的）
@@ -232,6 +234,7 @@ public class ForgotPasswordController {
             data.put("message", "验证码已发送");
             data.put("contact", maskedContact); // 脱敏显示
             data.put("expiresIn", 600); // 10分钟，单位秒
+            data.put("sessionId", flowSessionId);
 
             return R.ok("验证码已发送").data(data);
         } catch (Exception e) {
@@ -246,14 +249,31 @@ public class ForgotPasswordController {
     @PostMapping("/forgot-password/reset")
     public R resetPassword(@Valid @RequestBody ResetPasswordRequest request, HttpSession session) {
         try {
+            final String flowSessionId = (request.getSessionId() != null && !request.getSessionId().trim().isEmpty())
+                    ? request.getSessionId().trim()
+                    : session.getId();
+
             // 获取用户ID
-            Long userId = (Long) session.getAttribute("reset_user_id");
+            Long userId = null;
+            if (redisTemplate != null) {
+                Object uid = redisTemplate.opsForValue().get("reset_user_id:" + flowSessionId);
+                if (uid != null) {
+                    try {
+                        userId = Long.valueOf(uid.toString());
+                    } catch (Exception ignore) {
+                        userId = null;
+                    }
+                }
+            } else {
+                userId = (Long) session.getAttribute("reset_user_id");
+            }
+
             if (userId == null) {
                 return R.error("请先获取验证码");
             }
 
             // 验证重置验证码
-            String codeKey = "reset_code:" + session.getId() + ":" + userId;
+            String codeKey = "reset_code:" + flowSessionId + ":" + userId;
             String storedCode = null;
 
             if (redisTemplate != null) {
@@ -323,11 +343,12 @@ public class ForgotPasswordController {
             // 清除验证码和用户ID
             if (redisTemplate != null) {
                 redisTemplate.delete(codeKey);
+                redisTemplate.delete("reset_user_id:" + flowSessionId);
             } else {
                 session.removeAttribute("reset_code_" + userId);
                 session.removeAttribute("reset_code_time_" + userId);
+                session.removeAttribute("reset_user_id");
             }
-            session.removeAttribute("reset_user_id");
 
             // 记录安全日志
             HttpServletRequest httpRequest = ((ServletRequestAttributes) RequestContextHolder
@@ -405,6 +426,8 @@ public class ForgotPasswordController {
         @NotBlank(message = "验证码不能为空")
         private String resetCode;
 
+        private String sessionId;
+
         @NotBlank(message = "新密码不能为空")
         // 注意：不在这里验证密码格式，因为密码是加密传输的
         // 密码格式验证在方法内部解密后进行
@@ -415,6 +438,10 @@ public class ForgotPasswordController {
 
         public String getResetCode() { return resetCode; }
         public void setResetCode(String resetCode) { this.resetCode = resetCode; }
+
+        public String getSessionId() { return sessionId; }
+        public void setSessionId(String sessionId) { this.sessionId = sessionId; }
+
         public String getNewPassword() { return newPassword; }
         public void setNewPassword(String newPassword) { this.newPassword = newPassword; }
         public String getConfirmPassword() { return confirmPassword; }
