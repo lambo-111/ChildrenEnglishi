@@ -11,7 +11,7 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicInteger;
 
 /**
- * 限流过滤器 - 防止DoS攻击
+ * 限流过滤器 - 防止DoS攻击:防止 DoS 攻击是防护系统资源被恶意消耗，保障服务正常响应的安全措施，含流量过滤、资源隔离等手段。
  * 基于IP地址的请求频率限制
  */
 public class RateLimitFilter implements Filter {
@@ -108,7 +108,7 @@ public class RateLimitFilter implements Filter {
         }
         return ip;
     }
-
+//多维度限流策略：基于IP+路径+Token的复合限流Key
     private String buildRateLimitKey(HttpServletRequest request) {
         String clientIp = getClientIp(request);
         String group = getPathGroup(request.getRequestURI());
